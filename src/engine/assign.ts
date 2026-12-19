@@ -4,7 +4,10 @@ import { type EngineContext, accessOf, contextTokensOf, entryOf, isPaidPerUse, m
 import { hardExclusions } from './eligibility.ts'
 import { byUtility, costOf, leadingDimension, routeFit, utilityOf } from './score.ts'
 
-const MAX_CANDIDATES = 4
+/** Best-utility routes that always enter the search, whatever their pool. */
+const TOP_CANDIDATES = 4
+/** Upper bound per role once every other quota pool is represented. */
+const MAX_CANDIDATES = 8
 /** Plan-wide margin, out of 10,000, under which two choices are a close call. */
 export const CLOSE_CALL_POINTS = 250
 /** Drain and capacity are stored ×10, so dividing by 25 equals 4 × overload². */
@@ -16,7 +19,7 @@ export interface RoleCandidates {
   eligible: Route[]
   /** Passed the quality floor too, best utility first. */
   qualified: Route[]
-  /** At most four `qualified` routes that enter the search. */
+  /** The `qualified` routes that enter the search, in the same order. */
   searched: Route[]
   excluded: ExcludedRoute[]
 }
@@ -39,13 +42,27 @@ export function candidatesFor(role: AuthorRoleId, ctx: EngineContext): RoleCandi
   }
   qualified.sort(byUtility(role, ctx))
 
-  const searched = qualified.slice(0, MAX_CANDIDATES)
-  // Keep a second quota pool in play, or the search could not spread the load.
-  if (searched.length === MAX_CANDIDATES && searched.every((r) => r.pool === searched[0]!.pool)) {
-    const other = qualified.find((r) => r.pool !== searched[0]!.pool)
-    if (other) searched[MAX_CANDIDATES - 1] = other
-  }
+  const searched = searchCandidates(qualified, ctx)
   return { role, eligible, qualified, searched, excluded }
+}
+
+/**
+ * The top routes by utility, plus the best route of each other quota pool. A route
+ * that looks mediocre for one role can still win the plan, because it leaves a
+ * scarce quota to another role. Pools without a limit never compete for quota, so
+ * only the best of them matters.
+ */
+function searchCandidates(qualified: Route[], ctx: EngineContext): Route[] {
+  const kept = new Set(qualified.slice(0, TOP_CANDIDATES))
+  const quotaOf = (r: Route) => (poolCapacity(r.pool, ctx) === Infinity ? 'unlimited' : r.pool)
+  const pools = new Set([...kept].map(quotaOf))
+  for (const route of qualified) {
+    if (kept.size === MAX_CANDIDATES) break
+    if (pools.has(quotaOf(route))) continue
+    pools.add(quotaOf(route))
+    kept.add(route)
+  }
+  return qualified.filter((r) => kept.has(r))
 }
 
 interface SearchSlot {
@@ -62,9 +79,9 @@ interface SearchResult {
 }
 
 /**
- * Exhaustive search, at most 4⁸ plans. It maximizes importance-weighted utility
- * minus a quadratic penalty on overloaded quota pools. A greedy pass would give
- * the best quota to whichever role came first.
+ * Exact branch and bound. It maximizes importance-weighted utility minus a
+ * quadratic penalty on overloaded quota pools. A greedy pass would give the best
+ * quota to whichever role came first.
  */
 export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResult {
   const active = slots.filter((s) => s.routes.length > 0)
@@ -77,17 +94,32 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
   const poolIndex = active.map((s) => s.routes.map((r) => pools.indexOf(r.pool)))
   const forced = active.map((s) => s.routes.map(() => -Infinity))
   const current = active.map(() => 0)
+  const maxValue = value.map((v) => Math.max(...v))
+  /** Best value that the roles from a depth onward could still add, if quotas were free. */
+  const remaining = [...maxValue, 0]
+  for (let i = active.length - 1; i >= 0; i--) remaining[i] = maxValue[i]! + remaining[i + 1]!
+  const penalty = (p: number): number => {
+    const over = load[p]! - capacity[p]!
+    return over > 0 ? Math.floor((over * over) / OVERLOAD_DIVISOR) : 0
+  }
 
   let best = -Infinity
   let bestPick: number[] = []
 
-  const visit = (depth: number, total: number, pickable: boolean): void => {
+  /** Penalties only grow with load, so `bound` is never below a plan in this subtree. */
+  const canImprove = (depth: number, bound: number, pickable: boolean): boolean => {
+    if (pickable && bound > best) return true
+    for (let i = 0; i < depth; i++) if (bound > forced[i]![current[i]!]!) return true
+    for (let i = depth; i < active.length; i++) {
+      const slack = bound - maxValue[i]!
+      for (let j = 0; j < value[i]!.length; j++) if (slack + value[i]![j]! > forced[i]![j]!) return true
+    }
+    return false
+  }
+
+  /** `score` already includes the overload penalties. */
+  const visit = (depth: number, score: number, pickable: boolean): void => {
     if (depth === active.length) {
-      let score = total
-      for (let p = 0; p < load.length; p++) {
-        const over = load[p]! - capacity[p]!
-        if (over > 0) score -= Math.floor((over * over) / OVERLOAD_DIVISOR)
-      }
       for (let i = 0; i < current.length; i++) {
         if (score > forced[i]![current[i]!]!) forced[i]![current[i]!] = score
       }
@@ -98,13 +130,15 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
       }
       return
     }
+    if (!canImprove(depth, score + remaining[depth]!, pickable)) return
     const slot = active[depth]!
     for (let j = 0; j < slot.routes.length; j++) {
       const p = poolIndex[depth]![j]!
       const d = drain[depth]![j]!
+      const before = penalty(p)
       current[depth] = j
       load[p]! += d
-      visit(depth + 1, total + value[depth]![j]!, pickable && !(slot.measureOnlyLast && j === slot.routes.length - 1))
+      visit(depth + 1, score + value[depth]![j]! + before - penalty(p), pickable && !(slot.measureOnlyLast && j === slot.routes.length - 1))
       load[p]! -= d
     }
   }

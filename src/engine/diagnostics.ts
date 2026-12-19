@@ -1,4 +1,4 @@
-import { ACCESS_BY_ID, CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
+import { CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
 import type {
   Assignment,
   DiagnosticWarning,
@@ -204,11 +204,11 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
 
   // Data policy
   const unconfirmed = [...ctx.accesses.values()].filter(
-    (a) => a.kind !== 'local' && a.trainsOnData === 'opt-out' && !selection.trainingOptOutIds.includes(a.id) && ACCESS_BY_ID.has(a.id),
+    (a) => a.kind !== 'local' && a.trainsOnData === 'opt-out' && !selection.trainingOptOutIds.includes(a.id),
   )
   const noProtectedLane = selection.privacy === 'standard' && protectedLane.length === 0
   if (unconfirmed.length > 0 && (selection.privacy === 'no-training' || noProtectedLane)) {
-    const names = list(unconfirmed.map((a) => a.label))
+    const names = list(unconfirmed.map((a) => (a.providerId === 'custom' ? poolLabel(a.id) : a.label)))
     add({
       code: 'TRAINING_OPT_OUT_UNCONFIRMED',
       severity: noProtectedLane ? 'info' : 'warning',

@@ -10,6 +10,8 @@ const MANUAL = manual('Open the tool yourself, paste the delegation brief, and b
 /** Command-line agents a harness with a shell can call. */
 const CLAUDE_CLI = cli({ via: 'Claude Code CLI', effortOption: 'effort', requirement: 'Claude Code installed and signed in (`claude -p`).' })
 const CODEX_CLI = cli({ via: 'Codex CLI', effortOption: 'model_reasoning_effort', requirement: 'Codex CLI installed and signed in (`codex exec`).' })
+const CLAUDE_CLI_API = cli({ ...CLAUDE_CLI, requirement: 'Claude Code installed and configured for API billing, not a Claude plan (`claude -p`).' })
+const CODEX_CLI_API = cli({ ...CODEX_CLI, requirement: 'Codex CLI installed and configured for API billing, not a ChatGPT plan (`codex exec`).' })
 const ANTIGRAVITY_CLI = cli({ via: 'Antigravity CLI', effortOption: 'effort', requirement: 'Antigravity CLI installed and signed in (`agy -p`). Test it once from a subprocess first.' })
 const COPILOT_CLI = cli({ via: 'Copilot CLI', requirement: 'GitHub Copilot CLI installed and signed in (`copilot -p`).' })
 const VIBE_CLI = cli({ via: 'Mistral Vibe CLI', requirement: 'Mistral Vibe CLI installed and signed in.' })
@@ -22,10 +24,10 @@ const OLLAMA_READY = 'OpenCode installed and Ollama running with the model pulle
 const CLI_DISPATCH: Record<string, DispatchRule> = {
   'claude-pro': CLAUDE_CLI,
   'claude-max': CLAUDE_CLI,
-  'anthropic-api': CLAUDE_CLI,
+  'anthropic-api': CLAUDE_CLI_API,
   'chatgpt-plus': CODEX_CLI,
   'chatgpt-pro': CODEX_CLI,
-  'openai-api': CODEX_CLI,
+  'openai-api': CODEX_CLI_API,
   'google-ai-pro': ANTIGRAVITY_CLI,
   'google-ai-ultra': ANTIGRAVITY_CLI,
   'antigravity-free': ANTIGRAVITY_CLI,
@@ -48,6 +50,8 @@ const t3OpenCode = (modelPrefix: string, requirement = 'OpenCode enabled in T3 C
   t3('opencode', 'T3 Code · OpenCode', 'variant', requirement, modelPrefix)
 const T3_CLAUDE = t3('claudeAgent', 'T3 Code · Claude', 'effort', 'Claude enabled in T3 Code and signed in.')
 const T3_CODEX = t3('codex', 'T3 Code · Codex', 'reasoningEffort', 'Codex enabled in T3 Code and signed in.')
+const T3_CLAUDE_API = native({ ...T3_CLAUDE, requirement: 'Claude instance in T3 Code configured for API billing, not a Claude plan.' })
+const T3_CODEX_API = native({ ...T3_CODEX, requirement: 'Codex instance in T3 Code configured for API billing, not a ChatGPT plan.' })
 const T3_ANTIGRAVITY = t3('antigravity', 'T3 Code · Antigravity', 'thought_level', 'Antigravity enabled in T3 Code and signed in.')
 
 const opencode = (modelPrefix: string, requirement: string) =>
@@ -76,10 +80,10 @@ export const HARNESSES: HarnessSpec[] = [
     dispatch: {
       'claude-pro': T3_CLAUDE,
       'claude-max': T3_CLAUDE,
-      'anthropic-api': T3_CLAUDE,
+      'anthropic-api': T3_CLAUDE_API,
       'chatgpt-plus': T3_CODEX,
       'chatgpt-pro': T3_CODEX,
-      'openai-api': T3_CODEX,
+      'openai-api': T3_CODEX_API,
       'google-ai-pro': T3_ANTIGRAVITY,
       'google-ai-ultra': T3_ANTIGRAVITY,
       'antigravity-free': T3_ANTIGRAVITY,
@@ -100,6 +104,7 @@ export const HARNESSES: HarnessSpec[] = [
       'Delegate with `delegate_task`: pass the provider instance, model, role and effort option.',
       'Call `orchestrator_capabilities` to confirm that each instance and model is available.',
       'Instance names can differ if you renamed or added provider instances.',
+      'An instance uses one sign-in. If this plan reaches a provider through both a subscription and an API, use one instance for each and confirm which is which.',
     ],
     sources: [],
   },

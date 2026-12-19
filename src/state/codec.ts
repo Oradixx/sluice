@@ -19,6 +19,8 @@ const MAX_ENCODED_LENGTH = 16_000
 const ids = <T extends string>(items: { id: T }[]) => items.map((i) => i.id) as [T, ...T[]]
 
 const id = z.string().check(z.regex(SAFE_MODEL_ID_PATTERN))
+/** A custom access ID is a model ID behind the `custom:` namespace. */
+const accessId = z.string().check(z.regex(/^(?:custom:)?[A-Za-z0-9._:/#-]{1,80}$/))
 /** `accessId/modelId`, and both halves are namespaced for a custom model. */
 const routeId = z.string().check(z.regex(/^[A-Za-z0-9._:/#-]{1,200}$/))
 const rating = z.literal([1, 2, 3, 4, 5])
@@ -41,7 +43,7 @@ const selectionSchema = z.strictObject({
   v: z.literal(1),
   goal: z.enum(ids(GOALS)),
   accessIds: z.array(id).check(z.maxLength(64)),
-  trainingOptOutIds: z.array(id).check(z.maxLength(64)),
+  trainingOptOutIds: z.array(accessId).check(z.maxLength(64)),
   customModels: z.array(customModel).check(z.maxLength(MAX_CUSTOM_MODELS)),
   harness: z.enum(ids(HARNESSES)),
   privacy: z.enum(['standard', 'no-training', 'local-only']),
@@ -73,12 +75,33 @@ export function encodeSelection(selection: UserSelection): string {
   return `#${HASH_KEY}=${FORMAT}.${toBase64Url(JSON.stringify(valid))}`
 }
 
-/** Reads a hash from `encodeSelection`. Returns null for anything missing, malformed or unsafe. */
+/**
+ * Whoever wrote the link cannot vouch for the recipient's data. Only the catalog may
+ * clear a route for sensitive data here: opt-outs must be confirmed again, and a
+ * custom model counts as a remote model with an unknown policy.
+ */
+function withoutClearance(selection: UserSelection): UserSelection {
+  return {
+    ...selection,
+    trainingOptOutIds: [],
+    customModels: selection.customModels.map((c) => ({
+      ...c,
+      kind: c.kind === 'local' ? 'api' : c.kind,
+      trainsOnData: c.trainsOnData === 'no' ? 'unknown' : c.trainsOnData,
+    })),
+  }
+}
+
+/**
+ * Reads a hash from `encodeSelection`. Returns null for anything missing, malformed or
+ * unsafe. Privacy clearances never survive: see `withoutClearance`.
+ */
 export function decodeSelection(hash: string): UserSelection | null {
   if (hash.length > MAX_ENCODED_LENGTH) return null
   const value = new URLSearchParams(hash.replace(/^#/, '')).get(HASH_KEY)
   if (!value?.startsWith(`${FORMAT}.`)) return null
-  return parseJson(() => fromBase64Url(value.slice(FORMAT.length + 1)))
+  const shared = parseJson(() => fromBase64Url(value.slice(FORMAT.length + 1)))
+  return shared && withoutClearance(shared)
 }
 
 function parseJson(read: () => string | null): UserSelection | null {

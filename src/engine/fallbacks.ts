@@ -1,3 +1,4 @@
+import { ACCESS_BY_ID, customKey } from '../catalog/index.ts'
 import type { AccessKind, Fallback, Route, UserSelection } from '../types.ts'
 import type { RoleCandidates } from './assign.ts'
 import { type EngineContext, accessOf } from './context.ts'
@@ -30,4 +31,10 @@ export function fallbacksFor({ role, eligible, qualified }: RoleCandidates, prim
 
 export function mustAskFirst(kind: AccessKind, { budget, allowPaidFallback }: UserSelection): boolean {
   return kind === 'api' && (budget !== 'performance' || !allowPaidFallback)
+}
+
+/** The same rule for a finished plan: does a switch to this route need the user's approval? */
+export function asksFirst(route: Route, selection: UserSelection): boolean {
+  const custom = selection.customModels.find((c) => customKey(c.id) === route.accessId)
+  return mustAskFirst(ACCESS_BY_ID.get(route.accessId)?.kind ?? custom?.kind ?? 'api', selection)
 }

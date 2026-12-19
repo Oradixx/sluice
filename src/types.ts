@@ -434,6 +434,8 @@ export interface SimulationStep {
   edgeId: string | null
   title: string
   detail: string
+  /** The step switches to a pay-per-use route, so the user must approve it first. */
+  askFirst: boolean
 }
 
 export interface SimulationResult {

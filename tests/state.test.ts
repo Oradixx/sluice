@@ -10,12 +10,12 @@ const memory = (initial: Record<string, string> = {}) => {
 }
 
 describe('share links', () => {
-  it('round-trip every preset and a full selection', () => {
+  it('round-trip every preset and a full selection, except privacy clearances', () => {
     const full = select({
-      customModels: [custom({ id: 'vendor/model:v2#high', pricing: { input: 0.25, output: 2 } })],
+      customModels: [custom({ id: 'vendor/model:v2#high', trainsOnData: 'unknown', pricing: { input: 0.25, output: 2 } })],
       pinnedRoutes: { coding: 'claude-pro/claude-opus-5-5', design: 'custom:vendor/model:v2#high/custom:vendor/model:v2#high' },
-      trainingOptOutIds: ['claude-pro'],
     })
+    expect(decodeSelection(encodeSelection({ ...full, trainingOptOutIds: ['claude-pro'] }))).toEqual(full)
     for (const s of [...PRESETS.map((p) => p.selection), full]) {
       const hash = encodeSelection(s)
       expect(hash).toMatch(/^#s=1\.[\w-]+$/)

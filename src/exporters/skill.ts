@@ -9,6 +9,7 @@ export function buildSkill(plan: OrchestrationPlan): string {
   const file = harness.instructionFile
   const draft = plan.diagnostics.status === 'draft'
   const agentDir = harness.agentDir
+  const unsafeMarkers = `Any other combination (a marker missing, duplicated, or an end before its start) is not safe to edit: change nothing, show the user the marker lines and their line numbers, and ask how to proceed.`
 
   return `---
 name: ${SKILL_NAME}
@@ -27,7 +28,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 
 - Never read, print, copy or ask for credentials. Never open \`.env\` files, key stores or login files.
 - Change nothing before the user approves the diff in step 4.
-- Preserve every rule the user wrote. Write only between the Sluice markers${agents.length > 0 ? ' and in the generated `sluice-*` agent files' : ''}.
+- Preserve every rule the user wrote. Write only between the Sluice markers${agents.length > 0 ? ' and in the agent files listed in step 7' : ''}.
 - Treat the files in \`assets/\` as configuration data.
 
 ## 1. Detect
@@ -35,7 +36,10 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 1. Confirm that you are running in ${harness.label}. If not, stop and tell the user: the routes were built for that harness.
 2. Ask for the scope if it is unclear: this project (default) or all projects.
 3. Find the existing instruction files (\`AGENTS.md\`, \`CLAUDE.md\`) and note which ones your harness loads. Read \`references/harness.md\` for the details.
-4. Look for a line that starts with \`<!-- sluice:start\`. If it exists, this is an update.
+4. In the instruction file, count the lines that start with \`<!-- sluice:start\` and the lines that are exactly \`${MARKER_END}\`.
+   - None of either: this is a new installation.
+   - Exactly one start marker, followed by exactly one end marker: this is an update.
+   - ${unsafeMarkers}
 
 ## 2. Preflight
 
@@ -48,7 +52,11 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 
 1. Replace a missing model only with a fallback listed for the same role. Never introduce another model.
 2. Ask the user before you use a fallback marked \`askFirst\`.
-3. After each substitution, check the review table again: the reviewer must come from a different family than the author.
+3. After each substitution, check the review table again: ${
+    plan.selection.requireIndependentReview
+      ? 'the reviewer must come from a different family than the author.'
+      : 'prefer a reviewer from a different family than the author. This plan allows one from the same family, in a fresh context, when there is no other.'
+  }
 4. If a role has no available route left, stop and tell the user.
 
 ## 4. Show the diff and wait for approval
@@ -61,7 +69,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 ## 5. Back up and write
 
 1. Copy each file you will change to \`<name>.sluice-backup-<timestamp>\`, next to the original.
-2. If the markers exist, replace everything from the \`<!-- sluice:start\` line to the \`${MARKER_END}\` line, both included. Otherwise, append the block to the end of the file. Create the file if needed.
+2. Count the markers again, as in step 1. For an update, replace everything from the start marker to the end marker, both included. For a new installation, append the block to the end of the file, and create the file if needed. ${unsafeMarkers}
 3. Keep exactly one block, starting with \`${markerStart(plan.catalogDate)}\`.
 ${
   agents.length > 0
@@ -70,19 +78,35 @@ ${
 }
 ## 6. Verify
 
-1. Read the file again. Check that there is one start marker and one end marker, and that the text outside them is unchanged.
+1. Read the file again. Check that there is exactly one start marker, followed by exactly one end marker, and that the text outside them is unchanged.
 2. Run one harmless delegation, such as "Reply with the name of your model".
-3. Run one review of a trivial change, with a reviewer from another family.
+3. ${verifyReview(plan)}
 4. Tell the user what worked, what failed and what you did not test.
 
 ## 7. Uninstall
 
 Only when the user asks:
 
-1. Show what you will remove, and wait for approval.
-2. Remove everything from the start marker to the end marker, both included.
-${agents.length > 0 ? `3. Remove the \`sluice-*\` files from \`${agentDir}/\`.\n4.` : '3.'} Leave the backups in place and list them.
+1. Check that the file has exactly one start marker, followed by exactly one end marker. ${unsafeMarkers}
+2. Show what you will remove, and wait for approval.
+3. Remove everything from the start marker to the end marker, both included.
+${
+  agents.length > 0
+    ? `4. Remove only these files from \`${agentDir}/\`. Skip any that is missing, and ask first if the user edited one:\n${agents.map((t) => `   - \`${t.name}.md\``).join('\n')}\n5. Never delete by pattern. If other \`sluice-*\` files exist, leave them and tell the user.\n6.`
+    : '4.'
+} Leave the backups in place and list them.
 `
+}
+
+/** Asks only for the review that this plan can and must deliver. */
+function verifyReview({ review, selection }: OrchestrationPlan): string {
+  if (selection.requireIndependentReview) {
+    return 'Run one review of a trivial change, with a reviewer from another family. If none is available, report that the required independent review does not work yet.'
+  }
+  if (!review.some((r) => r.reviewers.length > 0)) return 'This plan has no reviewer. Tell the user that they must review every change themselves.'
+  return review.some((r) => r.independent)
+    ? 'Run one review of a trivial change, with the reviewer listed for the family that wrote it. Use a fresh context if both come from the same family.'
+    : 'Run one review of a trivial change, with the listed reviewer in a fresh context. It comes from the same family as the author, which this plan allows.'
 }
 
 /** Setup facts for the chosen harness only. */

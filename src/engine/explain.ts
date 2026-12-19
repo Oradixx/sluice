@@ -32,6 +32,20 @@ export function poolLabel(pool: string): string {
   return ACCESS_BY_ID.get(pool)?.label ?? pool.replace(/^custom:/, '')
 }
 
+/**
+ * Markdown code span. The fence is longer than any run of backticks inside, so the
+ * text cannot close it, and a URL-like ID never becomes a link.
+ */
+export function codeSpan(text: string): string {
+  const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length))
+  const fence = '`'.repeat(longest + 1)
+  return longest > 0 ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`
+}
+
+/** `poolLabel` for Markdown files. Only catalog labels are trusted as prose. */
+export const poolMarkdown = (pool: string): string =>
+  pool === 'local' || ACCESS_BY_ID.has(pool) ? poolLabel(pool) : codeSpan(poolLabel(pool))
+
 /** Finds any route the plan mentions, alternatives and exclusions included. */
 export function findRoute(plan: OrchestrationPlan, routeId: string): Route | undefined {
   const routes = [

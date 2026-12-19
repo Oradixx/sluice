@@ -6,6 +6,7 @@ import {
   MAX_CUSTOM_MODELS,
   MODELS,
   customAccess,
+  customKey,
   customModel,
   dispatchRule,
   isSafeModelId,
@@ -33,6 +34,7 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
   const customModels = selection.customModels
     .filter((c) => isSafeModelId(c.id) && !seen.has(c.id) && seen.add(c.id))
     .slice(0, MAX_CUSTOM_MODELS)
+  const customAccessIds = new Set(customModels.map((c) => customKey(c.id)))
   const pinnedRoutes: UserSelection['pinnedRoutes'] = {}
   for (const role of AUTHOR_ROLE_IDS) {
     const pin = selection.pinnedRoutes[role]
@@ -43,7 +45,7 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
     accessIds,
     customModels,
     pinnedRoutes,
-    trainingOptOutIds: unique(selection.trainingOptOutIds).filter((id) => ACCESS_BY_ID.has(id)),
+    trainingOptOutIds: unique(selection.trainingOptOutIds).filter((id) => ACCESS_BY_ID.has(id) || customAccessIds.has(id)),
     maxConcurrentAgents: Math.min(20, Math.max(1, Math.trunc(selection.maxConcurrentAgents) || 1)),
   }
 }

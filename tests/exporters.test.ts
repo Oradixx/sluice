@@ -51,7 +51,7 @@ describe('instructions', () => {
 
   it('express targets the way each harness needs them', () => {
     const text = (harness: HarnessId) => artifacts({ harness, accessIds: stack }).instructions.content
-    expect(text('t3-code')).toMatch(/`codex` \/ `gpt-6\.3-astra` \| `reasoningEffort: \w+`/)
+    expect(text('t3-code')).toMatch(/`codex` \/ `gpt-6\.3-astra` via ChatGPT Plus \| `reasoningEffort: \w+`/)
     expect(text('claude-code')).toMatch(/agent `sluice-\w+` \(`claude-/)
     expect(text('claude-code')).toContain('`gpt-6.3-astra` with Codex CLI')
     expect(text('opencode')).toContain('`openai/gpt-6.3-astra`')

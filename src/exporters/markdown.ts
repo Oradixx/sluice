@@ -1,5 +1,5 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
-import { familyLabel, poolLabel } from '../engine/index.ts'
+import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers } from '../engine/index.ts'
 import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, describeEffort, describeTarget, markerStart, targetModel } from './common.ts'
 
@@ -11,9 +11,9 @@ export function buildInstructions(plan: OrchestrationPlan): string {
   const { selection } = plan
   const agents = new Map(agentTargets(plan).map((t) => [`${t.role}/${t.route.id}`, t.name]))
 
-  const use = (route: Route, role: string): string => {
+  const nameTarget = (route: Route, role: string): string => {
     const agent = agents.get(`${role}/${route.id}`)
-    return agent ? `agent \`${agent}\` (\`${targetModel(route, plan)}\`)` : describeTarget(route, plan)
+    return agent ? `agent \`${agent}\` (\`${targetModel(route, plan)}\` via ${accessLabel(route)})` : describeTarget(route, plan)
   }
   const fallbacks = (a: Assignment): string =>
     a.fallbacks
@@ -23,9 +23,12 @@ export function buildInstructions(plan: OrchestrationPlan): string {
           ...(f.askFirst ? ['ask first'] : []),
           ...(f.degraded ? ['weaker'] : []),
         ]
-        return `${use(f.route, a.role)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
+        return `${nameTarget(f.route, a.role)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
       })
       .join(', then ') || 'Stop and ask the user'
+
+  /** A reviewer that replaces the usual one. */
+  const backupReviewer = (route: Route): string => `${nameTarget(route, 'review')}${asksFirst(route, selection) ? ' (ask first)' : ''}`
 
   const orchestrator = plan.assignments.find((a) => a.role === 'orchestrator')
   const specialists = plan.assignments.filter((a) => a.role !== 'orchestrator')
@@ -57,7 +60,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '| When the task is… | Use | Effort | If unavailable |',
     '|---|---|---|---|',
     ...ROUTING_ORDER.flatMap((role) => specialists.filter((a) => a.role === role)).map(
-      (a) => `| ${sentence(ROLE_BY_ID[a.role].triggers)} | ${use(a.primary, a.role)} | ${describeEffort(a.primary, a.effort, plan)} | ${fallbacks(a)} |`,
+      (a) => `| ${sentence(ROLE_BY_ID[a.role].triggers)} | ${nameTarget(a.primary, a.role)} | ${describeEffort(a.primary, a.effort, plan)} | ${fallbacks(a)} |`,
     ),
     '',
     '### Review',
@@ -70,14 +73,18 @@ export function buildInstructions(plan: OrchestrationPlan): string {
       const [first, backup] = reviewers
       const note = independent ? (weak ? ' (weaker: add a second pass)' : '') : ' (same family: use a fresh context)'
       return first
-        ? `| ${familyLabel(authorFamily)} | ${use(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? use(backup, 'review') : 'Ask the user to review'} |`
+        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup) : 'Ask the user to review'} |`
         : `| ${familyLabel(authorFamily)} | Ask the user to review | – | – |`
     }),
     '',
-    ...(selection.requireIndependentReview ? ['If no reviewer from another family is available, stop and ask the user to review.', ''] : []),
+    selection.requireIndependentReview
+      ? 'If no listed reviewer from another family is available, stop and ask the user to review.'
+      : 'If no listed reviewer is available, stop and ask the user to review.',
+    '',
+    ...sensitiveReview(plan),
     '### On quota errors',
     '',
-    '- After a quota error, skip every model on the same line below for the rest of the session.',
+    '- After a quota error, skip every model on the same line below, through that access, for the rest of the session.',
     ...quotaLines(plan),
     paidRule(plan),
     '',
@@ -94,14 +101,36 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     const targets = [...new Set(p.protectedLane.map((r) => describeTarget(r, p)))]
     if (targets.length === 0) return `${intro} No route is cleared for it. Stop and ask the user.`
     const sessionRule = session && !p.protectedLane.some((r) => r.id === session.id) ? ' This session is not cleared, so do not open the data here.' : ''
-    return `${intro} Use only ${targets.join(', ')}, for review too.${sessionRule}`
+    return `${intro} Use only ${targets.join(', ')}, for review too. Any other access is not cleared, even for the same model.${sessionRule}`
+  }
+
+  /** Only when the review table would send cleared work to a reviewer that is not cleared. */
+  function sensitiveReview(p: OrchestrationPlan): string[] {
+    const families = [...new Set(p.protectedLane.map((r) => r.family))].sort()
+    const rows = families.map((family) => ({
+      family,
+      listed: p.review.find((r) => r.authorFamily === family)?.reviewers ?? [],
+      cleared: protectedReviewers(p, family),
+    }))
+    if (rows.every(({ listed, cleared }) => listed.map((r) => r.id).join() === cleared.map((r) => r.id).join())) return []
+    return [
+      'For sensitive data, use these reviewers instead of the table:',
+      '',
+      ...rows.map(({ family, listed, cleared }) => {
+        const reviewers = cleared.map(
+          (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)}${r.family === family ? ' (same family: use a fresh context)' : ''}`,
+        )
+        return `- ${familyLabel(family)} work: ${[...reviewers, 'ask the user to review'].join(', then ')}`
+      }),
+      '',
+    ]
   }
 
   function quotaLines(p: OrchestrationPlan): string[] {
     const pools = new Map<string, Set<string>>()
     const inUse = [...p.assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]), ...p.review.flatMap((r) => r.reviewers)]
     for (const route of inUse) pools.set(route.pool, (pools.get(route.pool) ?? new Set()).add(`\`${targetModel(route, p)}\``))
-    return [...pools].map(([pool, models]) => `- ${poolLabel(pool)}: ${[...models].join(', ')}`)
+    return [...pools].map(([pool, models]) => `- ${poolMarkdown(pool)}: ${[...models].join(', ')}`)
   }
 
   function paidRule(p: OrchestrationPlan): string {

@@ -1,6 +1,5 @@
-import { ACCESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
-import { mustAskFirst } from '../engine/fallbacks.ts'
-import { familyLabel, modelLabel, poolLabel, routeLabel } from '../engine/index.ts'
+import { ROLE_BY_ID } from '../catalog/index.ts'
+import { asksFirst, familyLabel, modelLabel, poolLabel, protectedReviewers, routeLabel } from '../engine/index.ts'
 import {
   ORCHESTRATOR_NODE,
   delegationEdge,
@@ -21,6 +20,8 @@ import type {
 } from '../types.ts'
 import { classifyTask } from './classify.ts'
 
+const PAID = ' It is pay-per-use, so the orchestrator asks first.'
+
 export const NO_SCENARIO: SimulationScenario = { primaryUnavailable: false, quotaExhausted: false, sensitiveInput: false }
 
 /**
@@ -34,7 +35,8 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   const assignment = plan.assignments.find((a) => a.role === role)
   const orchestration = plan.assignments.find((a) => a.role === 'orchestrator')
   const steps: SimulationStep[] = []
-  const add = (step: Omit<SimulationStep, 'index'>) => steps.push({ index: steps.length + 1, ...step })
+  const add = (step: Omit<SimulationStep, 'index' | 'askFirst'> & { askFirst?: boolean }) =>
+    steps.push({ index: steps.length + 1, askFirst: false, ...step })
   const result = (r: Partial<SimulationResult> & Pick<SimulationResult, 'status'>): SimulationResult => ({
     task, scenario, classification, steps, orchestrator: null, author: null, reviewer: null,
     usedFallback: false, independentReview: false, ...r,
@@ -46,6 +48,9 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   /** One rule for every step: an outage or an empty quota also hits the orchestrator and the reviewer. */
   const usable = (r: Route) =>
     r.id !== downRoute && r.pool !== emptyPool && (!scenario.sensitiveInput || protectedIds.has(r.id))
+
+  /** A route that replaces the usual one needs approval when it is pay-per-use. */
+  const needsApproval = (route: Route, usual: Route | undefined) => route.id !== usual?.id && asksFirst(route, plan.selection)
 
   const pick = (a: Assignment | undefined) => a && candidateRoutes(a, scenario).find(usable)
 
@@ -61,10 +66,13 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
     })
     return result({ status: 'blocked' })
   }
-  const takeover = orchestrator.id === orchestration!.primary.id ? '' : ` ${routeLabel(orchestrator)} takes over as orchestrator.`
+  const orchestratorAsks = needsApproval(orchestrator, orchestration!.primary)
+  const takeover = orchestrator.id === orchestration!.primary.id
+    ? ''
+    : ` ${routeLabel(orchestrator)} takes over as orchestrator.${orchestratorAsks ? ' It is pay-per-use, so the user must approve it first.' : ''}`
   const terms = classification.matchedTerms.slice(0, 3).map((m) => `"${m.term}"`).join(', ')
   add({
-    kind: 'classify', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null,
+    kind: 'classify', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null, askFirst: orchestratorAsks,
     title: classification.triaged ? 'Orchestrator triages the request' : `Classified as ${ROLE_BY_ID[role].label}`,
     detail: classification.triaged
       ? `No specialist is a clear match, so the orchestrator handles it directly.${takeover}`
@@ -75,7 +83,7 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   const author = pick(assignment)
   if (!assignment || !author) {
     add({
-      kind: 'blocked', role, route: null, nodeId: workNode(role), edgeId: null,
+      kind: 'blocked', role, route: null, nodeId: workNode(role), edgeId: assignment ? delegationEdge(role) : null,
       title: `${ROLE_BY_ID[role].label} has no available route`,
       detail: !assignment
         ? 'This role has no model in your plan.'
@@ -86,10 +94,11 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   const usedFallback = author.id !== assignment.primary.id
   const authorNode = usedFallback ? fallbackNode(role) : workNode(role)
   if (usedFallback) {
-    const kind = ACCESS_BY_ID.get(author.accessId)?.kind ?? customKind(plan, author)
-    const ask = mustAskFirst(kind, plan.selection) ? ' It is pay-per-use, so the orchestrator asks first.' : ''
+    const askFirst = needsApproval(author, assignment.primary)
+    const ask = askFirst ? PAID : ''
     add({
-      kind: 'reroute', role, route: author, nodeId: authorNode, edgeId: fallbackEdge(role),
+      // Stays on the specialist that failed, so the path never jumps to the fallback.
+      kind: 'reroute', role, route: author, nodeId: workNode(role), edgeId: delegationEdge(role), askFirst,
       title: scenario.sensitiveInput && !protectedIds.has(assignment.primary.id) ? 'A protected route takes over' : 'Fallback activates',
       detail: `${whySkipped(assignment.primary, scenario, protectedIds)} ${routeLabel(author)} takes over.${ask}`,
     })
@@ -101,8 +110,8 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   })
 
   // 3. Another family reviews whoever actually wrote the work.
-  const entry = plan.review.find((r) => r.authorFamily === author.family)
-  const reviewers = [...(entry?.reviewers ?? []), ...plan.reviewCandidates].filter(usable)
+  const listedFor = (f: Route['family']) => plan.review.find((r) => r.authorFamily === f)?.reviewers ?? []
+  const reviewers = (scenario.sensitiveInput ? protectedReviewers(plan, author.family) : listedFor(author.family)).filter(usable)
   const independent = reviewers.find((r) => r.family !== author.family)
   const reviewer = independent ?? (plan.selection.requireIndependentReview ? undefined : reviewers[0])
   const family = familyLabel(author.family)
@@ -111,16 +120,19 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
     add({
       ...reviewStep, kind: 'blocked', route: null,
       title: 'Independent review is blocked',
-      detail: `No permitted route from another family can review ${family} work. A person must review it before it ships.`,
+      detail: `No reviewer that your plan lists for ${family} work is available. A person must review it before it ships.`,
     })
     return result({ status: 'blocked', orchestrator, author, usedFallback })
   }
+  const reviewerAsks = needsApproval(reviewer, listedFor(assignment.primary.family)[0])
   add({
-    ...reviewStep, kind: 'review', route: reviewer,
+    ...reviewStep, kind: 'review', route: reviewer, askFirst: reviewerAsks,
     title: `${modelLabel(reviewer)} reviews the result`,
-    detail: independent
-      ? `${family} wrote it, so ${familyLabel(reviewer.family)} reviews it.`
-      : `No other family is available, so another ${family} model reviews it in a fresh context.`,
+    detail: `${
+      independent
+        ? `${family} wrote it, so ${familyLabel(reviewer.family)} reviews it.`
+        : `No other family is available, so another ${family} model reviews it in a fresh context.`
+    }${reviewerAsks ? PAID : ''}`,
   })
 
   // 4. The result goes back to the orchestrator.
@@ -148,6 +160,3 @@ function whySkipped(primary: Route, scenario: SimulationScenario, protectedIds: 
   if (scenario.quotaExhausted) return `${poolLabel(primary.pool)} is out of quota, so every route on it is skipped.`
   return `${routeLabel(primary)} is unavailable.`
 }
-
-const customKind = (plan: OrchestrationPlan, route: Route) =>
-  plan.selection.customModels.find((c) => c.id === route.nativeId)?.kind ?? 'api'

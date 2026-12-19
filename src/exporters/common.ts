@@ -20,14 +20,18 @@ export function targetModel(route: Route, plan: OrchestrationPlan): string {
   return `${rule.modelPrefix ?? ''}${id}`
 }
 
-/** Short Markdown description of how to reach a route. */
+/**
+ * Short Markdown description of how to reach a route. It always names the access: the
+ * same model through a subscription and an API has two quotas, prices and data policies.
+ */
 export function describeTarget(route: Route, plan: OrchestrationPlan): string {
   const rule = ruleOf(route, plan)
   const model = `\`${targetModel(route, plan)}\``
-  if (rule.instance) return `\`${rule.instance}\` / ${model}`
-  if (rule.dispatch === 'external-cli') return `${model} with ${rule.via}`
+  const access = `via ${accessLabel(route)}`
+  if (rule.instance) return `\`${rule.instance}\` / ${model} ${access}`
+  if (rule.dispatch === 'external-cli') return `${model} with ${rule.via} ${access}`
   if (rule.dispatch === 'manual') return `${model} with ${accessLabel(route)}, by manual handoff`
-  return model
+  return `${model} ${access}`
 }
 
 export function describeEffort(route: Route, effort: Effort, plan: OrchestrationPlan): string {
@@ -60,11 +64,19 @@ export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
       })),
     ])
   const reviewers = new Map<string, AgentTarget>()
+  const names = new Set<string>()
+  // Two IDs can share a slug (`acme/a`, `acme-a`), and a lost file would swap reviewers.
+  const uniqueName = (base: string): string => {
+    let name = base
+    for (let n = 2; names.has(name); n++) name = `${base}-${n}`
+    names.add(name)
+    return name
+  }
   for (const entry of plan.review) {
     for (const route of entry.reviewers) {
       if (reviewers.has(route.id)) continue
       reviewers.set(route.id, {
-        name: `sluice-review-${slug(route.accessId)}-${slug(route.nativeId)}`, kind: 'review', role: 'review', route, effort: entry.effort,
+        name: uniqueName(`sluice-review-${slug(route.accessId)}-${slug(route.nativeId)}`), kind: 'review', role: 'review', route, effort: entry.effort,
       })
     }
   }
@@ -74,7 +86,7 @@ export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
 export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string {
   const role = ROLE_BY_ID[target.role]
   const model = targetModel(target.route, plan)
-  const description = `${role.description} Use for ${role.triggers.join(', ')}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}`
+  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}`
   const q = JSON.stringify
   const frontmatter =
     plan.selection.harness === 'opencode'

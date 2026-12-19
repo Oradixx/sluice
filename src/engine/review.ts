@@ -1,5 +1,5 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
-import type { Assignment, AuthorRoleId, Family, ReviewMatrixEntry, Route } from '../types.ts'
+import type { Assignment, AuthorRoleId, Family, OrchestrationPlan, ReviewMatrixEntry, Route } from '../types.ts'
 import { type EngineContext, compareIds } from './context.ts'
 import { effortFor, targetEffort } from './effort.ts'
 import { isEligible } from './eligibility.ts'
@@ -42,6 +42,19 @@ export function buildReviewMatrix(assignments: Assignment[], candidates: Route[]
         weak: independent && fit(reviewers[0]!) < floor,
       }
     })
+}
+
+/**
+ * Reviewers for sensitive work by a family: best first, at most two, all in the
+ * protected lane. The export and the simulator both use this list, so they agree.
+ */
+export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family): Route[] {
+  const cleared = new Set(plan.protectedLane.map((r) => r.id))
+  const listed = plan.review.find((r) => r.authorFamily === authorFamily)?.reviewers ?? []
+  const ranked = [...new Map([...listed, ...plan.reviewCandidates].map((r) => [r.id, r])).values()].filter((r) => cleared.has(r.id))
+  const cross = ranked.filter((r) => r.family !== authorFamily)
+  if (cross.length > 0) return pickReviewers(cross, () => true)
+  return plan.selection.requireIndependentReview ? [] : pickReviewers(ranked, () => true)
 }
 
 /** The best reviewer, plus a backup in another quota pool when there is one. */
