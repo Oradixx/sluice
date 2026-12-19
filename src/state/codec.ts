@@ -1,0 +1,138 @@
+import * as z from 'zod/mini'
+import {
+  AUTHOR_ROLE_IDS,
+  DEFAULT_SELECTION,
+  GOALS,
+  HARNESSES,
+  MAX_CUSTOM_MODELS,
+  SAFE_MODEL_ID_PATTERN,
+} from '../catalog/index.ts'
+import { normalizeSelection } from '../engine/index.ts'
+import type { UserSelection } from '../types.ts'
+
+const HASH_KEY = 's'
+const FORMAT = '1'
+export const STORAGE_KEY = 'sluice:selection:v1'
+/** Far above any real selection; rejects oversized links before parsing. */
+const MAX_ENCODED_LENGTH = 16_000
+
+const ids = <T extends string>(items: { id: T }[]) => items.map((i) => i.id) as [T, ...T[]]
+
+const id = z.string().check(z.regex(SAFE_MODEL_ID_PATTERN))
+/** `accessId/modelId`, and both halves are namespaced for a custom model. */
+const routeId = z.string().check(z.regex(/^[A-Za-z0-9._:/#-]{1,200}$/))
+const rating = z.literal([1, 2, 3, 4, 5])
+const price = z.number().check(z.gte(0), z.lte(10_000))
+
+const customModel = z.strictObject({
+  id,
+  family: z.enum(['anthropic', 'openai', 'google', 'mistral', 'deepseek', 'qwen', 'meta', 'other']),
+  kind: z.enum(['subscription', 'api', 'free', 'local']),
+  contextTokens: z.int().check(z.gte(1024), z.lte(20_000_000)),
+  capabilities: z.strictObject({
+    reasoning: rating, coding: rating, agentic: rating, design: rating, writing: rating, research: rating, speed: rating,
+  }),
+  trainsOnData: z.enum(['no', 'opt-out', 'yes', 'unknown']),
+  pricing: z.optional(z.strictObject({ input: price, output: price })),
+})
+
+/** Strict: a link with an unknown field or a free-text value is rejected as a whole. */
+const selectionSchema = z.strictObject({
+  v: z.literal(1),
+  goal: z.enum(ids(GOALS)),
+  accessIds: z.array(id).check(z.maxLength(64)),
+  trainingOptOutIds: z.array(id).check(z.maxLength(64)),
+  customModels: z.array(customModel).check(z.maxLength(MAX_CUSTOM_MODELS)),
+  harness: z.enum(ids(HARNESSES)),
+  privacy: z.enum(['standard', 'no-training', 'local-only']),
+  budget: z.enum(['free-only', 'balanced', 'performance']),
+  pinnedRoutes: z.partialRecord(z.enum(AUTHOR_ROLE_IDS), routeId),
+  localContextTokens: z.literal([32768, 65536, 131072, 262144]),
+  requireIndependentReview: z.boolean(),
+  maxConcurrentAgents: z.int().check(z.gte(1), z.lte(20)),
+  allowPaidFallback: z.boolean(),
+})
+
+/** Validates untrusted data. Returns null instead of a partial selection. */
+export function parseSelection(data: unknown): UserSelection | null {
+  const parsed = z.safeParse(selectionSchema, data)
+  // Cast: zod types optional keys as `T | undefined`, which is the same shape here.
+  return parsed.success ? normalizeSelection(parsed.data as UserSelection) : null
+}
+
+// ----------------------------------------------------------------- share link
+
+/** Every validated field is ASCII, so base64 needs no UTF-8 step. */
+const toBase64Url = (text: string): string => btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const fromBase64Url = (text: string): string => atob(text.replace(/-/g, '+').replace(/_/g, '/'))
+
+/** Returns a URL hash such as `#s=1.eyJ2…`. Throws on a selection that could not be decoded again. */
+export function encodeSelection(selection: UserSelection): string {
+  const valid = parseSelection(selection)
+  if (!valid) throw new Error('Cannot share an invalid selection.')
+  return `#${HASH_KEY}=${FORMAT}.${toBase64Url(JSON.stringify(valid))}`
+}
+
+/** Reads a hash from `encodeSelection`. Returns null for anything missing, malformed or unsafe. */
+export function decodeSelection(hash: string): UserSelection | null {
+  if (hash.length > MAX_ENCODED_LENGTH) return null
+  const value = new URLSearchParams(hash.replace(/^#/, '')).get(HASH_KEY)
+  if (!value?.startsWith(`${FORMAT}.`)) return null
+  return parseJson(() => fromBase64Url(value.slice(FORMAT.length + 1)))
+}
+
+function parseJson(read: () => string | null): UserSelection | null {
+  try {
+    return parseSelection(JSON.parse(read() ?? 'null'))
+  } catch {
+    return null
+  }
+}
+
+// --------------------------------------------------------------- localStorage
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+/** Access can throw when storage is blocked, not only when it is missing. */
+function defaultStore(): Store | null {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Returns false when storage is full or blocked. The app keeps working without it. */
+export function saveSelection(selection: UserSelection, store: Store | null = defaultStore()): boolean {
+  try {
+    if (!store) return false
+    store.setItem(STORAGE_KEY, JSON.stringify(selection))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadSelection(store: Store | null = defaultStore()): UserSelection | null {
+  return parseJson(() => store?.getItem(STORAGE_KEY) ?? null)
+}
+
+export function clearSelection(store: Store | null = defaultStore()): void {
+  try {
+    store?.removeItem(STORAGE_KEY)
+  } catch {
+    // Nothing to clear when storage is blocked.
+  }
+}
+
+/** A share link wins over saved work, and saved work wins over the example. */
+export function initialSelection(
+  hash: string,
+  store: Store | null = defaultStore(),
+): { selection: UserSelection; source: 'link' | 'saved' | 'example' } {
+  const shared = decodeSelection(hash)
+  if (shared) return { selection: shared, source: 'link' }
+  const saved = loadSelection(store)
+  if (saved) return { selection: saved, source: 'saved' }
+  return { selection: DEFAULT_SELECTION, source: 'example' }
+}

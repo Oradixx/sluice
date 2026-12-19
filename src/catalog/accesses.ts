@@ -1,0 +1,195 @@
+import type { AccessKind, AccessModelEntry, AccessSpec, Confidence, ModelPricing, TrainingPolicy } from '../types.ts'
+import { CATALOG_DATE } from './meta.ts'
+import { MODEL_BY_ID } from './models.ts'
+
+/** Blended price (3 parts input, 1 part output), USD per 1M tokens. */
+export function blendedPrice(pricing: Pick<ModelPricing, 'input' | 'output'> | null): number {
+  return pricing ? (3 * pricing.input + pricing.output) / 4 : 0
+}
+
+/**
+ * Quota drain and cost penalty are *derived estimates*: providers don't publish
+ * comparable quota units, so capacity comes from the plan price and drain from the
+ * API price. Integers keep the optimizer exact.
+ */
+export function accessEntry(
+  modelId: string,
+  pricing: Pick<ModelPricing, 'input' | 'output'> | null,
+  kind: AccessKind,
+  nativeId = modelId,
+): AccessModelEntry {
+  const price = blendedPrice(pricing)
+  return {
+    modelId,
+    nativeId,
+    drain: kind === 'local' ? 0 : Math.round(price * 10),
+    costPenalty: kind === 'api' ? Math.min(2000, Math.round(price * 150)) : 0,
+  }
+}
+
+const CLAUDE_CORE = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+const CLAUDE_ALL = ['claude-fable-5-2', ...CLAUDE_CORE]
+const GPT_ALL = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
+const GEMINI_ALL = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen']
+const GEMINI_FREE = ['gemini-helium', 'gemini-4-hydrogen']
+const COPILOT_PRO = [
+  'claude-sonnet-5-5',
+  'claude-haiku-5-5',
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gpt-6.1-terra',
+  'gpt-6-luna',
+]
+const COPILOT_PRO_PLUS = [
+  ...COPILOT_PRO,
+  'claude-opus-5-5',
+  'claude-fable-5-2',
+  'gpt-6.3-astra',
+  'gpt-6.2-sol',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+]
+
+const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
+const API_NO_TRAINING = 'API inputs are not used for training by default.'
+const LOCAL = 'Nothing leaves your machine.'
+
+interface AccessInput {
+  id: string
+  providerId: string
+  label: string
+  kind: AccessKind
+  price: string
+  capacity: number | null
+  training: TrainingPolicy
+  trainingNote: string
+  models: string[]
+  nativeIds?: Record<string, string>
+  pool?: string
+  notes?: string[]
+  confidence?: Confidence
+  sources: string[]
+}
+
+function access(a: AccessInput): AccessSpec {
+  return {
+    id: a.id,
+    providerId: a.providerId,
+    label: a.label,
+    kind: a.kind,
+    price: a.price,
+    capacity: a.capacity,
+    pool: a.pool ?? a.id,
+    trainsOnData: a.training,
+    trainingNote: a.trainingNote,
+    models: a.models.map((id) => accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, a.kind, a.nativeIds?.[id])),
+    ...(a.notes ? { notes: a.notes } : {}),
+    evidence: { confidence: a.confidence ?? 'high', asOf: CATALOG_DATE, sources: a.sources },
+  }
+}
+
+const CLAUDE_PLANS = ['https://claude.com/pricing']
+const CHATGPT_PLANS = ['https://learn.chatgpt.com/docs/pricing']
+const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://sessionwatcher.com/guides/antigravity-pricing']
+const GOOGLE_API = ['https://aistudio.google.com/docs/pricing']
+const COPILOT_PLANS = [
+  'https://docs.github.com/en/copilot/get-started/plans',
+  'https://github.blog/news-insights/company-news/updates-to-github-copilot-interaction-data-usage-policy/',
+]
+
+export const ACCESSES: AccessSpec[] = [
+  access({
+    id: 'claude-pro', providerId: 'anthropic', label: 'Claude Pro', kind: 'subscription', price: '$20/month',
+    capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: CLAUDE_CORE, sources: CLAUDE_PLANS,
+  }),
+  access({
+    id: 'claude-max', providerId: 'anthropic', label: 'Claude Max', kind: 'subscription', price: 'from $100/month',
+    capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: CLAUDE_ALL, sources: CLAUDE_PLANS,
+    notes: ['Fable 5.2 can use at most half of the weekly limits.'],
+  }),
+  access({
+    id: 'anthropic-api', providerId: 'anthropic', label: 'Anthropic API', kind: 'api', price: 'pay per use',
+    capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: CLAUDE_ALL,
+    sources: ['https://platform.claude.com/docs/en/about-claude/models/overview'],
+  }),
+  access({
+    id: 'chatgpt-plus', providerId: 'openai', label: 'ChatGPT Plus', kind: 'subscription', price: '$20/month',
+    capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, sources: CHATGPT_PLANS,
+  }),
+  access({
+    id: 'chatgpt-pro', providerId: 'openai', label: 'ChatGPT Pro', kind: 'subscription', price: 'from $100/month',
+    capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, sources: CHATGPT_PLANS,
+  }),
+  access({
+    id: 'openai-api', providerId: 'openai', label: 'OpenAI API', kind: 'api', price: 'pay per use',
+    capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: GPT_ALL,
+    sources: ['https://developers.openai.com/api/docs/pricing'],
+  }),
+  access({
+    id: 'google-ai-pro', providerId: 'google', label: 'Google AI Pro', kind: 'subscription', price: '$19.99/month',
+    capacity: 600, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
+    models: GEMINI_ALL, confidence: 'medium', sources: GOOGLE_PLANS,
+  }),
+  access({
+    id: 'google-ai-ultra', providerId: 'google', label: 'Google AI Ultra', kind: 'subscription',
+    price: 'from $99.99/month', capacity: 3000, training: 'opt-out',
+    trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
+    models: GEMINI_ALL, confidence: 'medium', sources: GOOGLE_PLANS,
+  }),
+  access({
+    id: 'antigravity-free', providerId: 'google', label: 'Antigravity Free', kind: 'free', price: 'free',
+    capacity: 100, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
+    models: GEMINI_FREE, sources: GOOGLE_PLANS,
+  }),
+  access({
+    id: 'gemini-api', providerId: 'google', label: 'Gemini API', kind: 'api', price: 'pay per use',
+    capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: GEMINI_ALL, sources: GOOGLE_API,
+  }),
+  access({
+    id: 'gemini-api-free', providerId: 'google', label: 'Gemini API free tier', kind: 'free', price: 'free',
+    capacity: 100, training: 'yes', trainingNote: 'Free-tier content is used to improve Google products.',
+    models: GEMINI_FREE, sources: GOOGLE_API,
+  }),
+  access({
+    id: 'copilot-pro', providerId: 'github', label: 'GitHub Copilot Pro', kind: 'subscription', price: '$10/month',
+    capacity: 300, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO, sources: COPILOT_PLANS,
+  }),
+  access({
+    id: 'copilot-pro-plus', providerId: 'github', label: 'GitHub Copilot Pro+', kind: 'subscription',
+    price: '$39/month', capacity: 1400, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO_PLUS,
+    sources: COPILOT_PLANS,
+  }),
+  access({
+    id: 'mistral-vibe-pro', providerId: 'mistral', label: 'Mistral Vibe Pro', kind: 'subscription',
+    price: '$14.99/month', capacity: 450, training: 'opt-out', trainingNote: OPT_OUT,
+    models: ['mistral-medium-latest'], confidence: 'medium', sources: ['https://mistral.ai/pricing/'],
+  }),
+  access({
+    id: 'mistral-api', providerId: 'mistral', label: 'Mistral API', kind: 'api', price: 'pay per use',
+    capacity: null, training: 'no', trainingNote: API_NO_TRAINING,
+    models: ['mistral-large-4-0', 'mistral-medium-latest'], sources: ['https://docs.mistral.ai/models'],
+  }),
+  access({
+    id: 'deepseek-api', providerId: 'deepseek', label: 'DeepSeek API', kind: 'api', price: 'pay per use',
+    capacity: null, training: 'unknown', trainingNote: 'No clear training policy found, so it fails "no training".',
+    models: ['deepseek-flash'], sources: ['https://api-docs.deepseek.com/quick_start/pricing'],
+  }),
+  access({
+    id: 'opencode-free', providerId: 'opencode', label: 'OpenCode Free', kind: 'free', price: 'free, limited time',
+    capacity: 100, training: 'no', trainingNote: 'OpenCode Zen states that this model does not train on your data.',
+    models: ['deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-free' },
+    sources: ['https://opencode.ai/docs/zen/'], notes: ['Only available through OpenCode.'],
+  }),
+  access({
+    id: 'local-qwen4', providerId: 'local', label: 'Local Qwen4 (Ollama)', kind: 'local', price: 'your hardware',
+    capacity: null, pool: 'local', training: 'no', trainingNote: LOCAL, models: ['qwen4:35b-a3b'],
+    sources: ['https://ollama.com/library/qwen4'], notes: ['Needs about 37 GB of memory, plus context.'],
+  }),
+  access({
+    id: 'local-qwen3.8', providerId: 'local', label: 'Local Qwen3.8 (Ollama)', kind: 'local', price: 'your hardware',
+    capacity: null, pool: 'local', training: 'no', trainingNote: LOCAL, models: ['qwen3.8:27b'],
+    sources: ['https://ollama.com/library/qwen3.8'], notes: ['Needs about 19 GB of memory, plus context.'],
+  }),
+]
+
+export const ACCESS_BY_ID: ReadonlyMap<string, AccessSpec> = new Map(ACCESSES.map((a) => [a.id, a]))

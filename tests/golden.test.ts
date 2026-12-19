@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest'
+import { PRESETS } from '../src/catalog/index.ts'
+import { optimize } from '../src/engine/index.ts'
+import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
+import type { HarnessId, OrchestrationPlan } from '../src/types.ts'
+import { select } from './helpers.ts'
+
+const preset = (id: string) => PRESETS.find((p) => p.id === id)!.selection
+
+/** Compact view: "route @ effort" per role, then the reviewer per author family. */
+function summary(plan: OrchestrationPlan) {
+  return {
+    status: plan.diagnostics.status,
+    roles: Object.fromEntries(plan.assignments.map((a) => [a.role, `${a.primary.id} @ ${a.effort}`])),
+    review: Object.fromEntries(plan.review.map((r) => [r.authorFamily, r.reviewers[0]?.id ?? null])),
+  }
+}
+
+describe('presets', () => {
+  it('are the six contracted presets, all ready to use', () => {
+    expect(PRESETS.map((p) => p.id)).toEqual([
+      'balanced-team', 'developer-workstation', 'design-studio', 'research-desk', 'local-only', 'free-first',
+    ])
+    for (const p of PRESETS) {
+      expect(optimize(p.selection).diagnostics).toMatchObject({ status: 'ready', rolesCovered: { count: 8, total: 8 } })
+    }
+  })
+
+  it('balanced-team', () => expect(summary(optimize(preset('balanced-team')))).toMatchInlineSnapshot(`
+    {
+      "review": {
+        "anthropic": "chatgpt-plus/gpt-6.3-astra",
+        "google": "chatgpt-plus/gpt-6.3-astra",
+        "openai": "google-ai-pro/gemini-4-neon",
+      },
+      "roles": {
+        "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
+        "coding": "claude-pro/claude-opus-5-5 @ medium",
+        "complex": "chatgpt-plus/gpt-6.3-astra @ high",
+        "design": "chatgpt-plus/gpt-6.3-astra @ high",
+        "mechanical": "google-ai-pro/gemini-helium @ low",
+        "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
+        "research": "google-ai-pro/gemini-4-neon @ medium",
+        "writing": "claude-pro/claude-opus-5-5 @ medium",
+      },
+      "status": "ready",
+    }
+  `))
+  it('developer-workstation', () => expect(summary(optimize(preset('developer-workstation')))).toMatchInlineSnapshot(`
+    {
+      "review": {
+        "anthropic": "chatgpt-plus/gpt-6.3-astra",
+        "google": "chatgpt-plus/gpt-6.3-astra",
+        "openai": "claude-max/claude-fable-5-2",
+      },
+      "roles": {
+        "architecture": "claude-max/claude-fable-5-2 @ high",
+        "coding": "chatgpt-plus/gpt-6.3-astra @ high",
+        "complex": "claude-max/claude-fable-5-2 @ high",
+        "design": "claude-max/claude-fable-5-2 @ high",
+        "mechanical": "copilot-pro/gemini-helium @ low",
+        "orchestrator": "claude-max/claude-fable-5-2 @ medium",
+        "research": "claude-max/claude-fable-5-2 @ medium",
+        "writing": "claude-max/claude-fable-5-2 @ medium",
+      },
+      "status": "ready",
+    }
+  `))
+  it('design-studio', () => expect(summary(optimize(preset('design-studio')))).toMatchInlineSnapshot(`
+    {
+      "review": {
+        "anthropic": "chatgpt-plus/gpt-6.3-astra",
+        "google": "chatgpt-plus/gpt-6.3-astra",
+        "openai": "claude-max/claude-fable-5-2",
+      },
+      "roles": {
+        "architecture": "claude-max/claude-fable-5-2 @ high",
+        "coding": "chatgpt-plus/gpt-6.3-astra @ medium",
+        "complex": "claude-max/claude-fable-5-2 @ high",
+        "design": "claude-max/claude-fable-5-2 @ high",
+        "mechanical": "google-ai-pro/gemini-helium @ low",
+        "orchestrator": "claude-max/claude-fable-5-2 @ medium",
+        "research": "google-ai-pro/gemini-4-neon @ medium",
+        "writing": "claude-max/claude-fable-5-2 @ medium",
+      },
+      "status": "ready",
+    }
+  `))
+  it('research-desk', () => expect(summary(optimize(preset('research-desk')))).toMatchInlineSnapshot(`
+    {
+      "review": {
+        "anthropic": "google-ai-ultra/gemini-4-neon",
+        "google": "claude-pro/claude-opus-5-5",
+        "openai": "google-ai-ultra/gemini-4-neon",
+      },
+      "roles": {
+        "architecture": "google-ai-ultra/gemini-4-neon @ high",
+        "coding": "claude-pro/claude-opus-5-5 @ medium",
+        "complex": "claude-pro/claude-opus-5-5 @ high",
+        "design": "claude-pro/claude-opus-5-5 @ high",
+        "mechanical": "google-ai-ultra/gemini-helium @ low",
+        "orchestrator": "google-ai-ultra/gemini-4-neon @ medium",
+        "research": "google-ai-ultra/gemini-4-neon @ high",
+        "writing": "claude-pro/claude-opus-5-5 @ medium",
+      },
+      "status": "ready",
+    }
+  `))
+  it('local-only', () => expect(summary(optimize(preset('local-only')))).toMatchInlineSnapshot(`
+    {
+      "review": {
+        "qwen": "local-qwen4/qwen4:35b-a3b",
+      },
+      "roles": {
+        "architecture": "local-qwen4/qwen4:35b-a3b @ high",
+        "coding": "local-qwen4/qwen4:35b-a3b @ medium",
+        "complex": "local-qwen4/qwen4:35b-a3b @ high",
+        "design": "local-qwen4/qwen4:35b-a3b @ high",
+        "mechanical": "local-qwen4/qwen4:35b-a3b @ low",
+        "orchestrator": "local-qwen4/qwen4:35b-a3b @ medium",
+        "research": "local-qwen3.8/qwen3.8:27b @ medium",
+        "writing": "local-qwen3.8/qwen3.8:27b @ medium",
+      },
+      "status": "ready",
+    }
+  `))
+  it('free-first', () => expect(summary(optimize(preset('free-first')))).toMatchInlineSnapshot(`
+    {
+      "review": {
+        "deepseek": "antigravity-free/gemini-helium",
+        "google": "opencode-free/deepseek-flash",
+        "qwen": "antigravity-free/gemini-helium",
+      },
+      "roles": {
+        "architecture": "antigravity-free/gemini-helium @ high",
+        "coding": "antigravity-free/gemini-helium @ low",
+        "complex": "antigravity-free/gemini-helium @ high",
+        "design": "antigravity-free/gemini-helium @ medium",
+        "mechanical": "antigravity-free/gemini-helium @ low",
+        "orchestrator": "antigravity-free/gemini-helium @ low",
+        "research": "antigravity-free/gemini-helium @ low",
+        "writing": "antigravity-free/gemini-helium @ low",
+      },
+      "status": "ready",
+    }
+  `))
+
+  it('never use pay-per-use for a free-only budget', () => {
+    const plan = optimize({ ...preset('free-first'), accessIds: ['antigravity-free', 'opencode-free', 'openai-api', 'anthropic-api'] })
+    expect(JSON.stringify(plan.assignments.map((a) => [a.primary, a.fallbacks]))).not.toMatch(/-api"/)
+  })
+})
+
+describe('harness dispatch', () => {
+  const stack = ['claude-max', 'chatgpt-plus', 'google-ai-pro']
+  const plan = (harness: HarnessId, accessIds = stack) => optimize(select({ harness, accessIds }))
+
+  it('counts what each harness can launch', () => {
+    const counts = (h: HarnessId) => plan(h).diagnostics.enforceableCount.byDispatch
+    expect(counts('t3-code')).toEqual({ native: 8, 'external-cli': 0, manual: 0 })
+    expect(counts('generic')).toEqual({ native: 0, 'external-cli': 0, manual: 8 })
+    expect(counts('cursor')).toEqual({ native: 0, 'external-cli': 8, manual: 0 })
+    for (const h of ['claude-code', 'antigravity'] as const) {
+      expect(counts(h).native).toBeGreaterThan(0)
+      expect(counts(h)['external-cli']).toBeGreaterThan(0)
+      expect(counts(h).manual).toBe(0)
+    }
+  })
+
+  it('warns about manual handoffs only where they exist', () => {
+    const warns = (h: HarnessId) => plan(h).diagnostics.warnings.some((w) => w.code === 'MANUAL_DISPATCH')
+    expect(warns('generic')).toBe(true)
+    expect(warns('t3-code')).toBe(false)
+  })
+
+  it('runs the orchestrator on a route that the harness hosts', () => {
+    const family = (h: HarnessId) => plan(h).assignments.find((a) => a.role === 'orchestrator')!.primary.family
+    expect(family('claude-code')).toBe('anthropic')
+    expect(family('antigravity')).toBe('google')
+    const impossible = plan('claude-code', ['chatgpt-plus'])
+    expect(impossible.uncovered.map((u) => u.role)).toEqual(['orchestrator'])
+    expect(impossible.diagnostics.status).toBe('draft')
+  })
+
+  it('keys dispatch by access: Claude through Copilot is not native in Claude Code', () => {
+    const routes = plan('claude-code', ['claude-pro', 'copilot-pro']).reviewCandidates.filter((r) => r.modelId === 'claude-sonnet-5-5')
+    expect(Object.fromEntries(routes.map((r) => [r.accessId, r.dispatch]))).toEqual({ 'claude-pro': 'native', 'copilot-pro': 'external-cli' })
+  })
+})
+
+describe('classifier', () => {
+  it('routes every sample task to the expected role', () => {
+    expect(Object.fromEntries(SAMPLE_TASKS.map((t) => [t.id, classifyTask(t.text).role]))).toEqual({
+      'concurrency-bug': 'complex',
+      'add-feature': 'coding',
+      'checkout-design': 'design',
+      'summarize-document': 'research',
+      announcement: 'writing',
+      'storage-decision': 'architecture',
+      'bulk-rename': 'mechanical',
+      'vague-request': 'orchestrator',
+    })
+  })
+
+  it('shows the matched terms and triages when unsure', () => {
+    expect(classifyTask('Fix the DEADLOCK in the worker').matchedTerms).toEqual([{ term: 'deadlock', role: 'complex', weight: 6 }])
+    for (const text of ['', 'hello', 'x'.repeat(50_000)]) {
+      expect(classifyTask(text)).toMatchObject({ role: 'orchestrator', triaged: true, confidence: 'low' })
+    }
+  })
+
+  it('matches whole words only', () => {
+    expect(classifyTask('Build the suite from the guide').matchedTerms.map((m) => m.term)).toEqual(['build'])
+  })
+})
+
+describe('simulator', () => {
+  const task = SAMPLE_TASKS[0]!.text
+  const plan = optimize(preset('balanced-team'))
+  const complex = plan.assignments.find((a) => a.role === 'complex')!
+
+  it('classifies, executes, reviews across families and returns', () => {
+    const run = simulate(plan, task)
+    expect(run.steps.map((s) => s.kind)).toEqual(['classify', 'execute', 'review', 'return'])
+    expect(run.steps.map((s) => s.index)).toEqual([1, 2, 3, 4])
+    expect(run).toMatchObject({ status: 'completed', usedFallback: false, independentReview: true })
+    expect(run.author).toEqual(complex.primary)
+  })
+
+  it('primaryUnavailable activates the fallback and changes the reviewer to match', () => {
+    const run = simulate(plan, task, { primaryUnavailable: true })
+    expect(run.steps.map((s) => s.kind)).toEqual(['classify', 'reroute', 'execute', 'review', 'return'])
+    expect(run.author).toEqual(complex.fallbacks[0]!.route)
+    expect(run.reviewer!.family).not.toBe(run.author!.family)
+    expect(run.reviewer!.id).not.toBe(complex.primary.id)
+  })
+
+  it('quotaExhausted skips the whole pool, for the orchestrator and the reviewer too', () => {
+    const pool = 'claude-max'
+    const shared = optimize(select({ accessIds: [pool, 'chatgpt-plus', 'google-ai-pro'], pinnedRoutes: { complex: 'claude-max/claude-opus-5-5' } }))
+    expect(shared.assignments.find((a) => a.role === 'orchestrator')!.primary.pool).toBe(pool)
+    const run = simulate(shared, task, { quotaExhausted: true })
+    expect(run.status).toBe('completed')
+    expect(run.steps.filter((s) => s.route?.pool === pool)).toEqual([])
+    expect(run.steps[0]!.detail).toContain('takes over as orchestrator')
+    // An outage of one route leaves the rest of the pool usable.
+    expect(simulate(shared, task, { primaryUnavailable: true }).orchestrator!.pool).toBe(pool)
+  })
+
+  it('sensitiveInput keeps every step inside the protected lane', () => {
+    const s = select({ accessIds: ['claude-max', 'chatgpt-plus', 'google-ai-pro'], trainingOptOutIds: ['claude-max', 'google-ai-pro'] })
+    const mixed = optimize(s)
+    const lane = new Set(mixed.protectedLane.map((r) => r.id))
+    for (const { text } of SAMPLE_TASKS) {
+      for (const quotaExhausted of [false, true]) {
+        const run = simulate(mixed, text, { sensitiveInput: true, quotaExhausted })
+        expect(run.steps.filter((x) => x.route && !lane.has(x.route.id))).toEqual([])
+      }
+    }
+    expect(simulate(mixed, task, { sensitiveInput: true })).toMatchObject({ status: 'completed', independentReview: true })
+  })
+
+  it('stops instead of leaking when no route is protected', () => {
+    const run = simulate(plan, task, { sensitiveInput: true })
+    expect(plan.protectedLane).toEqual([])
+    expect(run).toMatchObject({ status: 'blocked', orchestrator: null, author: null })
+    expect(run.steps.map((s) => s.kind)).toEqual(['blocked'])
+  })
+
+  it('blocks on a required independent review, and allows same-family review otherwise', () => {
+    const one = select({ accessIds: ['claude-max'] })
+    const required = simulate(optimize({ ...one, requireIndependentReview: true }), task)
+    expect(required).toMatchObject({ status: 'blocked', reviewer: null })
+    const optional = simulate(optimize({ ...one, requireIndependentReview: false }), task)
+    expect(optional).toMatchObject({ status: 'completed', independentReview: false })
+  })
+
+  it('says when a pay-per-use fallback needs approval', () => {
+    const paid = optimize(select({ accessIds: ['claude-max', 'openai-api'] }))
+    const step = simulate(paid, task, { quotaExhausted: true }).steps.find((s) => s.kind === 'reroute')!
+    expect(step.route!.accessId).toBe('openai-api')
+    expect(step.detail).toContain('asks first')
+  })
+})

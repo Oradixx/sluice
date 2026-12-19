@@ -1,0 +1,111 @@
+import { HARNESS_BY_ID, ROLE_BY_ID, SAFE_MODEL_ID_PATTERN, dispatchRule } from '../catalog/index.ts'
+import { accessLabel } from '../engine/index.ts'
+import type { AuthorRoleId, DispatchRule, Effort, HarnessSpec, OrchestrationPlan, Route } from '../types.ts'
+
+export const SKILL_NAME = 'sluice-setup'
+export const MARKER_END = '<!-- sluice:end -->'
+export const markerStart = (catalogDate: string): string => `<!-- sluice:start v1 catalog=${catalogDate} -->`
+
+export const harnessOf = (plan: OrchestrationPlan): HarnessSpec => HARNESS_BY_ID[plan.selection.harness]
+export const ruleOf = (route: Route, plan: OrchestrationPlan): DispatchRule => dispatchRule(plan.selection.harness, route.accessId)
+
+/**
+ * Model ID as the harness expects it. Exports are instructions that agents obey,
+ * so an ID that is not plainly an ID never gets in, whatever path it took here.
+ */
+export function targetModel(route: Route, plan: OrchestrationPlan): string {
+  const rule = ruleOf(route, plan)
+  const id = rule.modelAliases?.[route.modelId] ?? route.nativeId
+  if (!SAFE_MODEL_ID_PATTERN.test(id)) throw new Error('Refusing to export an unsafe model ID.')
+  return `${rule.modelPrefix ?? ''}${id}`
+}
+
+/** Short Markdown description of how to reach a route. */
+export function describeTarget(route: Route, plan: OrchestrationPlan): string {
+  const rule = ruleOf(route, plan)
+  const model = `\`${targetModel(route, plan)}\``
+  if (rule.instance) return `\`${rule.instance}\` / ${model}`
+  if (rule.dispatch === 'external-cli') return `${model} with ${rule.via}`
+  if (rule.dispatch === 'manual') return `${model} with ${accessLabel(route)}, by manual handoff`
+  return model
+}
+
+export function describeEffort(route: Route, effort: Effort, plan: OrchestrationPlan): string {
+  const { instance, effortOption } = ruleOf(route, plan)
+  return instance && effortOption ? `\`${effortOption}: ${effort}\`` : `\`${effort}\``
+}
+
+// ------------------------------------------------------- native agent files
+
+export interface AgentTarget {
+  name: string
+  kind: 'author' | 'review'
+  role: AuthorRoleId | 'review'
+  route: Route
+  effort: Effort
+}
+
+const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
+/** One agent per native route, for harnesses with a documented agent file format. */
+export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
+  if (!harnessOf(plan).agentDir) return []
+  const isNative = (r: Route) => r.dispatch === 'native'
+  const authors = plan.assignments
+    .filter((a) => a.role !== 'orchestrator')
+    .flatMap((a): AgentTarget[] => [
+      { name: `sluice-${a.role}`, kind: 'author', role: a.role, route: a.primary, effort: a.effort },
+      ...a.fallbacks.map((f, i): AgentTarget => ({
+        name: `sluice-${a.role}-fallback-${i + 1}`, kind: 'author', role: a.role, route: f.route, effort: f.effort,
+      })),
+    ])
+  const reviewers = new Map<string, AgentTarget>()
+  for (const entry of plan.review) {
+    for (const route of entry.reviewers) {
+      if (reviewers.has(route.id)) continue
+      reviewers.set(route.id, {
+        name: `sluice-review-${slug(route.accessId)}-${slug(route.nativeId)}`, kind: 'review', role: 'review', route, effort: entry.effort,
+      })
+    }
+  }
+  return [...authors, ...reviewers.values()].filter((t) => isNative(t.route))
+}
+
+export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string {
+  const role = ROLE_BY_ID[target.role]
+  const model = targetModel(target.route, plan)
+  const description = `${role.description} Use for ${role.triggers.join(', ')}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}`
+  const q = JSON.stringify
+  const frontmatter =
+    plan.selection.harness === 'opencode'
+      ? [`description: ${q(description)}`, 'mode: subagent', `model: ${q(supportsVariant(target.route) ? `${model}#${target.effort}` : model)}`]
+      : [
+          `name: ${target.name}`,
+          `description: ${q(description)}`,
+          `model: ${q(model)}`,
+          `effort: ${target.effort}`,
+          ...(target.kind === 'review' ? ['disallowedTools: Write, Edit, NotebookEdit'] : []),
+        ]
+  const body =
+    target.kind === 'review'
+      ? [
+          'Review the change you are given. You did not write it.',
+          '',
+          '- Check correctness first, then security, then simplicity.',
+          '- Report each finding with its location, its impact and a concrete failure case.',
+          '- Do not edit files. Do not delegate.',
+          '- If you find nothing, say so and list what you checked.',
+        ]
+      : [
+          role.description,
+          '',
+          '- Do the work yourself. Do not delegate.',
+          '- Stay within the files and limits in the brief.',
+          '- Run the validation command from the brief and report its real output.',
+          '- If you are blocked, stop and say why.',
+        ]
+  return ['---', ...frontmatter, '---', '', ...body, ''].join('\n')
+}
+
+/** Local and custom models may not declare variants, so their effort stays at the default. */
+const supportsVariant = (route: Route): boolean => !route.accessId.startsWith('local-') && !route.accessId.startsWith('custom:')
