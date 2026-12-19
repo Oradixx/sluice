@@ -2,7 +2,7 @@ import { ROLE_BY_ID } from '../catalog/index.ts'
 import type { Alternative, AuthorRoleId, ExcludedRoute, Reason, Route, TradeOff } from '../types.ts'
 import { type EngineContext, accessOf, contextTokensOf, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { hardExclusions } from './eligibility.ts'
-import { byUtility, costOf, leadingDimension, routeFit, utilityOf } from './score.ts'
+import { byUtility, costOf, hasKnownCost, leadingDimension, modelTaskCost, modelValue, routeFit, utilityOf, wasteOf } from './score.ts'
 
 /** Best-utility routes that always enter the search, whatever their pool. */
 const TOP_CANDIDATES = 4
@@ -286,16 +286,31 @@ export function reasonsFor({ candidates, primary, source }: RoleDecision, ctx: E
   else if (qualified.includes(primary)) reasons.push({ kind: 'near-best-fit', ...leading, bestRouteId: strongest.id })
   if (source === 'pin') return reasons.slice(0, 3)
 
-  // `qualified` is sorted by utility. If the top route lost, only quota pressure can explain it.
+  const { kind } = accessOf(primary, ctx)
+  // The smaller model must have won because it costs less, not for its quota or its access.
+  const savesUsage =
+    fit(strongest) > fit(primary) &&
+    utilityOf(primary, role, ctx) > utilityOf(strongest, role, ctx) &&
+    modelValue(primary, role, ctx) > modelValue(strongest, role, ctx) &&
+    wasteOf(primary, role, ctx) < wasteOf(strongest, role, ctx)
+  const timesCheaper = modelTaskCost(strongest, role, ctx) / modelTaskCost(primary, role, ctx)
+  // Never call a paid model cheaper than an included one. Local work has no price per task.
+  const comparable =
+    kind !== 'local' && (kind !== 'api' || isPaidPerUse(strongest, ctx)) && hasKnownCost(primary, ctx) && hasKnownCost(strongest, ctx)
+  if (savesUsage && comparable && timesCheaper >= 1.5 && Number.isFinite(timesCheaper)) {
+    reasons.push({ kind: 'good-enough', insteadOfRouteId: strongest.id, timesCheaper: Math.round(timesCheaper) })
+  }
+
+  // `qualified` is sorted by utility, and the search keeps the first of equal plans. If the
+  // top route lost, only quota pressure can explain it.
   const top = qualified[0]!
-  if (utilityOf(top, role, ctx) > utilityOf(primary, role, ctx)) {
+  if (top.id !== primary.id) {
     reasons.push({ kind: 'spares-quota', pool: top.pool, insteadOfRouteId: top.id })
   }
   const pricier = qualified.find(
     (r) => isPaidPerUse(r, ctx) && fit(r) > fit(primary) && costOf(r, ctx) > costOf(primary, ctx) && utilityOf(r, role, ctx) <= utilityOf(primary, role, ctx),
   )
-  const { kind } = accessOf(primary, ctx)
   if (pricier) reasons.push({ kind: 'avoids-cost', insteadOfRouteId: pricier.id })
-  else if (kind !== 'api' && qualified.some((r) => isPaidPerUse(r, ctx))) reasons.push({ kind: 'no-marginal-cost', access: kind })
+  else if (kind !== 'api' && (qualified.some((r) => isPaidPerUse(r, ctx)) || (kind === 'local' && savesUsage))) reasons.push({ kind: 'no-marginal-cost', access: kind })
   return reasons.slice(0, 3)
 }

@@ -230,7 +230,7 @@ describe('6. the simulator follows the exported review rules', () => {
   it('asks before quota exhaustion moves the review to a pay-per-use route', () => {
     const accessIds = ['claude-max', 'chatgpt-plus', 'anthropic-api']
     const reviewStep = (s: Partial<UserSelection>) => {
-      const run = simulate(optimize(select({ accessIds, ...s })), COMPLEX, { quotaExhausted: true })
+      const run = simulate(optimize(select({ accessIds, pinnedRoutes: { complex: 'claude-max/claude-fable-5-2' }, ...s })), COMPLEX, { quotaExhausted: true })
       return run.steps.find((x) => x.kind === 'review')!
     }
     for (const s of [{}, { allowPaidFallback: true }, { budget: 'performance' as const }]) {

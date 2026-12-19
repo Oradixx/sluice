@@ -99,7 +99,7 @@ function violations(plan: OrchestrationPlan): string[] {
     ...a.excluded.flatMap((x) => x.reasons.map(explainExclusion)),
     ...a.alternatives.flatMap((x) => [explainEffect(x.effect), ...x.tradeOffs.map(explainTradeOff)]),
   ])
-  check(copy.every((t) => t.length > 0 && !/undefined|another route|for review/.test(t)), 'explanations are complete and honest')
+  check(copy.every((t) => t.length > 0 && !/undefined|another route|a stronger model|for review/.test(t)), 'explanations are complete and honest')
   return broken
 }
 

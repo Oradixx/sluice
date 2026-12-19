@@ -9,7 +9,7 @@ Sluice turns the AI subscriptions, API access and local models you already have 
 ## Try a plan
 
 1. On **Start**, choose a goal, check your access and select **Build orchestration**. You can also explore the example. Saved setups and shared links open in **Schematic**, where you can choose a preset or add custom models.
-2. Set privacy, budget and concurrency limits. Confirm training opt-outs only after changing the corresponding provider settings.
+2. Set privacy, budget and concurrency limits. Except with the Performance budget, light work such as bulk edits, well-scoped coding, research and writing goes to a cheaper model that is good enough. Demanding work keeps the strongest one. Confirm training opt-outs only after changing the corresponding provider settings.
 3. Inspect a role to compare alternatives, see exclusions or pin a route. The review matrix shows which model families can review each other independently.
 4. Open **Task simulator** and try **Primary unavailable**, **Quota exhausted** or **Sensitive input**. Step through the route and check where payment approval is required.
 5. In **Export**, review the instructions, JSON and setup skill. Draft bundles include unresolved blockers. Resolve them before installation, then follow the harness-specific steps and review the resulting diff.

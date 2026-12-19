@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { ACCESS_BY_ID, DEFAULT_SELECTION, GOALS, PRESETS } from '../src/catalog/index.ts'
-import { optimize } from '../src/engine/index.ts'
+import { explainReason, optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { select } from './helpers.ts'
+import { custom, flatRatings, select } from './helpers.ts'
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.selection
 
@@ -36,13 +36,13 @@ describe('presets', () => {
       },
       "roles": {
         "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
-        "coding": "claude-pro/claude-opus-5-5 @ medium",
+        "coding": "google-ai-pro/gemini-helium @ medium",
         "complex": "chatgpt-plus/gpt-6.3-astra @ high",
-        "design": "chatgpt-plus/gpt-6.3-astra @ high",
+        "design": "claude-pro/claude-opus-5-5 @ high",
         "mechanical": "google-ai-pro/gemini-helium @ low",
         "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
-        "research": "google-ai-pro/gemini-4-neon @ medium",
-        "writing": "google-ai-pro/gemini-4-carbon @ medium",
+        "research": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "writing": "chatgpt-plus/gpt-6.2-sol @ medium",
       },
       "status": "ready",
     }
@@ -56,13 +56,13 @@ describe('presets', () => {
       },
       "roles": {
         "architecture": "claude-max/claude-fable-5-2 @ high",
-        "coding": "chatgpt-plus/gpt-6.3-astra @ high",
-        "complex": "claude-max/claude-fable-5-2 @ high",
+        "coding": "claude-max/claude-fable-5-2 @ high",
+        "complex": "chatgpt-plus/gpt-6.3-astra @ high",
         "design": "claude-max/claude-fable-5-2 @ high",
         "mechanical": "copilot-pro/gemini-helium @ low",
         "orchestrator": "claude-max/claude-fable-5-2 @ medium",
-        "research": "claude-max/claude-fable-5-2 @ medium",
-        "writing": "claude-max/claude-fable-5-2 @ medium",
+        "research": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "writing": "chatgpt-plus/gpt-6.2-sol @ medium",
       },
       "status": "ready",
     }
@@ -76,13 +76,13 @@ describe('presets', () => {
       },
       "roles": {
         "architecture": "claude-max/claude-fable-5-2 @ high",
-        "coding": "chatgpt-plus/gpt-6.3-astra @ medium",
-        "complex": "claude-max/claude-fable-5-2 @ high",
+        "coding": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "complex": "chatgpt-plus/gpt-6.3-astra @ high",
         "design": "claude-max/claude-fable-5-2 @ high",
         "mechanical": "google-ai-pro/gemini-helium @ low",
         "orchestrator": "claude-max/claude-fable-5-2 @ medium",
-        "research": "google-ai-pro/gemini-4-neon @ medium",
-        "writing": "claude-max/claude-fable-5-2 @ medium",
+        "research": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "writing": "chatgpt-plus/gpt-6.2-sol @ medium",
       },
       "status": "ready",
     }
@@ -96,13 +96,13 @@ describe('presets', () => {
       },
       "roles": {
         "architecture": "google-ai-ultra/gemini-4-neon @ high",
-        "coding": "claude-pro/claude-opus-5-5 @ medium",
+        "coding": "google-ai-ultra/gemini-helium @ medium",
         "complex": "google-ai-ultra/gemini-4-neon @ high",
-        "design": "google-ai-ultra/claude-opus-5-5 @ high",
+        "design": "claude-pro/claude-opus-5-5 @ high",
         "mechanical": "google-ai-ultra/gemini-helium @ low",
         "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
         "research": "google-ai-ultra/gemini-4-neon @ high",
-        "writing": "google-ai-ultra/gemini-4-carbon @ medium",
+        "writing": "claude-pro/claude-sonnet-5-5 @ medium",
       },
       "status": "ready",
     }
@@ -152,6 +152,128 @@ describe('presets', () => {
   })
 })
 
+describe('light work goes to a cheaper model that is good enough', () => {
+  const plan = (accessIds: string[], s: Partial<UserSelection> = {}) => optimize(select({ harness: 'generic', accessIds, ...s }))
+  const models = (p: OrchestrationPlan) => Object.fromEntries(p.assignments.map((a) => [a.role, a.primary.modelId]))
+  const LIGHT = ['research', 'coding', 'writing', 'mechanical']
+
+  it('keeps the flagship for demanding roles and delegates the rest', () => {
+    expect(models(plan(['claude-max']))).toEqual({
+      orchestrator: 'claude-fable-5-2',
+      complex: 'claude-fable-5-2',
+      design: 'claude-fable-5-2',
+      architecture: 'claude-fable-5-2',
+      research: 'claude-sonnet-5-5',
+      coding: 'claude-sonnet-5-5',
+      writing: 'claude-sonnet-5-5',
+      mechanical: 'claude-haiku-5-5',
+    })
+    expect(plan(['claude-max']).reviewCandidates[0]!.modelId).toBe('claude-fable-5-2')
+  })
+
+  it('takes the strongest model everywhere when the user asks for performance', () => {
+    const p = models(plan(['claude-max'], { budget: 'performance' }))
+    for (const role of LIGHT) expect(['claude-fable-5-2', 'claude-opus-5-5'], role).toContain(p[role])
+    // The extra cost of a paid API is for the other budgets.
+    const paid = plan(['claude-pro', 'openai-api'], { budget: 'performance' })
+    expect(paid.assignments.find((a) => a.role === 'orchestrator')!.primary.id).toBe('openai-api/gpt-6.3-astra')
+  })
+
+  it('does not cut the role that the goal puts first', () => {
+    expect(models(plan(['claude-max'], { goal: 'writing' })).writing).toBe('claude-fable-5-2')
+    expect(models(plan(['chatgpt-pro'], { goal: 'coding' })).coding).toBe('gpt-6.3-astra')
+    expect(models(plan(['google-ai-ultra'], { goal: 'research' })).research).toBe('gemini-4-neon')
+  })
+
+  it('never accepts a weak model just because it is cheap', () => {
+    for (const id of ['chatgpt-plus', 'chatgpt-pro', 'openai-api']) {
+      expect(Object.values(models(plan([id]))), id).not.toContain('gpt-6-luna')
+    }
+  })
+
+  it('does not pay for light work while the subscription has quota left', () => {
+    for (const ids of [['claude-pro', 'openai-api'], ['chatgpt-pro', 'anthropic-api'], ['google-ai-ultra', 'openai-api', 'anthropic-api']]) {
+      for (const a of plan(ids).assignments.filter((x) => LIGHT.includes(x.role))) expect(a.primary.accessId, a.role).toBe(ids[0])
+    }
+  })
+
+  it('explains the choice', () => {
+    const p = plan(['claude-max'])
+    const reasons = (role: string) => p.assignments.find((a) => a.role === role)!.reasons.map((r) => explainReason(r, p))
+    expect(reasons('coding')).toContain('Good enough for this role. A task costs about 1/3 as much as with Claude Opus 5.5.')
+    expect(reasons('complex').join(' ')).not.toContain('Good enough')
+  })
+
+  it('does not move demanding work onto a paid API to keep light work included', () => {
+    const on = (accessIds: string[], goal: UserSelection['goal'], role: string) =>
+      plan(accessIds, { goal }).assignments.find((a) => a.role === role)!.primary.accessId
+    expect(on(['antigravity-free', 'deepseek-api'], 'coding', 'orchestrator')).toBe('antigravity-free')
+    expect(on(['claude-pro', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
+    expect(on(['claude-pro', 'anthropic-api', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
+    expect(on(['claude-pro', 'anthropic-api'], 'writing', 'complex')).toBe('claude-pro')
+  })
+
+  it('still pays for a flagship when the included models are much weaker', () => {
+    const p = plan(['antigravity-free', 'anthropic-api'])
+    expect(p.assignments.find((a) => a.role === 'complex')!.primary.id).toBe('anthropic-api/claude-opus-5-5')
+  })
+
+  it('gives only reasons that decided the choice', () => {
+    const reasonsOf = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.reasons
+    // A tie on utility, settled by the quota alone.
+    expect(reasonsOf(plan(['copilot-pro']), 'mechanical').map((r) => r.kind)).toContain('spares-quota')
+    // The small Claude quota on Google plans is a guess, so it never inflates the ratio.
+    const google = plan(['google-ai-pro'], { goal: 'coding', harness: 'antigravity' })
+    for (const a of google.assignments) {
+      for (const r of a.reasons) if (r.kind === 'good-enough') expect(r.timesCheaper, a.role).toBeLessThan(10)
+    }
+    for (const accessIds of [['chatgpt-plus', 'anthropic-api'], ['claude-pro', 'gemini-api'], ['antigravity-free', 'mistral-vibe-pro']]) {
+      for (const { id: goal } of GOALS) {
+        const p = plan(accessIds, { goal })
+        for (const a of p.assignments) {
+          if (!a.reasons.some((r) => r.kind === 'good-enough')) continue
+          // Never praises a paid model, or one the optimizer found no cheaper, for its low cost.
+          expect(a.primary.accessId, `${goal} ${a.role}`).not.toMatch(/-api$/)
+          expect(a.primary.modelId, `${goal} ${a.role}`).not.toBe('mistral-5-flash')
+        }
+      }
+    }
+    // A weaker model that wins only because the other one is paid is not "good enough".
+    const weak = reasonsOf(plan(['mistral-vibe-pro', 'deepseek-api']), 'coding').map((r) => r.kind)
+    expect(weak).toContain('avoids-cost')
+    expect(weak).not.toContain('good-enough')
+  })
+
+  it('handles models with no price, a zero price or local weights', () => {
+    const customModels = [
+      custom({ id: 'acme/unpriced', kind: 'subscription' }),
+      custom({ id: 'acme/zero', pricing: { input: 0, output: 0 } }),
+      custom({ id: 'acme/local', kind: 'local' }),
+    ]
+    for (const m of customModels) {
+      const p = plan(['claude-max'], { customModels: [m] })
+      const texts = p.assignments.flatMap((a) => a.reasons.map((r) => explainReason(r, p)))
+      expect(p.assignments, m.id).toHaveLength(8)
+      expect(texts.join(' '), m.id).not.toMatch(/NaN|Infinity|1\/0/)
+    }
+    // An assumed cost is never quoted, whether the custom model wins or loses.
+    const strong = { ...flatRatings(5), speed: 3 } as const
+    for (const m of [custom({ kind: 'subscription' }), custom({ kind: 'free' }), custom(), custom({ kind: 'subscription', capabilities: strong }), custom({ capabilities: strong })]) {
+      for (const accessIds of [['claude-pro'], ['anthropic-api']]) {
+        const p = plan(accessIds, { customModels: [m] })
+        for (const a of p.assignments) {
+          for (const r of a.reasons) {
+            if (r.kind === 'good-enough') expect(`${a.primary.id} ${r.insteadOfRouteId}`, `${m.kind} ${a.role}`).not.toContain('acme')
+          }
+        }
+      }
+    }
+    const local = plan(['claude-max'], { customModels: [customModels[2]!] }).assignments.find((a) => a.role === 'coding')!
+    expect(local.primary.modelId).toBe('custom:acme/local')
+    expect(local.reasons).toContainEqual({ kind: 'no-marginal-cost', access: 'local' })
+  })
+})
+
 describe('separate Claude and Gemini quotas on paid Google plans', () => {
   const CLAUDE = 'google-ai-pro:claude'
   const plan = (s: Partial<UserSelection> = {}) => optimize(select({ harness: 'antigravity', accessIds: ['google-ai-pro'], ...s }))
@@ -187,9 +309,9 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
   })
 
   it('keeps a better free tier in the list when the other quota moves up', () => {
-    const p = plan({ harness: 'generic', accessIds: ['google-ai-pro', 'opencode-free', 'gemini-api'] })
+    const p = plan({ harness: 'generic', accessIds: ['google-ai-pro', 'opencode-free', 'gemini-api'], pinnedRoutes: { mechanical: 'google-ai-pro/gemini-helium' } })
     const mechanical = p.assignments.find((a) => a.role === 'mechanical')!
-    expect(mechanical.fallbacks.map((f) => f.route.id)).toEqual(['opencode-free/deepseek-flash', 'google-ai-pro/claude-opus-5-5'])
+    expect(mechanical.fallbacks.map((f) => f.route.pool)).toEqual(['opencode-free', CLAUDE])
   })
 
   it('applies to reviewers', () => {
@@ -207,7 +329,8 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
   })
 
   it('keeps a better subscription ahead of the other Google quota', () => {
-    const research = plan({ accessIds: ['google-ai-pro', 'chatgpt-plus', 'openai-api'] }).assignments.find((a) => a.role === 'research')!
+    const pinnedRoutes = { research: 'google-ai-pro/gemini-4-neon' }
+    const research = plan({ accessIds: ['google-ai-pro', 'chatgpt-plus', 'openai-api'], pinnedRoutes }).assignments.find((a) => a.role === 'research')!
     expect(research.primary.pool).toBe('google-ai-pro')
     expect(research.fallbacks.map((f) => f.route.pool)).toEqual(['chatgpt-plus', CLAUDE])
   })

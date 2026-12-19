@@ -186,7 +186,12 @@ test('simulation keeps the active fallback and trace when other fallbacks are hi
 
 test('mobile playback reveals a paid review and preserves manually expanded routes', () => {
   vi.stubGlobal('innerWidth', 390)
-  saveSelection({ ...DEFAULT_SELECTION, harness: 't3-code', accessIds: ['claude-max', 'chatgpt-plus', 'anthropic-api'] })
+  saveSelection({
+    ...DEFAULT_SELECTION,
+    harness: 't3-code',
+    accessIds: ['claude-max', 'chatgpt-plus', 'anthropic-api'],
+    pinnedRoutes: { complex: 'claude-max/claude-fable-5-2' },
+  })
   render(<App />)
   const research = screen.getByLabelText('Research routes')
   expect(research.getAttribute('aria-expanded')).toBe('false')

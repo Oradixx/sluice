@@ -15,7 +15,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Understands the request, delegates, and handles small edits directly.',
     triggers: ['planning, triage and small edits'],
     weights: weights(30, 10, 45, 0, 10, 0, 5),
-    minContext: 64_000, floorSlack: 2000, volume: 3, baseEffort: 'medium',
+    minContext: 64_000, floorSlack: 2000, enough: 5, volume: 3, baseEffort: 'medium',
   },
   {
     id: 'research',
@@ -23,7 +23,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Reads large inputs and returns a sourced summary.',
     triggers: ['reading a large codebase or document', 'web research', 'comparing sources'],
     weights: weights(20, 0, 0, 0, 10, 50, 20),
-    minContext: 64_000, floorSlack: 4000, volume: 2, baseEffort: 'medium',
+    minContext: 64_000, floorSlack: 4000, enough: 4, volume: 2, baseEffort: 'medium',
   },
   {
     id: 'coding',
@@ -31,7 +31,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Implements well-scoped changes with a known cause.',
     triggers: ['a feature or bug fix with a known cause and scope'],
     weights: weights(10, 50, 30, 0, 0, 0, 10),
-    minContext: 64_000, floorSlack: 2000, volume: 4, baseEffort: 'medium',
+    minContext: 64_000, floorSlack: 2000, enough: 4, volume: 4, baseEffort: 'medium',
   },
   {
     id: 'complex',
@@ -39,7 +39,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Solves problems that span modules or have no known cause.',
     triggers: ['an unknown root cause', 'concurrency', 'a change across several modules', 'a data format change'],
     weights: weights(35, 40, 25, 0, 0, 0, 0),
-    minContext: 64_000, floorSlack: 1000, volume: 2, baseEffort: 'high',
+    minContext: 64_000, floorSlack: 1000, enough: 5, volume: 2, baseEffort: 'high',
   },
   {
     id: 'design',
@@ -47,7 +47,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Designs and builds interfaces.',
     triggers: ['interface design', 'layout, styling or UX work'],
     weights: weights(10, 25, 0, 60, 5, 0, 0),
-    minContext: 64_000, floorSlack: 2000, volume: 1, baseEffort: 'high',
+    minContext: 64_000, floorSlack: 2000, enough: 5, volume: 1, baseEffort: 'high',
   },
   {
     id: 'architecture',
@@ -55,7 +55,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Makes decisions that are expensive to reverse.',
     triggers: ['system design', 'a technical decision that is hard to reverse'],
     weights: weights(55, 20, 0, 0, 15, 10, 0),
-    minContext: 64_000, floorSlack: 1000, volume: 1, baseEffort: 'high',
+    minContext: 64_000, floorSlack: 1000, enough: 5, volume: 1, baseEffort: 'high',
   },
   {
     id: 'writing',
@@ -63,7 +63,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Produces documentation, articles and announcements.',
     triggers: ['documentation', 'articles, announcements or other prose'],
     weights: weights(20, 0, 0, 0, 65, 15, 0),
-    minContext: 64_000, floorSlack: 2000, volume: 1, baseEffort: 'medium',
+    minContext: 64_000, floorSlack: 2000, enough: 4, volume: 1, baseEffort: 'medium',
   },
   {
     id: 'mechanical',
@@ -71,7 +71,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Runs repetitive, easily verified work.',
     triggers: ['renames, formatting and bulk edits', 'boilerplate or simple tests'],
     weights: weights(0, 30, 25, 0, 0, 0, 45),
-    minContext: 32_000, floorSlack: 4000, volume: 3, baseEffort: 'low',
+    minContext: 32_000, floorSlack: 4000, enough: 3, volume: 3, baseEffort: 'low',
   },
   {
     id: 'review',
@@ -79,7 +79,7 @@ export const ROLES: OrchestrationRole[] = [
     description: 'Checks work written by another model family.',
     triggers: ['reviewing a change before it ships'],
     weights: weights(45, 40, 10, 0, 0, 5, 0),
-    minContext: 64_000, floorSlack: 1500, volume: 0, baseEffort: 'high',
+    minContext: 64_000, floorSlack: 1500, enough: 5, volume: 0, baseEffort: 'high',
   },
 ]
 
