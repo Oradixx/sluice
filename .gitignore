@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Impeccable local consent and runtime state
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/hook.pending.json

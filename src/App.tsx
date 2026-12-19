@@ -1,6 +1,5 @@
 import { useLayoutEffect, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
-  ArrowUpRight,
   BookOpen,
   CheckCircle2,
   GitBranch,
@@ -15,10 +14,11 @@ import {
 import { ACCESSES, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, ROLE_BY_ID } from './catalog'
 import { optimize, familyLabel, routeLabel, DISPATCH_LABEL } from './engine'
 import { layoutGraph } from './graph'
-import { initialSelection, saveSelection, encodeSelection } from './state'
+import { clearSelection, initialSelection, saveSelection, encodeSelection } from './state'
 import { Configure, Presets } from './Configure'
 import { Inspector } from './Inspector'
 import { Schematic } from './Schematic'
+import { Start } from './Start'
 import { Studio } from './Studio'
 import type { UserSelection, SimulationResult, AuthorRoleId } from './types'
 
@@ -35,37 +35,48 @@ const date = new Date(CATALOG_DATE + 'T00:00:00Z').toLocaleDateString('en-US', {
   year: 'numeric',
   timeZone: 'UTC',
 })
-type History = { shared: boolean; s: UserSelection; past: UserSelection[]; example: boolean; label: string }
+type Snapshot = { s: UserSelection; example: boolean }
+type History = Snapshot & { shared: boolean; past: Snapshot[]; label: string }
 function reducer(
   state: History,
   action: { load?: History; patch?: Partial<UserSelection>; label: string },
 ): History {
   if (action.load) return action.load
-  const { past, s } = state
+  const { past, s, example } = state
+  const previous = past.at(-1)
   return {
-    s: action.patch ? { ...s, ...action.patch } : (past.at(-1) ?? s),
-    past: action.patch ? [...past.slice(-49), s] : past.slice(0, -1),
+    s: action.patch ? { ...s, ...action.patch } : (previous?.s ?? s),
+    past: action.patch ? [...past.slice(-49), { s, example }] : past.slice(0, -1),
     shared: false,
-    example: false,
+    example: action.patch ? false : (previous?.example ?? example),
     label: action.label,
   }
 }
 function readLocation(): History {
   const initial = initialSelection(location.hash)
   const shared = initial.source === 'link'
+  const local = shared ? initialSelection('') : null
   return {
     s: initial.selection,
     shared,
-    past: shared ? [initialSelection('').selection] : [],
+    past: local ? [{ s: local.selection, example: local.source === 'example' }] : [],
     example: initial.source === 'example',
     label: '',
   }
 }
+type View = 'start' | 'schematic' | 'export'
+function landing(example: boolean): View {
+  return example && !location.hash ? 'start' : 'schematic'
+}
 const invalidLink = 'Unable to open this link. Showing your saved or example setup.'
 export default function App() {
   const [{ s, past, label, example, shared }, dispatch] = useReducer(reducer, null, readLocation)
-  const [studio, exporting] = useState(false),
-    [show, toggle] = useState(true),
+  const [view, setView] = useState(() => landing(example))
+  const [draft, setDraft] = useState<UserSelection>()
+  const schematicTab = useRef<HTMLButtonElement>(null)
+  const starting = view === 'start'
+  const studio = view === 'export'
+  const [show, toggle] = useState(true),
     [drawer, configure] = useState(false),
     [dismissed, dismiss] = useState(false)
   const [selected, inspect] = useState<string>(),
@@ -96,6 +107,8 @@ export default function App() {
     }
     function load() {
       const next = readLocation()
+      setDraft(undefined)
+      setView(landing(next.example))
       leave()
       setModal('')
       dismiss(false)
@@ -122,7 +135,7 @@ export default function App() {
     if (modal) dialog.current?.showModal()
     else if (dialog.current?.open) dialog.current.close()
   }, [modal])
-  const panel = studio ? null : active ? 'inspector' : drawer && overlay ? 'config' : null
+  const panel = view !== 'schematic' ? null : active ? 'inspector' : drawer && overlay ? 'config' : null
   useEffect(() => {
     if (!panel) return
     const previous = document.activeElement
@@ -151,7 +164,7 @@ export default function App() {
   useEffect(() => {
     if (!label) return
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
-    const saved = saveSelection(s)
+    const saved = example ? clearSelection() : saveSelection(s)
     const timer = setTimeout(
       () =>
         notify(
@@ -166,17 +179,18 @@ export default function App() {
       0,
     )
     return () => clearTimeout(timer)
-  }, [s, label, coverage])
+  }, [s, label, coverage, example])
   useEffect(() => {
     const timer = setTimeout(() => notify(''), 2600)
     return () => clearTimeout(timer)
   }, [toast])
   function update(patch: Partial<UserSelection>, label: string) {
     if (width < 1616 && !patch.pinnedRoutes) inspect(undefined)
+    setDraft(undefined)
     dispatch({ patch, label })
   }
   function focusRole(role?: AuthorRoleId) {
-    exporting(false)
+    setView('schematic')
     setModal('')
     const n = graph.nodes.find((n) => n.role === role && ['specialist', 'orchestrator'].includes(n.kind))
     if (n) {
@@ -194,13 +208,18 @@ export default function App() {
     setModal('Review Matrix')
   }
   function flip() {
-    exporting(false)
+    setView('schematic')
     toggle(studio || !show)
     if (!studio && show && active?.kind === 'fallback' && !active.active) inspect(undefined)
   }
   function leave() {
     inspect(undefined)
     configure(false)
+  }
+
+  function openSchematic() {
+    setView('schematic')
+    schematicTab.current?.focus()
   }
 
   return (
@@ -210,22 +229,30 @@ export default function App() {
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} width="32" height="32" alt="" />
           Sluice
         </div>
-        {example && !dismissed && (
+        {!starting && example && !dismissed && (
           <button className="example" onClick={() => dismiss(true)}>
             Example setup
             <X />
           </button>
         )}
-        <nav>
-          <button aria-pressed={!studio} onClick={() => exporting(false)}>
-            Workspace
+        <nav aria-label="Views">
+          <button aria-pressed={starting} onClick={() => setView('start')}>
+            Start
           </button>
-          <button aria-pressed={studio} onClick={() => exporting(true)}>
-            <b className={d.status} />
-            Export Studio <small>{d.status === 'ready' ? 'Ready' : 'Draft'}</small>
+          <button ref={schematicTab} aria-pressed={view === 'schematic'} onClick={() => setView('schematic')}>
+            Schematic
+          </button>
+          <button aria-pressed={studio} onClick={() => setView('export')}>
+            Export
+            {!starting && (
+              <>
+                <b className={d.status} />
+                <small>{d.status === 'ready' ? 'Ready' : 'Draft'}</small>
+              </>
+            )}
           </button>
         </nav>
-        <div className="actions">
+        <div className="actions" hidden={starting}>
           <Presets update={update} />
           <button
             aria-label="Share link"
@@ -248,6 +275,7 @@ export default function App() {
             disabled={!past.length}
             onClick={() => {
               leave()
+              setDraft(undefined)
               dispatch({ label: 'Undone' })
             }}
           >
@@ -260,13 +288,23 @@ export default function App() {
           >
             <RotateCcw />
           </button>
-          <button className="primary" onClick={() => exporting(true)}>
-            Export
-            <ArrowUpRight />
-          </button>
         </div>
       </header>
-      <div className="metrics">
+      {starting && (
+        <Start
+          selection={draft ?? (example ? { ...s, accessIds: [], harness: 'generic' } : s)}
+          onChange={setDraft}
+          example={example}
+          shared={shared}
+          explore={openSchematic}
+          build={(selection) => {
+            leave()
+            if (draft || shared) update(selection, 'Orchestration built')
+            openSchematic()
+          }}
+        />
+      )}
+      <div className="metrics" hidden={starting}>
         <button
           onClick={() =>
             coverage.missing.length
@@ -306,13 +344,14 @@ export default function App() {
           {warnings.length} warning{warnings.length !== 1 ? 's' : ''}
         </button>
       </div>
-      <div className="shared" role="status">
+      <div className="shared" role="status" hidden={starting}>
         {shared &&
           'Shared setup · Reconfirm training opt-outs and verify custom models before trusting them as local. Editing saves this setup. Undo restores yours.'}
+        {draft && <div>Start changes are pending. Build in Start to apply them. Editing this plan discards them.</div>}
       </div>
       {studio && <Studio plan={plan} />}
       <div
-        hidden={studio}
+        hidden={view !== 'schematic'}
         className={'work' + (active ? ' inspecting' : '') + (drawer ? ' configuring' : '')}
       >
         {(drawer || active) && <button aria-label="Dismiss panel" className="scrim" onClick={leave} />}
@@ -322,7 +361,7 @@ export default function App() {
           graph={graph}
           run={run}
           setRun={setPreview}
-          hidden={studio}
+          hidden={view !== 'schematic'}
           plan={plan}
           inspect={(n) => {
             configure(false)
@@ -338,7 +377,7 @@ export default function App() {
           <Inspector modal={overlay} key={active.id} n={active} plan={plan} update={update} close={leave} />
         )}
       </div>
-      <footer>
+      <footer hidden={starting}>
         <button onClick={() => setModal('Catalog methodology & sources')}>
           <BookOpen />
           Catalog · {date}
@@ -366,7 +405,7 @@ export default function App() {
                   if (w.code === 'CATALOG_STALE') setModal('Catalog methodology & sources')
                   else if (w.code === 'TRAINING_OPT_OUT_UNCONFIRMED') {
                     setModal('')
-                    exporting(false)
+                    setView('schematic')
                     openConfig()
                     requestAnimationFrame(() => {
                       const section = document.getElementById('opt-outs')

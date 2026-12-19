@@ -1,0 +1,176 @@
+.start {
+  grid-row: 2 / -1;
+  background: var(--paper);
+}
+.start-scroll {
+  overflow: auto;
+  scroll-padding: 16px;
+  flex: 1;
+}
+.start-inner {
+  width: min(1120px, 92%);
+  margin-inline: auto;
+}
+.start-intro,
+.access-heading,
+.start-bar .start-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.start-intro {
+  padding: clamp(22px, 3vh, 44px) 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+.start h1 {
+  font-size: clamp(28px, 3vw, 42px);
+  text-wrap: balance;
+}
+.start p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.start-intro button,
+.start p button {
+  color: var(--accent);
+  padding-inline: 0;
+  white-space: normal;
+}
+.start-steps {
+  display: grid;
+  grid-template-columns: minmax(310px, 1fr) 2fr;
+  gap: clamp(28px, 4vw, 64px);
+  padding-block: 18px 40px;
+}
+.start h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.access-heading .search {
+  width: min(48%, 280px);
+  margin: 0;
+}
+.start input::placeholder {
+  color: var(--ink-secondary);
+}
+.access-group {
+  margin-top: 20px;
+}
+.access-group h3 {
+  margin-bottom: 9px;
+}
+.access-group h3 small {
+  color: var(--ink-secondary);
+}
+.choices {
+  display: grid;
+  gap: 8px;
+}
+.choices[role='radiogroup'] {
+  margin-top: 10px;
+  gap: 6px;
+}
+.choices[role='radiogroup'] label {
+  padding-block: 6px;
+}
+.model-name {
+  white-space: nowrap;
+}
+.access-group .choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
+}
+.choices label {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  align-items: start;
+  gap: 11px;
+}
+.choices input {
+  margin-top: 2px;
+}
+.choices label:hover {
+  border-color: var(--line-strong);
+}
+.choices label:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.access-group .choices small {
+  margin-top: 2px;
+  text-wrap: pretty;
+}
+.start-harness {
+  margin-top: 12px;
+  font-weight: 500;
+}
+.start-bar {
+  border-top: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+.start-bar .start-inner {
+  padding-block: 16px;
+}
+.start-bar strong {
+  font: 500 14px var(--mono);
+}
+.start-bar small {
+  margin-top: 3px;
+}
+.start-bar .independent {
+  color: var(--review);
+  font-weight: 500;
+}
+.start-bar button {
+  flex: none;
+  min-height: 44px;
+}
+@media (max-width: 930px) {
+  .access-heading {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 1fr;
+  }
+  .access-heading .search {
+    width: 100%;
+  }
+}
+@media (max-width: 767px) {
+  .start-intro,
+  .start-bar .start-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-block: 12px;
+  }
+  .start-intro {
+    padding-top: 18px;
+    align-items: start;
+    gap: 0;
+  }
+  .start-steps {
+    grid-template-columns: 100%;
+    padding-top: 16px;
+    gap: 16px;
+  }
+  .choices[role='radiogroup'] {
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .choices label {
+    padding: 7px 10px;
+  }
+  .start-harness {
+    margin: 12px 0 0;
+  }
+  .start input[type='search'] {
+    font-size: 16px;
+  }
+}

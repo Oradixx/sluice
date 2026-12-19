@@ -199,7 +199,7 @@ export function Schematic({
           {list ? (
             <>
               <Network />
-              Schematic
+              Diagram view
             </>
           ) : (
             <>

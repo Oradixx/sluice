@@ -60,7 +60,8 @@ select {
 button,
 select,
 summary,
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   cursor: pointer;
 }
 button,
@@ -123,14 +124,15 @@ button.primary:hover:not(:disabled) {
   flex-shrink: 0;
   stroke-width: 1.8;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   width: 15px;
   height: 15px;
   flex: none;
   margin: 0;
 }
 select,
-input:not([type='checkbox']) {
+input:not([type='checkbox'], [type='radio']) {
   width: 100%;
   height: 35px;
 }
@@ -254,9 +256,6 @@ nav button[aria-pressed='true'] {
 }
 .actions select {
   border: none;
-}
-.actions .primary {
-  margin-left: 10px;
 }
 .metrics {
   justify-content: center;
@@ -951,9 +950,6 @@ pre span {
   .actions button {
     padding: 7px;
   }
-  .actions .primary {
-    margin-left: 1px;
-  }
   .toolbar button,
   .metrics button {
     min-height: 44px;
@@ -1052,7 +1048,10 @@ pre span {
   }
 }
 
-.work[hidden] {
+.work[hidden],
+.actions[hidden],
+.metrics[hidden],
+footer[hidden] {
   display: none;
 }
 output:empty {
@@ -1083,7 +1082,7 @@ output:empty {
   button,
   summary,
   label,
-  input:not([type='checkbox']),
+  input:not([type='checkbox'], [type='radio']),
   select {
     min-width: 44px;
     min-height: 44px;
@@ -1127,9 +1126,6 @@ output:empty {
   }
 }
 @media (max-width: 510px) {
-  .actions .primary {
-    display: none;
-  }
   header {
     padding-inline: 4px;
   }
