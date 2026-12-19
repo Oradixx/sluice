@@ -14,10 +14,12 @@ import type { ConfigProps } from './Configure'
 import type { GraphNode, OrchestrationPlan } from './types'
 export function Inspector({
   n,
+  modal,
   plan,
   close,
   update,
 }: {
+  modal: boolean
   n: GraphNode
   plan: OrchestrationPlan
   close: () => void
@@ -39,7 +41,12 @@ export function Inspector({
     update({ pinnedRoutes }, id ? 'Pinned route' : 'Restored automatic routing')
   }
   return (
-    <aside className="inspector">
+    <aside
+      className="inspector"
+      role={modal ? 'dialog' : undefined}
+      aria-modal={modal || undefined}
+      aria-label="Route inspector"
+    >
       <div className="row">
         <h2>{ROLE_BY_ID[n.role].label}</h2>
         <button aria-label="Close inspector" onClick={close}>

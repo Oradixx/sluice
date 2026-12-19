@@ -7,6 +7,8 @@ import {
   PROVIDERS,
   PRESETS,
   ACCESSES,
+  MODEL_BY_ID,
+  customKey,
   dispatchRule,
   isSafeModelId,
   MAX_CUSTOM_MODELS,
@@ -58,7 +60,7 @@ function Custom({ s, update }: ConfigProps) {
             kind: data.kind as CustomModelSpec['kind'],
             family: data.family as CustomModelSpec['family'],
             contextTokens: Number(data.context),
-            trainsOnData: 'unknown',
+            trainsOnData: data.kind !== 'local' && data.optOut ? 'opt-out' : 'unknown',
             capabilities: Object.fromEntries(
               DIMS.map((d) => [d, Number(data[d])]),
             ) as CustomModelSpec['capabilities'],
@@ -89,7 +91,12 @@ function Custom({ s, update }: ConfigProps) {
           Context tokens
           <input type="number" name="context" min="1024" max="20000000" required defaultValue="65536" />
         </label>
-        <p>Rate each capability from 1 to 5. Cloud training policy is treated as unknown.</p>
+        <label>
+          <input type="checkbox" name="optOut" />
+          This cloud provider offers a training opt-out
+        </label>
+        <p>Confirm opt-outs under Constraints. Other cloud policies stay unknown.</p>
+        <p>Rate each capability from 1 to 5.</p>
         {DIMS.map((d) => (
           <label key={d}>
             {d}
@@ -104,9 +111,19 @@ function Custom({ s, update }: ConfigProps) {
     </details>
   )
 }
-export function Configure({ s, update, close }: ConfigProps & { close: () => void }) {
+export function Configure({ s, update, close, modal }: ConfigProps & { modal: boolean; close: () => void }) {
   const [q, search] = useState('')
   const goal = GOALS.find((g) => g.id === s.goal)!
+  const rank = { standard: 0, 'no-training': 1, 'local-only': 2 }
+  const suggested = { ...goal.suggested }
+  if (suggested.privacy && rank[s.privacy] >= rank[suggested.privacy]) delete suggested.privacy
+  if (suggested.budget === s.budget) delete suggested.budget
+  const optOuts = [
+    ...ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)),
+    ...s.customModels
+      .filter((m) => m.trainsOnData === 'opt-out')
+      .map((m) => ({ id: customKey(m.id), label: m.id })),
+  ]
   function toggle(key: 'accessIds' | 'trainingOptOutIds', id: string, name: string) {
     const ids = s[key],
       remove = ids.includes(id)
@@ -118,14 +135,19 @@ export function Configure({ s, update, close }: ConfigProps & { close: () => voi
   const providers = PROVIDERS.map((p) => ({
     ...p,
     accesses: p.accesses.filter((a) =>
-      [p.label, a.label, a.kind, ...a.models.map((m) => m.modelId)]
+      [p.label, a.label, a.kind, ...a.models.flatMap((m) => [m.modelId, MODEL_BY_ID.get(m.modelId)?.label])]
         .join(' ')
         .toLowerCase()
         .includes(q.toLowerCase()),
     ),
   })).filter((p) => p.accesses.length)
   return (
-    <aside className="config">
+    <aside
+      className="config"
+      aria-label="Configure"
+      role={modal ? 'dialog' : undefined}
+      aria-modal={modal || undefined}
+    >
       <div className="row">
         <h2>Configure</h2>
         <Presets update={update} />
@@ -151,9 +173,9 @@ export function Configure({ s, update, close }: ConfigProps & { close: () => voi
           ))}
         </select>
         <p>{goal.description}</p>
-        {goal.suggested && Object.entries(goal.suggested).some(([k, v]) => s[k as keyof UserSelection] !== v) && (
-          <button className="soft" onClick={() => update(goal.suggested!, 'Applied suggested constraints')}>
-            Apply suggested constraints · {Object.values(goal.suggested).join(', ')}
+        {Object.keys(suggested).length > 0 && (
+          <button className="soft" onClick={() => update(suggested, 'Applied suggested constraints')}>
+            Apply suggested constraints · {Object.values(suggested).join(', ')}
           </button>
         )}
       </section>
@@ -229,7 +251,16 @@ export function Configure({ s, update, close }: ConfigProps & { close: () => voi
         {s.customModels.map((m) => (
           <button
             key={m.id}
-            onClick={() => update({ customModels: s.customModels.filter((x) => x !== m) }, 'Removed ' + m.id)}
+            aria-label={'Remove ' + m.id}
+            onClick={() =>
+              update(
+                {
+                  customModels: s.customModels.filter((x) => x !== m),
+                  trainingOptOutIds: s.trainingOptOutIds.filter((id) => id !== customKey(m.id)),
+                },
+                'Removed ' + m.id,
+              )
+            }
           >
             {m.id}
             <X />
@@ -245,24 +276,30 @@ export function Configure({ s, update, close }: ConfigProps & { close: () => voi
           Privacy
           <select
             value={s.privacy}
-            onChange={(e) => update({ privacy: e.target.value as UserSelection['privacy'] }, 'Privacy updated')}
+            onChange={(e) =>
+              update({ privacy: e.target.value as UserSelection['privacy'] }, 'Privacy updated')
+            }
           >
             <option value="standard">Standard</option>
             <option value="no-training">No training</option>
             <option value="local-only">Local only</option>
           </select>
         </label>
-        {s.privacy === 'no-training' &&
-          ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)).map((a) => (
-            <label key={a.id}>
-              <input
-                type="checkbox"
-                checked={s.trainingOptOutIds.includes(a.id)}
-                onChange={() => toggle('trainingOptOutIds', a.id, 'opt-out confirmation')}
-              />
-              I opted out of training for {a.label}
-            </label>
-          ))}
+        {s.privacy !== 'local-only' && optOuts.length > 0 && (
+          <div id="opt-outs" tabIndex={-1}>
+            <h4>Confirm training opt-out</h4>
+            {optOuts.map((a) => (
+              <label key={a.id}>
+                <input
+                  type="checkbox"
+                  checked={s.trainingOptOutIds.includes(a.id)}
+                  onChange={() => toggle('trainingOptOutIds', a.id, 'opt-out confirmation')}
+                />
+                I opted out of training for {a.label}
+              </label>
+            ))}
+          </div>
+        )}
         <label>
           Budget
           <select

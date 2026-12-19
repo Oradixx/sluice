@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   BookOpen,
@@ -20,7 +20,7 @@ import { Configure, Presets } from './Configure'
 import { Inspector } from './Inspector'
 import { Schematic } from './Schematic'
 import { Studio } from './Studio'
-import type { UserSelection, GraphNode, AuthorRoleId } from './types'
+import type { UserSelection, SimulationResult, AuthorRoleId } from './types'
 
 const sources = [
   ...new Set([
@@ -35,28 +35,45 @@ const date = new Date(CATALOG_DATE + 'T00:00:00Z').toLocaleDateString('en-US', {
   year: 'numeric',
   timeZone: 'UTC',
 })
-type History = { s: UserSelection; past: UserSelection[]; example: boolean; label: string }
-function reducer(state: History, action: { patch?: Partial<UserSelection>; label: string }): History {
+type History = { shared: boolean; s: UserSelection; past: UserSelection[]; example: boolean; label: string }
+function reducer(
+  state: History,
+  action: { load?: History; patch?: Partial<UserSelection>; label: string },
+): History {
+  if (action.load) return action.load
   const { past, s } = state
   return {
     s: action.patch ? { ...s, ...action.patch } : (past.at(-1) ?? s),
     past: action.patch ? [...past.slice(-49), s] : past.slice(0, -1),
+    shared: false,
     example: false,
     label: action.label,
   }
 }
+function readLocation(): History {
+  const initial = initialSelection(location.hash)
+  const shared = initial.source === 'link'
+  return {
+    s: initial.selection,
+    shared,
+    past: shared ? [initialSelection('').selection] : [],
+    example: initial.source === 'example',
+    label: '',
+  }
+}
+const invalidLink = 'Unable to open this link. Showing your saved or example setup.'
 export default function App() {
-  const [{ s, past, label, example }, dispatch] = useReducer(reducer, null, () => {
-    const initial = initialSelection(window.location.hash)
-    return { s: initial.selection, past: [], example: initial.source === 'example', label: '' }
-  })
+  const [{ s, past, label, example, shared }, dispatch] = useReducer(reducer, null, readLocation)
   const [studio, exporting] = useState(false),
     [show, toggle] = useState(true),
     [drawer, configure] = useState(false),
     [dismissed, dismiss] = useState(false)
-  const [selected, inspect] = useState<GraphNode>(),
+  const [selected, inspect] = useState<string>(),
     [modal, setModal] = useState(''),
-    [toast, notify] = useState('')
+    [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
+  const [width, setWidth] = useState(innerWidth)
+  const [preview, setPreview] = useState<{ plan: ReturnType<typeof optimize>; result: SimulationResult }>()
+  const overlay = width < 1280
   const dialog = useRef<HTMLDialogElement>(null)
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const plan = useMemo(() => optimize(s, { today }), [s, today]),
@@ -68,11 +85,69 @@ export default function App() {
     enforceableCount: auto,
     warnings,
   } = d
+  const run = preview?.plan === plan ? preview.result : undefined
+  const graph = useMemo(() => layoutGraph(plan, run), [plan, run])
+  const active = graph.nodes.find((n) => n.id === selected)
+  if (selected && !active) inspect(undefined)
   const manual = auto.byDispatch.manual
   useEffect(() => {
+    function resize() {
+      setWidth(innerWidth)
+    }
+    function load() {
+      const next = readLocation()
+      leave()
+      setModal('')
+      dismiss(false)
+      dispatch({ load: next, label: '' })
+      notify(location.hash && !next.shared ? invalidLink : '')
+    }
+    window.addEventListener('resize', resize)
+    window.addEventListener('hashchange', load)
+    return () => {
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('hashchange', load)
+    }
+  }, [])
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      if (modal) setModal('')
+      else leave()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [modal])
+  useLayoutEffect(() => {
     if (modal) dialog.current?.showModal()
     else if (dialog.current?.open) dialog.current.close()
   }, [modal])
+  const panel = studio ? null : active ? 'inspector' : drawer && overlay ? 'config' : null
+  useEffect(() => {
+    if (!panel) return
+    const previous = document.activeElement
+    const aside = document.querySelector<HTMLElement>('aside.' + panel)!
+    aside.querySelector('button')?.focus()
+    function trap(e: KeyboardEvent) {
+      if (dialog.current?.open || !overlay || e.key !== 'Tab') return
+      const controls = Array.from(
+        aside.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,summary,a[href]'),
+      ).filter((el) => el.getClientRects().length)
+      const target = e.shiftKey ? controls.at(-1) : controls[0]
+      if (
+        !aside.contains(document.activeElement) ||
+        document.activeElement === (e.shiftKey ? controls[0] : controls.at(-1))
+      ) {
+        e.preventDefault()
+        target?.focus()
+      }
+    }
+    window.addEventListener('keydown', trap)
+    return () => {
+      window.removeEventListener('keydown', trap)
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [panel, overlay, selected])
   useEffect(() => {
     if (!label) return
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
@@ -97,20 +172,15 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [toast])
   function update(patch: Partial<UserSelection>, label: string) {
-    if (!patch.pinnedRoutes || patch.v) inspect(undefined)
-    else if (selected)
-      inspect(layoutGraph(optimize({ ...s, ...patch }, { today })).nodes.find((n) => n.id === selected.id))
+    if (width < 1616 && !patch.pinnedRoutes) inspect(undefined)
     dispatch({ patch, label })
   }
   function focusRole(role?: AuthorRoleId) {
     exporting(false)
     setModal('')
-    const n = layoutGraph(plan).nodes.find(
-      (n) => n.role === role && ['specialist', 'orchestrator'].includes(n.kind),
-    )
+    const n = graph.nodes.find((n) => n.role === role && ['specialist', 'orchestrator'].includes(n.kind))
     if (n) {
-      inspect(n)
-      requestAnimationFrame(() => document.getElementById(n.id)?.focus())
+      inspect(n.id)
     } else {
       inspect(undefined)
       configure(true)
@@ -118,21 +188,21 @@ export default function App() {
   }
   function openConfig() {
     inspect(undefined)
-    configure(true)
+    configure(overlay)
   }
   function matrix() {
     setModal('Review Matrix')
   }
   function flip() {
     exporting(false)
-    toggle(!show)
-    if (active?.kind === 'fallback') inspect(undefined)
+    toggle(studio || !show)
+    if (!studio && show && active?.kind === 'fallback' && !active.active) inspect(undefined)
   }
   function leave() {
     inspect(undefined)
     configure(false)
   }
-  const active = selected
+
   return (
     <>
       <header>
@@ -152,7 +222,7 @@ export default function App() {
           </button>
           <button aria-pressed={studio} onClick={() => exporting(true)}>
             <b className={d.status} />
-            Export Studio
+            Export Studio <small>{d.status === 'ready' ? 'Ready' : 'Draft'}</small>
           </button>
         </nav>
         <div className="actions">
@@ -183,7 +253,11 @@ export default function App() {
           >
             <Undo2 />
           </button>
-          <button aria-label="Reset" title="Reset" onClick={() => update(DEFAULT_SELECTION, 'Example restored')}>
+          <button
+            aria-label="Reset"
+            title="Reset"
+            onClick={() => update(DEFAULT_SELECTION, 'Example restored')}
+          >
             <RotateCcw />
           </button>
           <button className="primary" onClick={() => exporting(true)}>
@@ -195,7 +269,9 @@ export default function App() {
       <div className="metrics">
         <button
           onClick={() =>
-            coverage.missing.length ? focusRole(coverage.missing[0] as AuthorRoleId) : setModal('Role coverage')
+            coverage.missing.length
+              ? focusRole(coverage.missing[0] as AuthorRoleId)
+              : setModal('Role coverage')
           }
         >
           <CheckCircle2 />
@@ -230,42 +306,49 @@ export default function App() {
           {warnings.length} warning{warnings.length !== 1 ? 's' : ''}
         </button>
       </div>
-      {studio ? (
-        <Studio plan={plan} />
-      ) : (
-        <div
-          className={'work' + (active ? ' inspecting' : '') + (drawer ? ' configuring' : '')}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') leave()
+      <div className="shared" role="status">
+        {shared &&
+          'Shared setup · Reconfirm training opt-outs and verify custom models before trusting them as local. Editing saves this setup. Undo restores yours.'}
+      </div>
+      {studio && <Studio plan={plan} />}
+      <div
+        hidden={studio}
+        className={'work' + (active ? ' inspecting' : '') + (drawer ? ' configuring' : '')}
+      >
+        {(drawer || active) && <button aria-label="Dismiss panel" className="scrim" onClick={leave} />}
+        <Configure modal={overlay && drawer} s={s} update={update} close={leave} />
+        <Schematic
+          graph={graph}
+          run={run}
+          setRun={setPreview}
+          hidden={studio}
+          plan={plan}
+          inspect={(n) => {
+            configure(false)
+            inspect(n.id)
           }}
-        >
-          {(drawer || active) && <button aria-label="Dismiss panel" className="scrim" onClick={leave} />}
-          <Configure s={s} update={update} close={leave} />
-          <Schematic
-            plan={plan}
-            inspect={(n) => {
-              configure(false)
-              inspect(n)
-            }}
-            selected={active?.id}
-            show={show}
-            toggle={flip}
-            configure={openConfig}
-            matrix={matrix}
-          />
-          {active && <Inspector key={active.id} n={active} plan={plan} update={update} close={leave} />}
-        </div>
-      )}
+          selected={active?.id}
+          show={show}
+          toggle={flip}
+          configure={openConfig}
+          matrix={matrix}
+        />
+        {active && (
+          <Inspector modal={overlay} key={active.id} n={active} plan={plan} update={update} close={leave} />
+        )}
+      </div>
       <footer>
         <button onClick={() => setModal('Catalog methodology & sources')}>
           <BookOpen />
           Catalog · {date}
-          {warnings.some((w) => w.code === 'CATALOG_STALE') && <span className="warning">May be outdated</span>}
+          {warnings.some((w) => w.code === 'CATALOG_STALE') && (
+            <span className="warning">May be outdated</span>
+          )}
         </button>
         <span>Local routing preview · No model calls</span>
       </footer>
-      {toast && <output>{toast}</output>}
-      <dialog ref={dialog} onCancel={() => setModal('')} aria-label={modal}>
+      <output aria-live="polite">{toast}</output>
+      <dialog role="dialog" aria-modal="true" ref={dialog} onCancel={() => setModal('')} aria-label={modal}>
         <div className="row">
           <h2>{modal}</h2>
           <button aria-label="Close" onClick={() => setModal('')}>
@@ -280,7 +363,16 @@ export default function App() {
                 key={i}
                 onClick={() => {
                   if (w.code === 'CATALOG_STALE') setModal('Catalog methodology & sources')
-                  else if (w.roles[0] === 'review') matrix()
+                  else if (w.code === 'TRAINING_OPT_OUT_UNCONFIRMED') {
+                    setModal('')
+                    exporting(false)
+                    openConfig()
+                    requestAnimationFrame(() => {
+                      const section = document.getElementById('opt-outs')
+                      section?.focus()
+                      section?.scrollIntoView?.({ block: 'center' })
+                    })
+                  } else if (w.roles[0] === 'review') matrix()
                   else focusRole(w.roles[0])
                 }}
               >
@@ -317,11 +409,12 @@ export default function App() {
         {modal === 'Catalog methodology & sources' && (
           <>
             <p>
-              Verified {date}. Sluice filters routes by access, privacy, budget and context, then weighs capability
-              ratings by role and goal. It considers quota pools and cost across the team.
+              Verified {date}. Sluice filters routes by access, privacy, budget and context, then weighs
+              capability ratings by role and goal. It considers quota pools and cost across the team.
             </p>
             <p>
-              {MODELS[0].evidence.ratings.note} Confidence and verification dates appear in each model inspector.
+              {MODELS[0].evidence.ratings.note} Confidence and verification dates appear in each model
+              inspector.
             </p>
             {sources.map((url) => (
               <p key={url}>

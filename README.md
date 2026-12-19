@@ -1,32 +1,54 @@
-# React + TypeScript + Vite
+# Sluice
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Sluice turns the AI subscriptions, API access and local models you already have into a routing plan for your coding agent. Follow a task from the orchestrator to a specialist, inspect who reviews the result, and see what happens when the primary route runs out of quota.
 
-Currently, two official plugins are available:
+## Try a plan
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Start with **Example setup** or choose a preset. Select a goal, harness and the providers you can actually use. Search by model name or add a custom model.
+2. Set privacy, budget and concurrency limits. Confirm training opt-outs only after changing the corresponding provider settings.
+3. Inspect a role to compare alternatives, see exclusions or pin a route. The review matrix shows which model families can review each other independently.
+4. Open **Task simulator** and try **Primary unavailable**, **Quota exhausted** or **Sensitive input**. Step through the route and check where payment approval is required.
+5. In **Export Studio**, review the instructions, JSON and setup skill. Draft bundles include unresolved blockers. Resolve them before installation, then follow the harness-specific steps and review the resulting diff.
 
-## React Compiler
+## Run locally
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Use a current Node.js LTS release and npm.
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+```sh
+npm run typecheck
+npm test
+npm run lint
+npm run build
+npm run preview
+```
+
+The build produces a static site in `dist/`. Serve it from the origin root.
+
+## Architecture
+
+| Layer | Responsibility |
+| --- | --- |
+| [Catalog](src/catalog/) | Versioned model facts, capability ratings, sources, plans and harness support |
+| [Engine](src/engine/) | Eligibility, scoring, assignments, independent review, fallbacks and diagnostics |
+| [Simulator](src/simulator/) | Local task classification and scenario-based routing through a plan |
+| [Graph](src/graph/) | Shared node IDs and geometry for the schematic, trace and inspector |
+| [State](src/state/) | Schema validation, local persistence and share-link import |
+| [Exporters](src/exporters/) | Harness instructions, setup skill, JSON and ZIP generation |
+| [React workspace](src/App.tsx) | Selection history, live plan, simulator and export views |
+
+## Privacy and trust
+
+Planning and simulation run in the browser. Sluice makes no model calls, collects no API keys and serves its fonts locally. The page policy blocks network connections through `connect-src`, form submissions and base URL changes. Following a catalog source opens an external site.
+
+The browser stores your selection in local storage. Task text stays in memory. A share link contains an encoded selection, including custom model IDs, in the URL fragment. Anyone with the link can read it. Keep secrets out of model IDs. Imported links lose opt-out confirmations and custom local or no-training assurances. Undo restores your previous setup.
+
+Catalog ratings are estimates. Check dates, provider policies and the dispatch mode before deploying. Manual routes require human action. The receiving harness controls execution and permissions after installation.
+
+## Design
+
+The Impeccable design direction follows an engineering manual. A left-to-right schematic pairs SVG connections with keyboard-accessible HTML controls. Counts expose gaps in coverage, labels identify route status, and narrow screens start in list view. See [DESIGN.md](DESIGN.md) for typography, semantic colors, breakpoints and interaction conventions.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
 import { Check, Copy, Download } from 'lucide-react'
 import { buildExportArtifacts, buildZip, getSetupPrompt } from './exporters'
 import { HARNESS_BY_ID } from './catalog'
@@ -12,16 +12,29 @@ function download(data: BlobPart, name: string) {
 }
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [state, set] = useState('')
+  const timer = useRef<number | undefined>(undefined)
+  const attempt = useRef(0)
+  useEffect(
+    () => () => {
+      attempt.current++
+      window.clearTimeout(timer.current)
+    },
+    [],
+  )
   return (
     <button
       onClick={async () => {
+        window.clearTimeout(timer.current)
+        const current = ++attempt.current
+        let feedback = 'Copied'
         try {
           await navigator.clipboard.writeText(value)
-          set('Copied')
         } catch {
-          set('Copy failed')
+          feedback = 'Copy failed'
         }
-        setTimeout(() => set(''), 1500)
+        if (current !== attempt.current) return
+        set(feedback)
+        timer.current = window.setTimeout(() => set(''), 1500)
       }}
     >
       {state === 'Copied' ? <Check /> : <Copy />}
@@ -51,11 +64,25 @@ export function Studio({ plan }: { plan: OrchestrationPlan }) {
             ? 'Your orchestration is ready.'
             : 'Draft orchestration — resolve warnings before deploying'}
         </h1>
-        <button className="primary" onClick={() => download(buildZip(bundle), bundle.zipName)}>
+        <button
+          className={bundle.deployable ? 'primary' : 'draftDownload'}
+          onClick={() => download(buildZip(bundle), bundle.zipName)}
+        >
           <Download />
-          Download bundle (.zip)
+          Download {bundle.deployable ? '' : 'draft '}bundle (.zip)
         </button>
       </div>
+      {!bundle.deployable && (
+        <section aria-label="Blocking warnings" className="alert">
+          {plan.diagnostics.warnings
+            .filter((w) => w.severity === 'critical')
+            .map((w, i) => (
+              <p key={i}>
+                <strong>{w.message}</strong> {w.remedy}
+              </p>
+            ))}
+        </section>
+      )}
       <div className="documents">
         <div>
           <div className="chips">

@@ -44,7 +44,7 @@ pre {
 #root {
   height: 100dvh;
   display: grid;
-  grid-template-rows: 56px 48px minmax(0, 1fr) 32px;
+  grid-template-rows: 56px 48px auto minmax(0, 1fr) 32px;
 }
 button,
 input,
@@ -355,7 +355,7 @@ h3 small {
   max-width: 51%;
 }
 summary svg {
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
 }
 details[open] > summary .lucide-chevron-right {
   transform: rotate(90deg);
@@ -370,7 +370,7 @@ details label {
 .search svg {
   position: absolute;
   left: 9px;
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
 }
 .search input {
   padding-left: 32px;
@@ -439,7 +439,7 @@ li button {
   inset: auto 2px 2px auto;
   transform: rotate(180deg);
 }
-h4 {
+.sheet h4 {
   position: absolute;
   top: 4px;
   font: 600 14px var(--display);
@@ -520,7 +520,7 @@ path.trace {
 }
 .node b {
   font:
-    500 10px Inter,
+    500 11px Inter,
     sans-serif;
   background: var(--surface-muted);
   padding: 2px 4px;
@@ -842,7 +842,6 @@ pre span {
   }
 }
 @media (max-width: 960px) {
-  .example,
   .actions select {
     display: none;
   }
@@ -860,12 +859,12 @@ pre span {
 }
 @media (max-width: 767px) {
   #root {
-    grid-template-rows: 96px 48px minmax(0, 1fr) 32px;
+    grid-template-rows: 98px 48px auto minmax(0, 1fr) 44px;
   }
   header {
     display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-rows: 54px 42px;
+    grid-template-columns: auto auto 1fr;
+    grid-template-rows: 54px 44px;
     gap: 0;
   }
   nav {
@@ -886,7 +885,7 @@ pre span {
   }
   .toolbar button,
   .metrics button {
-    min-height: 36px;
+    min-height: 44px;
   }
   .inspector {
     inset: auto 0 0;
@@ -953,5 +952,85 @@ pre span {
   }
   .list .node small {
     max-width: 128px;
+  }
+}
+
+.work[hidden] {
+  display: none;
+}
+output:empty {
+  padding: 0;
+}
+.shared {
+  background: var(--accent-soft);
+  color: var(--ink);
+  padding: 6px 16px;
+  font-size: 12px;
+}
+.shared:empty {
+  padding: 0;
+}
+.draftDownload {
+  background: var(--fallback-soft);
+  border-color: var(--fallback);
+  color: var(--ink);
+}
+#opt-outs {
+  scroll-margin-top: 80px;
+}
+.issue {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  button,
+  summary,
+  label,
+  input:not([type='checkbox']),
+  select {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .actions {
+    grid-column: 3;
+  }
+  .example {
+    margin-left: 6px;
+  }
+  nav button {
+    padding-inline: 6px;
+  }
+  .toolbar {
+    padding-block: 4px;
+  }
+  .chips label {
+    margin: 0;
+  }
+  .simulation > div {
+    flex: auto;
+  }
+  .log {
+    scroll-margin-block: 50px;
+  }
+}
+@media (max-width: 510px) {
+  .actions .primary {
+    display: none;
+  }
+  header {
+    padding-inline: 4px;
+  }
+  .brand {
+    gap: 3px;
+  }
+  .example {
+    padding-inline: 3px;
+    white-space: normal;
+    gap: 2px;
+  }
+}
+@media (max-width: 365px) {
+  .brand img {
+    display: none;
   }
 }

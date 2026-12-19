@@ -30,6 +30,10 @@ export function Glyph({ type }: { type: Dispatch }) {
   return <Icon role="img" aria-label={DISPATCH_LABEL[type]} />
 }
 type Props = {
+  graph: ReturnType<typeof layoutGraph>
+  hidden: boolean
+  run?: SimulationResult
+  setRun: (preview?: { plan: OrchestrationPlan; result: SimulationResult }) => void
   plan: OrchestrationPlan
   inspect: (n: GraphNode) => void
   selected?: string
@@ -38,25 +42,34 @@ type Props = {
   matrix: () => void
   configure: () => void
 }
-export function Schematic({ plan, inspect, selected, show, toggle, matrix, configure }: Props) {
+export function Schematic({
+  graph,
+  hidden,
+  run,
+  setRun,
+  plan,
+  inspect,
+  selected,
+  show,
+  toggle,
+  matrix,
+  configure,
+}: Props) {
   const [list, setList] = useState(innerWidth < 768),
     [zoom, setZoom] = useState<number>(),
     [fit, setFit] = useState(1)
-  const [preview, setRun] = useState<{ plan: OrchestrationPlan; result: SimulationResult }>(),
-    [index, step] = useState(0),
+  const [index, step] = useState(0),
     [playing, play] = useState(false)
   const [open, expand] = useState(false),
     [task, setTask] = useState(SAMPLE_TASKS[0].text),
     [scenario, setScenario] = useState(NO_SCENARIO)
   const viewport = useRef<HTMLDivElement>(null)
-  const run = preview?.plan === plan ? preview.result : undefined
-  const graph = layoutGraph(plan, run),
-    current = run?.steps[index],
+  const current = run?.steps[index],
     last = index + 1 === (run?.steps.length ?? 0)
-  const visible = show
+  const visible = show || !!run?.usedFallback
   const width = visible ? graph.width : 736,
     height = graph.height + 40,
-    scale = zoom === 0 ? fit : (zoom ?? Math.max(0.79, fit))
+    scale = zoom === 0 ? fit : (zoom ?? Math.max(0.91, fit))
   useEffect(() => {
     const el = viewport.current!
     if (typeof ResizeObserver === 'undefined') return
@@ -67,14 +80,14 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
     return () => observer.disconnect()
   }, [width, height])
   useEffect(() => {
-    if (!run || !playing || last) return
+    if (hidden || !run || !playing || last) return
     const id = setTimeout(() => step((i) => i + 1), 1800)
     return () => clearTimeout(id)
-  }, [playing, last, index, run])
+  }, [hidden, playing, last, index, run])
   useEffect(() => {
-    if (current?.nodeId)
+    if (!hidden && innerWidth >= 768 && current?.nodeId)
       document.getElementById(current.nodeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [current, list])
+  }, [hidden, current, list])
   function reset() {
     play(false)
     setRun(undefined)
@@ -82,7 +95,8 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
   }
   function start() {
     const result = simulate(plan, task, scenario)
-    if (result.usedFallback && !show) toggle()
+    if (innerWidth < 768)
+      requestAnimationFrame(() => document.querySelector('.log')?.scrollIntoView?.({ block: 'nearest' }))
     setRun({ plan, result })
     step(0)
     play(true)
@@ -96,12 +110,14 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
           : n.kind === 'fallback'
             ? 'Fallback'
             : laneLabel(n.role)
-    const warn =
-      !['assigned', 'direct-work'].includes(n.state) ||
-      plan.diagnostics.warnings.some(
-        (w) =>
-          w.roles.includes(n.role) && w.code.startsWith('PIN_') && n.kind !== 'reviewer' && n.kind !== 'fallback',
-      )
+    const pinWarning = plan.diagnostics.warnings.some(
+      (w) =>
+        w.roles.includes(n.role) &&
+        w.code.startsWith('PIN_') &&
+        n.kind !== 'reviewer' &&
+        n.kind !== 'fallback',
+    )
+    const warn = pinWarning || !['assigned', 'direct-work', 'none'].includes(n.state)
     return (
       <button
         id={n.id}
@@ -116,7 +132,8 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
           {list && n.kind !== 'specialist' ? laneLabel(n.role) + ' / ' : ''}
           {title}
           {n.pinned && <Pin aria-label="Pinned" />}
-          {warn && <TriangleAlert aria-label={n.state} />} {n.extraCount > 0 && ' +' + n.extraCount}
+          {warn && <TriangleAlert role="img" aria-label={pinWarning ? 'Ineligible pin' : n.state} />}{' '}
+          {n.extraCount > 0 && ' +' + n.extraCount}
         </span>
         <strong>
           {n.route
@@ -136,7 +153,7 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
       </button>
     )
   }
-  const nodes = graph.nodes.filter((n) => visible || n.kind !== 'fallback')
+  const nodes = graph.nodes.filter((n) => show || n.active || n.kind !== 'fallback')
   return (
     <main>
       <div className="toolbar">
@@ -158,7 +175,7 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
             </button>
           </div>
         )}
-        <button aria-pressed={visible} onClick={toggle}>
+        <button aria-pressed={show} onClick={toggle}>
           <GitBranch />
           Show fallbacks
         </button>
@@ -184,7 +201,9 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
         {list ? (
           <div className="list">
             {graph.lanes.map((l) => (
-              <div key={l.role}>{nodes.filter((n) => n.role === l.role && n.kind !== 'junction').map(node)}</div>
+              <div key={l.role}>
+                {nodes.filter((n) => n.role === l.role && n.kind !== 'junction').map(node)}
+              </div>
             ))}
           </div>
         ) : (
@@ -199,7 +218,12 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
                   </h4>
                 ))}
               <div className="diagram">
-                <svg width={width} height={graph.height} aria-hidden="true">
+                <svg
+                  width={width}
+                  height={graph.height}
+                  role="img"
+                  aria-label="Routing connections between agents"
+                >
                   <defs>
                     <marker
                       id="diamond"
@@ -215,7 +239,7 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
                   </defs>
                   {graph.edges
                     .filter(
-                      (e) => e.visibility === 'default' || (visible && (e.kind !== 'fallback-review' || e.active)),
+                      (e) => e.visibility === 'default' || e.active || (show && e.kind !== 'fallback-review'),
                     )
                     .sort((a, b) => Number(current?.edgeId === a.id) - Number(current?.edgeId === b.id))
                     .map((e) => (
@@ -343,6 +367,7 @@ export function Schematic({ plan, inspect, selected, show, toggle, matrix, confi
                         <strong>
                           {t.index}. {t.title}
                         </strong>{' '}
+                        {t.askFirst && <b className="warning">Payment approval required · </b>}
                         {t.detail}
                       </p>
                     ))}
