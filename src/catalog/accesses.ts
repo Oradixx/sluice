@@ -101,7 +101,7 @@ function access(a: AccessInput): AccessSpec {
 const CLAUDE_PLANS = ['https://claude.com/pricing']
 const CHATGPT_PLANS = ['https://learn.chatgpt.com/docs/pricing']
 const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://antigravity.google/docs/models', 'https://sessionwatcher.com/guides/antigravity-pricing']
-const GOOGLE_CLAUDE_NOTE = 'Claude and Gemini have separate limits in Antigravity. Sluice counts them as one quota, so it never offers one as the fallback for the other.'
+const GOOGLE_CLAUDE_NOTE = 'Claude and Gemini have separate limits in Antigravity. Sluice counts them as one quota, so after a quota error it skips both families.'
 const GOOGLE_API = ['https://aistudio.google.com/docs/pricing']
 const COPILOT_PLANS = [
   'https://docs.github.com/en/copilot/get-started/plans',

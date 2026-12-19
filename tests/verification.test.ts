@@ -101,8 +101,17 @@ describe('exported model IDs and efforts are ones the provider accepts', () => {
     expect(optimize(select({ accessIds: ['mistral-vibe-pro'] })).assignments.map((a) => a.effort)).not.toContain('medium')
   })
 
-  it('uses the OpenCode name for Mistral Large 4, and the Mistral name in Vibe', () => {
-    expect(exported('opencode', ['mistral-api'], 'mistral-api/mistral-large-4-0')).toMatch(/mistral\/mistral-large-4(?!-0)/)
+  it.each(HARNESSES.map((h) => h.id))('%s: uses the OpenCode name for Mistral Large 4 only when OpenCode runs it', (harness) => {
+    const text = exported(harness, ['mistral-api'], 'mistral-api/mistral-large-4-0')
+    if (harness === 'generic') {
+      expect(text).toContain('mistral-large-4-0')
+    } else {
+      expect(text).toMatch(/mistral\/mistral-large-4(?!-0)/)
+      expect(text).not.toContain('mistral/mistral-large-4-0')
+    }
+  })
+
+  it('keeps the Mistral name for Large 4 in Vibe', () => {
     expect(exported('t3-code', ['mistral-vibe-pro'], 'mistral-vibe-pro/mistral-large-4-0')).toContain('mistral-large-4-0')
   })
 })
