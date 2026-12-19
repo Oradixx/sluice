@@ -4,7 +4,7 @@ import { explainReason, optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { custom, select } from './helpers.ts'
+import { custom, flatRatings, select } from './helpers.ts'
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.selection
 
@@ -174,6 +174,9 @@ describe('light work goes to a cheaper model that is good enough', () => {
   it('takes the strongest model everywhere when the user asks for performance', () => {
     const p = models(plan(['claude-max'], { budget: 'performance' }))
     for (const role of LIGHT) expect(['claude-fable-5-2', 'claude-opus-5-5'], role).toContain(p[role])
+    // The extra cost of a paid API is for the other budgets.
+    const paid = plan(['claude-pro', 'openai-api'], { budget: 'performance' })
+    expect(paid.assignments.find((a) => a.role === 'orchestrator')!.primary.id).toBe('openai-api/gpt-6.3-astra')
   })
 
   it('does not cut the role that the goal puts first', () => {
@@ -235,6 +238,10 @@ describe('light work goes to a cheaper model that is good enough', () => {
         }
       }
     }
+    // A weaker model that wins only because the other one is paid is not "good enough".
+    const weak = reasonsOf(plan(['mistral-vibe-pro', 'deepseek-api']), 'coding').map((r) => r.kind)
+    expect(weak).toContain('avoids-cost')
+    expect(weak).not.toContain('good-enough')
   })
 
   it('handles models with no price, a zero price or local weights', () => {
@@ -248,6 +255,18 @@ describe('light work goes to a cheaper model that is good enough', () => {
       const texts = p.assignments.flatMap((a) => a.reasons.map((r) => explainReason(r, p)))
       expect(p.assignments, m.id).toHaveLength(8)
       expect(texts.join(' '), m.id).not.toMatch(/NaN|Infinity|1\/0/)
+    }
+    // An assumed cost is never quoted, whether the custom model wins or loses.
+    const strong = { ...flatRatings(5), speed: 3 } as const
+    for (const m of [custom({ kind: 'subscription' }), custom({ kind: 'free' }), custom(), custom({ kind: 'subscription', capabilities: strong }), custom({ capabilities: strong })]) {
+      for (const accessIds of [['claude-pro'], ['anthropic-api']]) {
+        const p = plan(accessIds, { customModels: [m] })
+        for (const a of p.assignments) {
+          for (const r of a.reasons) {
+            if (r.kind === 'good-enough') expect(`${a.primary.id} ${r.insteadOfRouteId}`, `${m.kind} ${a.role}`).not.toContain('acme')
+          }
+        }
+      }
     }
     const local = plan(['claude-max'], { customModels: [customModels[2]!] }).assignments.find((a) => a.role === 'coding')!
     expect(local.primary.modelId).toBe('custom:acme/local')

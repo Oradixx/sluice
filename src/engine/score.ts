@@ -1,4 +1,5 @@
 import { DIMS, GOAL_BY_ID, ROLE_BY_ID, blendedPrice } from '../catalog/index.ts'
+import { customKey } from '../catalog/custom.ts'
 import type { BudgetMode, Dim, Effort, GoalId, ModelSpec, Rating, RoleId, Route } from '../types.ts'
 import { type EngineContext, accessOf, compareIds, entryOf, modelOf } from './context.ts'
 import { EFFORT_ORDER, effortFor } from './effort.ts'
@@ -91,6 +92,12 @@ export function modelTaskCost(route: Route, role: RoleId, ctx: EngineContext): n
   return (pricing ? blendedPrice(pricing) * TASK_PER_TOKEN_PRICE : UNKNOWN_TASK_COST) * EFFORT_SCALE[effort]
 }
 
+/** False when the cost of a custom model is only assumed, so it must not be quoted. */
+export function hasKnownCost(route: Route, ctx: EngineContext): boolean {
+  const custom = ctx.selection.customModels.find((c) => customKey(c.id) === route.accessId)
+  return custom ? custom.kind === 'api' && custom.pricing !== undefined : true
+}
+
 /**
  * Cost of using a bigger model than light work needs. Zero for demanding roles, where
  * quality decides. Subscriptions burn quota in about the same proportion as API prices,
@@ -120,8 +127,12 @@ export const costOf = (route: Route, ctx: EngineContext): Points =>
 export const routeFit = (route: Route, role: RoleId, ctx: EngineContext): Points =>
   fitOf(modelOf(route, ctx), role, ctx.goal.id)
 
+/** What the model is worth for this role, before the price of the access. */
+export const modelValue = (route: Route, role: RoleId, ctx: EngineContext): Points =>
+  usefulFit(route, role, ctx) - wasteOf(route, role, ctx)
+
 export const utilityOf = (route: Route, role: RoleId, ctx: EngineContext): Points =>
-  usefulFit(route, role, ctx) - costOf(route, ctx) - wasteOf(route, role, ctx) - payPerUsePenalty(route, role, ctx)
+  modelValue(route, role, ctx) - costOf(route, ctx) - payPerUsePenalty(route, role, ctx)
 
 /** Lower price, then speed, then route ID. */
 export function tieBreak(a: Route, b: Route, ctx: EngineContext): number {
