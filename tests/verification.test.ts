@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESS_BY_ID, HARNESSES, MODEL_BY_ID } from '../src/catalog/index.ts'
+import { ACCESSES, ACCESS_BY_ID, HARNESSES, MODEL_BY_ID } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { custom, select } from './helpers.ts'
 
 const stack = ['claude-max', 'chatgpt-plus', 'google-ai-pro', 'deepseek-api', 'local-qwen4']
+
+const modelsOf = (accessId: string) => ACCESS_BY_ID.get(accessId)!.models.map((m) => m.modelId)
 
 describe('verified catalog facts (2026-12-19)', () => {
   it('Mistral Large 4 accepts low, medium and high, and cites the Mistral reasoning docs', () => {
@@ -14,8 +16,37 @@ describe('verified catalog facts (2026-12-19)', () => {
     expect(m.evidence.facts.note ?? '').not.toMatch(/assumed|not confirmed/i)
   })
 
-  it('Mistral Vibe Pro serves Medium 3.5, and the deprecation date is flagged as unconfirmed', () => {
-    expect(ACCESS_BY_ID.get('mistral-vibe-pro')!.models.map((e) => e.modelId)).toEqual(['mistral-medium-latest'])
+  it('Mistral Vibe Pro serves Mistral 5 Flash and Large 4, not Medium 3.5', () => {
+    expect(modelsOf('mistral-vibe-pro')).toEqual(['mistral-5-flash', 'mistral-large-4-0'])
+  })
+
+  it('paid Google AI plans include Claude in Antigravity, and the free plan does not', () => {
+    for (const id of ['google-ai-pro', 'google-ai-ultra']) {
+      expect(modelsOf(id)).toEqual(expect.arrayContaining(['gemini-4-neon', 'claude-opus-5-5', 'claude-sonnet-5-5']))
+      expect(modelsOf(id)).not.toContain('claude-fable-5-2')
+    }
+    expect(modelsOf('antigravity-free')).toEqual(['gemini-helium', 'gemini-4-hydrogen'])
+  })
+
+  it('Claude Pro excludes Fable, which needs usage credits there', () => {
+    expect(modelsOf('claude-pro')).not.toContain('claude-fable-5-2')
+    expect(modelsOf('claude-max')).toContain('claude-fable-5-2')
+  })
+
+  it('Copilot Pro has no premium model, and Pro+ and Max differ only by quota', () => {
+    for (const id of ['claude-opus-5-5', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gemini-4-neon']) expect(modelsOf('copilot-pro')).not.toContain(id)
+    expect(modelsOf('copilot-max')).toEqual(modelsOf('copilot-pro-plus'))
+    // Monthly AI credits: 1,500, 7,000 and 20,000.
+    const capacity = ['copilot-pro', 'copilot-pro-plus', 'copilot-max'].map((id) => ACCESS_BY_ID.get(id)!.capacity! * 5)
+    expect(capacity).toEqual([1500, 7000, 20_000])
+  })
+
+  it('local models cover two families, so local work can be reviewed independently', () => {
+    const families = ACCESSES.filter((a) => a.kind === 'local').flatMap((a) => a.models.map((m) => MODEL_BY_ID.get(m.modelId)!.family))
+    expect(new Set(families).size).toBeGreaterThan(1)
+  })
+
+  it('the Mistral Medium deprecation date is flagged as unconfirmed', () => {
     const m = MODEL_BY_ID.get('mistral-medium-latest')!
     expect(m.deprecated?.note).toMatch(/placeholder/)
     expect(m.evidence.facts.sources.length).toBeGreaterThan(1)

@@ -87,8 +87,8 @@ function violations(plan: OrchestrationPlan): string[] {
 
 describe('catalog', () => {
   it('holds the contracted entries', () => {
-    expect(MODELS).toHaveLength(17)
-    expect(ACCESSES).toHaveLength(19)
+    expect(MODELS).toHaveLength(19)
+    expect(ACCESSES).toHaveLength(21)
     expect(GOALS).toHaveLength(7)
     expect(ROLES).toHaveLength(9)
     expect(HARNESSES).toHaveLength(6)
@@ -141,7 +141,7 @@ describe('plan invariants', () => {
         }
       }
     }
-    expect(count).toBe(190 * 9)
+    expect(count).toBe(231 * 9)
     expect(broken.slice(0, 5)).toEqual([])
   })
 

@@ -275,7 +275,12 @@ describe('7. setup and uninstall are defensive', () => {
 
 describe('8. review verification matches the plan', () => {
   const verify = (s: UserSelection) => buildExportArtifacts(optimize(s)).skill.content.split('## 6. Verify')[1]!.split('## 7.')[0]!
-  const local = PRESETS.find((p) => p.id === 'local-only')!.selection
+  // Two models of one family, unlike the preset.
+  const local = {
+    ...PRESETS.find((p) => p.id === 'local-only')!.selection,
+    accessIds: ['local-qwen4', 'local-qwen3.8'],
+    requireIndependentReview: false,
+  }
 
   it('accepts same-family review when the plan does', () => {
     expect(verify(local)).toContain('with the listed reviewer in a fresh context')

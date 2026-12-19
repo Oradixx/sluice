@@ -1,8 +1,9 @@
 import { ACCESS_BY_ID, DEFAULT_SELECTION, MODEL_BY_ID } from '../src/catalog/index.ts'
 import type { CustomModelSpec, Dim, Rating, Route, UserSelection } from '../src/types.ts'
 
+/** T3 Code hosts every family natively, so the harness does not restrict a test unless it asks for that. */
 export function select(overrides: Partial<UserSelection> = {}): UserSelection {
-  return { ...DEFAULT_SELECTION, ...overrides }
+  return { ...DEFAULT_SELECTION, harness: 't3-code', ...overrides }
 }
 
 export function flatRatings(r: Rating): Record<Dim, Rating> {

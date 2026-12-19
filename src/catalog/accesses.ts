@@ -31,6 +31,8 @@ const CLAUDE_CORE = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLAUDE_ALL = ['claude-fable-5-2', ...CLAUDE_CORE]
 const GPT_ALL = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
 const GEMINI_ALL = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen']
+/** Paid Google AI plans also serve these two Claude models in Antigravity. Free and trial plans do not. */
+const GOOGLE_PAID = [...GEMINI_ALL, 'claude-opus-5-5', 'claude-sonnet-5-5']
 const GEMINI_FREE = ['gemini-helium', 'gemini-4-hydrogen']
 const COPILOT_PRO = [
   'claude-sonnet-5-5',
@@ -90,7 +92,8 @@ function access(a: AccessInput): AccessSpec {
 
 const CLAUDE_PLANS = ['https://claude.com/pricing']
 const CHATGPT_PLANS = ['https://learn.chatgpt.com/docs/pricing']
-const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://sessionwatcher.com/guides/antigravity-pricing']
+const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://antigravity.google/docs/models', 'https://sessionwatcher.com/guides/antigravity-pricing']
+const GOOGLE_CLAUDE_NOTE = 'Claude has its own limits in Antigravity. Sluice counts it in the same quota, which is the cautious estimate.'
 const GOOGLE_API = ['https://aistudio.google.com/docs/pricing']
 const COPILOT_PLANS = [
   'https://docs.github.com/en/copilot/get-started/plans',
@@ -101,6 +104,7 @@ export const ACCESSES: AccessSpec[] = [
   access({
     id: 'claude-pro', providerId: 'anthropic', label: 'Claude Pro', kind: 'subscription', price: '$20/month',
     capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: CLAUDE_CORE, sources: CLAUDE_PLANS,
+    notes: ['Fable 5.2 is not included. It needs paid usage credits on this plan.'],
   }),
   access({
     id: 'claude-max', providerId: 'anthropic', label: 'Claude Max', kind: 'subscription', price: 'from $100/month',
@@ -128,13 +132,14 @@ export const ACCESSES: AccessSpec[] = [
   access({
     id: 'google-ai-pro', providerId: 'google', label: 'Google AI Pro', kind: 'subscription', price: '$19.99/month',
     capacity: 600, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
-    models: GEMINI_ALL, confidence: 'medium', sources: GOOGLE_PLANS,
+    models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS,
+    notes: [GOOGLE_CLAUDE_NOTE, 'Trials include only Gemini Helium and Gemini Hydrogen.'],
   }),
   access({
     id: 'google-ai-ultra', providerId: 'google', label: 'Google AI Ultra', kind: 'subscription',
     price: 'from $99.99/month', capacity: 3000, training: 'opt-out',
     trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
-    models: GEMINI_ALL, confidence: 'medium', sources: GOOGLE_PLANS,
+    models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS, notes: [GOOGLE_CLAUDE_NOTE],
   }),
   access({
     id: 'antigravity-free', providerId: 'google', label: 'Antigravity Free', kind: 'free', price: 'free',
@@ -160,16 +165,21 @@ export const ACCESSES: AccessSpec[] = [
     sources: COPILOT_PLANS,
   }),
   access({
+    id: 'copilot-max', providerId: 'github', label: 'GitHub Copilot Max', kind: 'subscription',
+    price: '$100/month', capacity: 4000, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO_PLUS,
+    sources: COPILOT_PLANS,
+  }),
+  access({
     id: 'mistral-vibe-pro', providerId: 'mistral', label: 'Mistral Vibe Pro', kind: 'subscription',
     price: '$14.99/month', capacity: 450, training: 'opt-out', trainingNote: OPT_OUT,
-    models: ['mistral-medium-latest'], confidence: 'medium',
-    sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/vibe-remote-agents-mistral-medium-3-5'],
-    notes: ['Mistral Vibe serves Mistral Medium 3.5 by default, replacing Devstral 2. No Pro-specific default was found.'],
+    models: ['mistral-5-flash', 'mistral-large-4-0'], confidence: 'medium',
+    sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt'],
+    notes: ['The Vibe CLI does not include Mistral Medium 3.5 on Free or Pro plans.'],
   }),
   access({
     id: 'mistral-api', providerId: 'mistral', label: 'Mistral API', kind: 'api', price: 'pay per use',
     capacity: null, training: 'no', trainingNote: API_NO_TRAINING,
-    models: ['mistral-large-4-0', 'mistral-medium-latest'], sources: ['https://docs.mistral.ai/models'],
+    models: ['mistral-5-flash', 'mistral-large-4-0', 'mistral-medium-latest'], sources: ['https://docs.mistral.ai/models'],
   }),
   access({
     id: 'deepseek-api', providerId: 'deepseek', label: 'DeepSeek API', kind: 'api', price: 'pay per use',
@@ -181,6 +191,12 @@ export const ACCESSES: AccessSpec[] = [
     capacity: 100, training: 'no', trainingNote: 'OpenCode Zen states that this model does not train on your data.',
     models: ['deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-free' },
     sources: ['https://opencode.ai/docs/zen/'], notes: ['Only available through OpenCode.'],
+  }),
+  access({
+    id: 'local-muse-glimmer', providerId: 'local', label: 'Local Muse Glimmer 1.5 (Ollama)', kind: 'local',
+    price: 'your hardware', capacity: null, pool: 'local', training: 'no', trainingNote: LOCAL,
+    models: ['muse-glimmer-1.5:30b'], sources: ['https://ollama.com/library/muse-glimmer-1.5'],
+    notes: ['Needs about 19 GB of memory, plus context.'],
   }),
   access({
     id: 'local-qwen4', providerId: 'local', label: 'Local Qwen4 (Ollama)', kind: 'local', price: 'your hardware',
