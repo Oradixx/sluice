@@ -18,9 +18,10 @@ import {
   StepForward,
   RotateCcw,
   ChevronUp,
+  ChevronDown,
   FlaskConical,
 } from 'lucide-react'
-import { layoutGraph, laneLabel } from './graph'
+import { layoutGraph, laneLabel, ORCHESTRATOR_NODE, workNode } from './graph'
 import { accessLabel, modelLabel, DISPATCH_LABEL, routeLabel } from './engine'
 import { simulate, NO_SCENARIO, SAMPLE_TASKS } from './simulator'
 import type { GraphNode, OrchestrationPlan, Dispatch, SimulationResult } from './types'
@@ -30,6 +31,7 @@ export function Glyph({ type }: { type: Dispatch }) {
   return <Icon role="img" aria-label={DISPATCH_LABEL[type]} />
 }
 type Props = {
+  mobile: boolean
   graph: ReturnType<typeof layoutGraph>
   hidden: boolean
   run?: SimulationResult
@@ -43,6 +45,7 @@ type Props = {
   configure: () => void
 }
 export function Schematic({
+  mobile,
   graph,
   hidden,
   run,
@@ -55,39 +58,52 @@ export function Schematic({
   matrix,
   configure,
 }: Props) {
-  const [list, setList] = useState(innerWidth < 768),
+  const [listOverride, setList] = useState<boolean>(),
+    [expanded, setExpanded] = useState<Record<string, boolean>>({}),
     [zoom, setZoom] = useState<number>(),
-    [fit, setFit] = useState(1)
+    [size, setSize] = useState({ width: graph.width, height: graph.height + 40 })
   const [index, step] = useState(0),
     [playing, play] = useState(false)
   const [open, expand] = useState(false),
     [task, setTask] = useState(SAMPLE_TASKS[0].text),
     [scenario, setScenario] = useState(NO_SCENARIO)
   const viewport = useRef<HTMLDivElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+  const list = listOverride ?? mobile
   const current = run?.steps[index],
     last = index + 1 === (run?.steps.length ?? 0)
+  const activeId = list && current?.nodeId === workNode('orchestrator') ? ORCHESTRATOR_NODE : current?.nodeId
   const visible = show || !!run?.usedFallback
   const width = visible ? graph.width : 736,
     height = graph.height + 40,
-    scale = zoom === 0 ? fit : (zoom ?? Math.max(0.91, fit))
+    fitWidth = size.width / width,
+    fit = Math.max(0.32, Math.min(1.35, fitWidth, size.height / height)),
+    // While playing, follow the active lane instead of shrinking the whole sheet into the remaining space.
+    scale = zoom === 0 ? fit : (zoom ?? Math.max(0.8, fit, open ? Math.min(1, fitWidth) : 0))
   useEffect(() => {
     const el = viewport.current!
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() =>
-      setFit(Math.max(0.32, Math.min(1.35, (el.clientWidth - 16) / width, (el.clientHeight - 12) / height))),
-    )
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth) setSize({ width: el.clientWidth, height: el.clientHeight })
+    })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [width, height])
+  }, [])
   useEffect(() => {
     if (hidden || !run || !playing || last) return
     const id = setTimeout(() => step((i) => i + 1), 1800)
     return () => clearTimeout(id)
   }, [hidden, playing, last, index, run])
   useEffect(() => {
-    if (!hidden && innerWidth >= 768 && current?.nodeId)
-      document.getElementById(current.nodeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [hidden, current, list])
+    if (!hidden && activeId)
+      document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [hidden, activeId, list, mobile, run, scale, size])
+  useEffect(() => {
+    if (!hidden && open && current && log.current) {
+      log.current.scrollTop = 0
+      log.current.scrollIntoView?.({ block: 'nearest' })
+    }
+  }, [hidden, open, current])
   function reset() {
     play(false)
     setRun(undefined)
@@ -95,8 +111,6 @@ export function Schematic({
   }
   function start() {
     const result = simulate(plan, task, scenario)
-    if (innerWidth < 768)
-      requestAnimationFrame(() => document.querySelector('.log')?.scrollIntoView?.({ block: 'nearest' }))
     setRun({ plan, result })
     step(0)
     play(true)
@@ -117,22 +131,24 @@ export function Schematic({
         n.kind !== 'reviewer' &&
         n.kind !== 'fallback',
     )
-    const warn = pinWarning || !['assigned', 'direct-work', 'none'].includes(n.state)
+    const blocked = activeId === n.id && current?.kind === 'blocked'
+    const warn = blocked || pinWarning || !['assigned', 'direct-work', 'none'].includes(n.state)
     return (
       <button
         id={n.id}
         key={n.id}
-        className={['node', n.kind, warn ? 'warn' : '', current?.nodeId === n.id ? 'active' : ''].join(' ')}
+        aria-description={list && mobile ? laneLabel(n.role) : undefined}
+        className={['node', n.kind, warn ? 'warn' : '', activeId === n.id ? 'active' : ''].join(' ')}
         aria-pressed={selected === n.id}
         title={laneLabel(n.role) + ' · ' + title + ' · ' + (n.route ? routeLabel(n.route) : n.state)}
         onClick={() => inspect(n)}
         style={list ? {} : { left: n.x, top: n.y, width: n.width, height: n.height }}
       >
         <span>
-          {list && n.kind !== 'specialist' ? laneLabel(n.role) + ' / ' : ''}
+          {list && !mobile && (n.kind === 'reviewer' || n.kind === 'fallback') ? laneLabel(n.role) + ' / ' : ''}
           {title}
           {n.pinned && <Pin aria-label="Pinned" />}
-          {warn && <TriangleAlert role="img" aria-label={pinWarning ? 'Ineligible pin' : n.state} />}{' '}
+          {warn && <TriangleAlert role="img" aria-label={blocked ? 'Blocked' : pinWarning ? 'Ineligible pin' : n.state} />}{' '}
           {n.extraCount > 0 && ' +' + n.extraCount}
         </span>
         <strong>
@@ -200,15 +216,35 @@ export function Schematic({
       <div className="viewport" ref={viewport}>
         {list ? (
           <div className="list">
-            {graph.lanes.map((l) => (
-              <div key={l.role}>
-                {nodes.filter((n) => n.role === l.role && n.kind !== 'junction').map(node)}
-              </div>
-            ))}
+            {graph.lanes.map(({ role }) => {
+              const lane = nodes.filter((n) => n.role === role && n.kind !== 'junction')
+              const [primary, ...routes] = lane
+              if (!mobile || !primary || !routes.length) return <div key={role}>{lane.map(node)}</div>
+              const following = routes.some((n) => n.id === activeId)
+              const revealed = following || !!expanded[role]
+              return (
+                <div key={role}>
+                  {node(primary)}
+                  <button
+                    className="disclosure"
+                    aria-label={laneLabel(role) + ' routes'}
+                    aria-expanded={revealed}
+                    disabled={following}
+                    onClick={() => setExpanded({ ...expanded, [role]: !revealed })}
+                  >
+                    <ChevronDown />
+                  </button>
+                  {revealed && routes.map(node)}
+                </div>
+              )
+            })}
           </div>
         ) : (
           <div className="frame" style={{ width: width * scale, height: height * scale }}>
-            <div className="sheet" style={{ width, height, transform: 'scale(' + scale + ')' }}>
+            <div
+              className={scale < 0.9 ? 'sheet scaled' : 'sheet'}
+              style={{ width, height, transform: 'scale(' + scale + ')' }}
+            >
               {graph.columns
                 .filter((c) => visible || c.id !== 'fallbacks')
                 .map((c, i) => (
@@ -241,6 +277,7 @@ export function Schematic({
                     .filter(
                       (e) => e.visibility === 'default' || e.active || (show && e.kind !== 'fallback-review'),
                     )
+                    .filter((e) => !(run?.usedFallback && e.role === run.classification.role && e.kind === 'review'))
                     .sort((a, b) => Number(current?.edgeId === a.id) - Number(current?.edgeId === b.id))
                     .map((e) => (
                       <path
@@ -358,16 +395,16 @@ export function Schematic({
                     Replay
                   </button>
                 </div>
-                <div className="log" aria-live="polite">
+                <div ref={log} className="log" aria-live="polite">
                   {run.steps
                     .slice(0, index + 1)
                     .reverse()
                     .map((t) => (
-                      <p key={t.index}>
+                      <p key={t.index} className={t.kind}>
                         <strong>
                           {t.index}. {t.title}
                         </strong>{' '}
-                        {t.askFirst && <b className="warning">Payment approval required · </b>}
+                        {t.askFirst && <b className="approval">Payment approval required</b>}
                         {t.detail}
                       </p>
                     ))}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../src/App'
 import { optimize } from '../src/engine'
@@ -8,6 +8,7 @@ import { DEFAULT_SELECTION } from '../src/catalog'
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   localStorage.clear()
   history.replaceState(null, '', '/')
 })
@@ -75,11 +76,44 @@ test('simulation keeps the active fallback and trace when other fallbacks are hi
   fireEvent.click(screen.getByText('Step'))
   expect(document.querySelectorAll('.node.fallback')).toHaveLength(1)
   expect(document.querySelector('path.fallback.trace')).toBeTruthy()
+  expect(document.querySelectorAll('path.review')).toHaveLength(7)
+  expect(document.querySelectorAll('path.fallback-review')).toHaveLength(1)
   fireEvent.click(screen.getByText('Export Studio'))
   fireEvent.click(screen.getByText('Workspace'))
   expect(document.querySelector('path.fallback.trace')).toBeTruthy()
   fireEvent.click(screen.getByLabelText('Primary unavailable'))
   expect(document.querySelector('.node.fallback')).toBeNull()
+})
+
+test('mobile playback reveals a paid review and preserves manually expanded routes', () => {
+  vi.stubGlobal('innerWidth', 390)
+  saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-max', 'chatgpt-plus', 'anthropic-api'] })
+  render(<App />)
+  const research = screen.getByLabelText('Research routes')
+  expect(research.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(research)
+  expect(document.getElementById('reviewer:research')).toBeTruthy()
+  fireEvent.click(screen.getByText('Task simulator'))
+  fireEvent.click(screen.getByLabelText('Quota exhausted'))
+  fireEvent.click(screen.getByText('Simulate'))
+  fireEvent.click(screen.getByText('Step'))
+  fireEvent.click(screen.getByText('Step'))
+  expect(document.querySelector('.node.active')?.id).toBe('fallback:complex')
+  fireEvent.click(screen.getByText('Step'))
+  expect(document.querySelector('.node.active')?.id).toBe('reviewer:complex')
+  expect(screen.getByText('Payment approval required')).toBeTruthy()
+  fireEvent.click(screen.getByText('Step'))
+  expect(screen.getByLabelText('Complex coding routes').getAttribute('aria-expanded')).toBe('false')
+  expect(research.getAttribute('aria-expanded')).toBe('true')
+})
+
+test('sensitive input identifies the blocked step on the active node', () => {
+  render(<App />)
+  fireEvent.click(screen.getByText('Task simulator'))
+  fireEvent.click(screen.getByLabelText('Sensitive input'))
+  fireEvent.click(screen.getByText('Simulate'))
+  expect(screen.getByLabelText('Blocked').closest('button')?.id).toBe('orchestrator')
+  expect(screen.getByText(/No orchestrator is available/)).toBeTruthy()
 })
 
 test('hash changes preview a sanitized setup and Undo restores saved work', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState } from 'react'
-import { Check, Copy, Download } from 'lucide-react'
+import { Check, Copy, Download, TriangleAlert } from 'lucide-react'
 import { buildExportArtifacts, buildZip, getSetupPrompt } from './exporters'
 import { HARNESS_BY_ID } from './catalog'
 import type { OrchestrationPlan } from './types'
@@ -62,7 +62,7 @@ export function Studio({ plan }: { plan: OrchestrationPlan }) {
         <h1>
           {bundle.deployable
             ? 'Your orchestration is ready.'
-            : 'Draft orchestration — resolve warnings before deploying'}
+            : 'Draft orchestration'}
         </h1>
         <button
           className={bundle.deployable ? 'primary' : 'draftDownload'}
@@ -74,6 +74,7 @@ export function Studio({ plan }: { plan: OrchestrationPlan }) {
       </div>
       {!bundle.deployable && (
         <section aria-label="Blocking warnings" className="alert">
+          <h3><TriangleAlert />Resolve before deploying</h3>
           {plan.diagnostics.warnings
             .filter((w) => w.severity === 'critical')
             .map((w, i) => (
@@ -116,7 +117,7 @@ export function Studio({ plan }: { plan: OrchestrationPlan }) {
               Download file
             </button>
           </div>
-          <pre key={file.path + query}>
+          <pre key={file.path + query} tabIndex={0} aria-label={file.path}>
             {lines.length
               ? lines.map(({ n, line }) => (
                   <div key={n}>

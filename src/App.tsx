@@ -207,7 +207,7 @@ export default function App() {
     <>
       <header>
         <div className="brand">
-          <img src="/favicon.svg" alt="" />
+          <img src={import.meta.env.BASE_URL + 'favicon.svg'} width="32" height="32" alt="" />
           Sluice
         </div>
         {example && !dismissed && (
@@ -318,6 +318,7 @@ export default function App() {
         {(drawer || active) && <button aria-label="Dismiss panel" className="scrim" onClick={leave} />}
         <Configure modal={overlay && drawer} s={s} update={update} close={leave} />
         <Schematic
+          mobile={width < 768}
           graph={graph}
           run={run}
           setRun={setPreview}
