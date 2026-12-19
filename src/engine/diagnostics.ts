@@ -158,7 +158,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
         severity: 'warning',
         roles: users.map((a) => a.role),
         routeIds: unique(users.map((a) => a.primary.id)),
-        message: `${poolLabel(pool)} may run out of quota under heavy use. This is an estimate based on plan prices.`,
+        message: `${poolLabel(pool)} may run out of quota under heavy use. This is a rough estimate, because providers do not publish comparable quotas.`,
         remedy: 'Move a high-volume role to another access, or use a larger plan.',
       })
     }

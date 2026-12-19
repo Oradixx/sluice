@@ -128,7 +128,12 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   function quotaLines(p: OrchestrationPlan): string[] {
     const pools = new Map<string, Set<string>>()
-    const inUse = [...p.assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]), ...p.review.flatMap((r) => r.reviewers)]
+    // Every route these instructions name, so the protected ones too.
+    const inUse = [
+      ...p.assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]),
+      ...p.review.flatMap((r) => r.reviewers),
+      ...p.protectedLane,
+    ]
     for (const route of inUse) pools.set(route.pool, (pools.get(route.pool) ?? new Set()).add(`\`${targetModel(route, p)}\``))
     return [...pools].map(([pool, models]) => `- ${poolMarkdown(pool)}: ${[...models].join(', ')}`)
   }
