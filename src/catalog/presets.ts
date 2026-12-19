@@ -70,5 +70,5 @@ export const PRESETS: PresetSpec[] = [
   },
 ]
 
-/** Shown on the first visit, labeled as an example. */
+/** Example shown when exploring the schematic before building a setup. */
 export const DEFAULT_SELECTION: UserSelection = PRESETS[0]!.selection
