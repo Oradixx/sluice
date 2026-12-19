@@ -1,5 +1,9 @@
 # Sluice
 
+[![CI](https://github.com/Oradixx/sluice/actions/workflows/ci.yml/badge.svg)](https://github.com/Oradixx/sluice/actions/workflows/ci.yml)
+
+[Sluice on GitHub Pages](https://oradixx.github.io/sluice/)
+
 Sluice turns the AI subscriptions, API access and local models you already have into a routing plan for your coding agent. Follow a task from the orchestrator to a specialist, inspect who reviews the result, and see what happens when the primary route runs out of quota.
 
 ## Try a plan
@@ -27,7 +31,11 @@ npm run build
 npm run preview
 ```
 
-The build produces a static site in `dist/`. Serve it from the origin root.
+The build produces a static site in `dist/`. Local builds use the origin root. GitHub Actions builds use the `/sluice/` base path.
+
+## CI and deployment
+
+CI installs dependencies, type-checks, tests and builds on Node 22 for pushes to `main` and pull requests. The Pages workflow builds and publishes `dist/` on pushes to `main` and can also run manually from `main`.
 
 ## Architecture
 
