@@ -15,7 +15,7 @@ export function fallbacksFor({ role, eligible, qualified }: RoleCandidates, prim
   const belowFloor = eligible.filter((r) => !qualified.includes(r)).sort(byUtility(role, ctx))
   const usedPools = new Set([primary.pool])
   const result: Fallback[] = []
-  for (const route of [...qualified, ...belowFloor]) {
+  for (const route of [...includedQuotaFirst(qualified, primary, ctx.selection), ...belowFloor]) {
     if (result.length === MAX_FALLBACKS) break
     if (usedPools.has(route.pool)) continue
     usedPools.add(route.pool)
@@ -29,12 +29,39 @@ export function fallbacksFor({ role, eligible, qualified }: RoleCandidates, prim
   return result
 }
 
+/**
+ * Order for the routes that back up `first`. A plan with two quotas is already paid for:
+ * once a route uses that plan, its other quota comes before any pay-per-use route, and so
+ * does every included route that ranks above it. Otherwise the ranking does not change.
+ * Only `qualified` routes move, so a weak route never overtakes a strong one.
+ */
+export function includedQuotaFirst(
+  ranked: Route[],
+  first: Route,
+  selection: UserSelection,
+  qualified: (r: Route) => boolean = () => true,
+): Route[] {
+  const left = [...ranked]
+  const used = [first]
+  const included = (r: Route) => qualified(r) && accessKind(r, selection) !== 'api'
+  const isOtherQuota = (r: Route) => included(r) && used.some((u) => u.accessId === r.accessId) && used.every((u) => u.pool !== r.pool)
+  while (left.length > 0) {
+    const jump = accessKind(left[0]!, selection) === 'api' && left.some(isOtherQuota)
+    used.push(...left.splice(jump ? left.findIndex(included) : 0, 1))
+  }
+  return used.slice(1)
+}
+
+function accessKind(route: Route, selection: UserSelection): AccessKind {
+  const custom = selection.customModels.find((c) => customKey(c.id) === route.accessId)
+  return ACCESS_BY_ID.get(route.accessId)?.kind ?? custom?.kind ?? 'api'
+}
+
 export function mustAskFirst(kind: AccessKind, { budget, allowPaidFallback }: UserSelection): boolean {
   return kind === 'api' && (budget !== 'performance' || !allowPaidFallback)
 }
 
 /** The same rule for a finished plan: does a switch to this route need the user's approval? */
 export function asksFirst(route: Route, selection: UserSelection): boolean {
-  const custom = selection.customModels.find((c) => customKey(c.id) === route.accessId)
-  return mustAskFirst(ACCESS_BY_ID.get(route.accessId)?.kind ?? custom?.kind ?? 'api', selection)
+  return mustAskFirst(accessKind(route, selection), selection)
 }

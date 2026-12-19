@@ -10,6 +10,7 @@ import {
   customModel,
   dispatchRule,
   isSafeModelId,
+  poolOf,
 } from '../catalog/index.ts'
 import type { AccessModelEntry, AccessSpec, AuthorRoleId, GoalProfile, ModelSpec, Route, UserSelection } from '../types.ts'
 
@@ -63,7 +64,7 @@ export function buildContext(input: UserSelection): EngineContext {
         accessId: access.id,
         nativeId: entry.nativeId,
         family: models.get(entry.modelId)!.family,
-        pool: access.pool,
+        pool: poolOf(access, entry.modelId),
         dispatch: dispatchRule(selection.harness, access.id).dispatch,
       })),
     )

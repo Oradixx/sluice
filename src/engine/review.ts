@@ -1,8 +1,9 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
-import type { Assignment, AuthorRoleId, Family, OrchestrationPlan, ReviewMatrixEntry, Route } from '../types.ts'
+import type { Assignment, AuthorRoleId, Family, OrchestrationPlan, ReviewMatrixEntry, Route, UserSelection } from '../types.ts'
 import { type EngineContext, compareIds } from './context.ts'
 import { effortFor, targetEffort } from './effort.ts'
 import { isEligible } from './eligibility.ts'
+import { includedQuotaFirst } from './fallbacks.ts'
 import { byUtility, routeFit } from './score.ts'
 
 /** Depends on hard filters only, so a pin can add an author family but never remove a reviewer. */
@@ -30,7 +31,7 @@ export function buildReviewMatrix(assignments: Assignment[], candidates: Route[]
     .map(([authorFamily, roles]) => {
       const cross = candidates.filter((r) => r.family !== authorFamily)
       const independent = cross.length > 0
-      const reviewers = pickReviewers(independent ? cross : candidates, (r) => fit(r) >= floor)
+      const reviewers = pickReviewers(independent ? cross : candidates, ctx.selection, (r) => fit(r) >= floor)
       const ownsOtherFamily = ctx.routes.some((r) => r.family !== authorFamily)
       return {
         authorFamily,
@@ -53,15 +54,15 @@ export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family
   const listed = plan.review.find((r) => r.authorFamily === authorFamily)?.reviewers ?? []
   const ranked = [...new Map([...listed, ...plan.reviewCandidates].map((r) => [r.id, r])).values()].filter((r) => cleared.has(r.id))
   const cross = ranked.filter((r) => r.family !== authorFamily)
-  if (cross.length > 0) return pickReviewers(cross, () => true)
-  return plan.selection.requireIndependentReview ? [] : pickReviewers(ranked, () => true)
+  if (cross.length > 0) return pickReviewers(cross, plan.selection)
+  return plan.selection.requireIndependentReview ? [] : pickReviewers(ranked, plan.selection)
 }
 
 /** The best reviewer, plus a backup in another quota pool when there is one. */
-function pickReviewers(ranked: Route[], strong: (r: Route) => boolean): Route[] {
+function pickReviewers(ranked: Route[], selection: UserSelection, strong: (r: Route) => boolean = () => true): Route[] {
   const [first, ...rest] = ranked
   if (!first) return []
   const otherPool = rest.filter((r) => r.pool !== first.pool)
-  const backup = otherPool.find(strong) ?? otherPool[0] ?? rest[0]
+  const backup = includedQuotaFirst(otherPool, first, selection, strong).find(strong) ?? otherPool[0] ?? rest[0]
   return backup ? [first, backup] : [first]
 }

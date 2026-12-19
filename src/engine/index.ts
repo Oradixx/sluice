@@ -1,7 +1,7 @@
 export { optimize, type OptimizeOptions } from './optimize.ts'
 export { normalizeSelection } from './context.ts'
 export { familyLabel } from './diagnostics.ts'
-export { asksFirst } from './fallbacks.ts'
+export { asksFirst, includedQuotaFirst } from './fallbacks.ts'
 export { protectedReviewers } from './review.ts'
 export {
   DISPATCH_LABEL,
