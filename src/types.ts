@@ -89,6 +89,19 @@ export interface AccessModelEntry {
   costPenalty: number
 }
 
+/** Limits that an access applies to some of its models only. The capacity stays that of the plan. */
+export interface SeparateQuota {
+  pool: string
+  /** Names the quota in prose, e.g. "Google AI Pro (Claude models)". */
+  label: string
+  /**
+   * How much faster these models use up the plan's capacity than their price suggests.
+   * Above 1 for a small quota. Already included in `AccessModelEntry.drain`.
+   */
+  drainFactor: number
+  modelIds: string[]
+}
+
 export interface AccessSpec {
   id: string
   providerId: string
@@ -100,6 +113,10 @@ export interface AccessSpec {
   capacity: number | null
   /** Accesses sharing a pool run out together. */
   pool: string
+  /** Names the main pool when it does not cover every model of the access. */
+  poolLabel?: string
+  /** Models listed here leave the main pool. */
+  separateQuotas?: SeparateQuota[]
   trainsOnData: TrainingPolicy
   trainingNote: string
   models: AccessModelEntry[]

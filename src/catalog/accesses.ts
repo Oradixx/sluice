@@ -1,4 +1,4 @@
-import type { AccessKind, AccessModelEntry, AccessSpec, Confidence, ModelPricing, TrainingPolicy } from '../types.ts'
+import type { AccessKind, AccessModelEntry, AccessSpec, Confidence, ModelPricing, SeparateQuota, TrainingPolicy } from '../types.ts'
 import { CATALOG_DATE } from './meta.ts'
 import { MODEL_BY_ID } from './models.ts'
 
@@ -32,7 +32,8 @@ const CLAUDE_ALL = ['claude-fable-5-2', ...CLAUDE_CORE]
 const GPT_ALL = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
 const GEMINI_ALL = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen']
 /** Paid Google AI plans also serve these two Claude models in Antigravity. Free plans and trials do not. */
-const GOOGLE_PAID = [...GEMINI_ALL, 'claude-opus-5-5', 'claude-sonnet-5-5']
+const GOOGLE_CLAUDE = ['claude-opus-5-5', 'claude-sonnet-5-5']
+const GOOGLE_PAID = [...GEMINI_ALL, ...GOOGLE_CLAUDE]
 const GEMINI_FREE = ['gemini-helium', 'gemini-4-hydrogen']
 const COPILOT_PRO = [
   'claude-sonnet-5-5',
@@ -76,6 +77,8 @@ interface AccessInput {
   models: string[]
   nativeIds?: Record<string, string>
   pool?: string
+  poolLabel?: string
+  separateQuotas?: SeparateQuota[]
   notes?: string[]
   confidence?: Confidence
   sources: string[]
@@ -90,9 +93,15 @@ function access(a: AccessInput): AccessSpec {
     price: a.price,
     capacity: a.capacity,
     pool: a.pool ?? a.id,
+    ...(a.poolLabel ? { poolLabel: a.poolLabel } : {}),
+    ...(a.separateQuotas ? { separateQuotas: a.separateQuotas } : {}),
     trainsOnData: a.training,
     trainingNote: a.trainingNote,
-    models: a.models.map((id) => accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, a.kind, a.nativeIds?.[id])),
+    models: a.models.map((id) => {
+      const entry = accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, a.kind, a.nativeIds?.[id])
+      const factor = a.separateQuotas?.find((q) => q.modelIds.includes(id))?.drainFactor ?? 1
+      return { ...entry, drain: entry.drain * factor }
+    }),
     ...(a.notes ? { notes: a.notes } : {}),
     evidence: { confidence: a.confidence ?? 'high', asOf: CATALOG_DATE, sources: a.sources },
   }
@@ -100,8 +109,18 @@ function access(a: AccessInput): AccessSpec {
 
 const CLAUDE_PLANS = ['https://claude.com/pricing']
 const CHATGPT_PLANS = ['https://learn.chatgpt.com/docs/pricing']
-const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://antigravity.google/docs/models', 'https://sessionwatcher.com/guides/antigravity-pricing']
-const GOOGLE_CLAUDE_NOTE = 'Claude and Gemini have separate limits in Antigravity. Sluice counts them as one quota, so after a quota error it skips both families.'
+const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://discuss.ai.google.dev/t/subscription-issue/214377', 'https://antigravity.google/docs/models', 'https://sessionwatcher.com/guides/antigravity-pricing']
+const GOOGLE_CLAUDE_NOTE = 'Claude and Gemini have separate limits in Antigravity. Google does not publish the size of either one, and users report that the Claude limit is small.'
+
+/**
+ * Antigravity meters Claude apart from Gemini. The factor is a cautious estimate, not a
+ * published figure: on Google AI Pro it leaves room for one light Claude role, so Claude
+ * serves mostly as a reviewer and a fallback there.
+ */
+const googleQuotas = (id: string, label: string) => ({
+  poolLabel: `${label} (Gemini models)`,
+  separateQuotas: [{ pool: `${id}:claude`, label: `${label} (Claude models)`, drainFactor: 6, modelIds: GOOGLE_CLAUDE }],
+})
 const GOOGLE_API = ['https://aistudio.google.com/docs/pricing']
 const COPILOT_PLANS = [
   'https://docs.github.com/en/copilot/get-started/plans',
@@ -142,13 +161,15 @@ export const ACCESSES: AccessSpec[] = [
     id: 'google-ai-pro', providerId: 'google', label: 'Google AI Pro', kind: 'subscription', price: '$19.99/month',
     capacity: 600, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
     models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS,
+    ...googleQuotas('google-ai-pro', 'Google AI Pro'),
     notes: [GOOGLE_CLAUDE_NOTE, 'Standard trials include only Gemini Helium and Gemini Hydrogen. Trials bundled with an eligible device add Neon and Carbon.'],
   }),
   access({
     id: 'google-ai-ultra', providerId: 'google', label: 'Google AI Ultra', kind: 'subscription',
     price: 'from $99.99/month', capacity: 3000, training: 'opt-out',
     trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
-    models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS, notes: [GOOGLE_CLAUDE_NOTE],
+    models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS,
+    ...googleQuotas('google-ai-ultra', 'Google AI Ultra'), notes: [GOOGLE_CLAUDE_NOTE],
   }),
   access({
     id: 'antigravity-free', providerId: 'google', label: 'Antigravity Free', kind: 'free', price: 'free',
@@ -220,3 +241,14 @@ export const ACCESSES: AccessSpec[] = [
 ]
 
 export const ACCESS_BY_ID: ReadonlyMap<string, AccessSpec> = new Map(ACCESSES.map((a) => [a.id, a]))
+
+/** The quota pool that a model draws from through an access. */
+export const poolOf = (access: AccessSpec, modelId: string): string =>
+  access.separateQuotas?.find((q) => q.modelIds.includes(modelId))?.pool ?? access.pool
+
+/** Catalog names for quota pools. Custom pools are absent, because their IDs are not trusted prose. */
+export const POOL_LABELS: ReadonlyMap<string, string> = new Map([
+  ...ACCESSES.map((a): [string, string] => [a.pool, a.poolLabel ?? a.label]),
+  ...ACCESSES.flatMap((a) => (a.separateQuotas ?? []).map((q): [string, string] => [q.pool, q.label])),
+  ['local', 'local hardware'],
+])

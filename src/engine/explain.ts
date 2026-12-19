@@ -1,4 +1,4 @@
-import { ACCESS_BY_ID, HARNESS_BY_ID, MODEL_BY_ID } from '../catalog/index.ts'
+import { ACCESS_BY_ID, HARNESS_BY_ID, MODEL_BY_ID, POOL_LABELS } from '../catalog/index.ts'
 import type { Alternative, Dim, Dispatch, ExclusionReason, OrchestrationPlan, Reason, Route, TradeOff } from '../types.ts'
 
 /**
@@ -27,10 +27,7 @@ export const modelLabel = (route: Route): string => MODEL_BY_ID.get(route.modelI
 export const accessLabel = (route: Route): string => ACCESS_BY_ID.get(route.accessId)?.label ?? 'Custom model'
 export const routeLabel = (route: Route): string => `${modelLabel(route)} via ${accessLabel(route)}`
 
-export function poolLabel(pool: string): string {
-  if (pool === 'local') return 'local hardware'
-  return ACCESS_BY_ID.get(pool)?.label ?? pool.replace(/^custom:/, '')
-}
+export const poolLabel = (pool: string): string => POOL_LABELS.get(pool) ?? pool.replace(/^custom:/, '')
 
 /**
  * Markdown code span. The fence is longer than any run of backticks inside, so the
@@ -44,7 +41,7 @@ export function codeSpan(text: string): string {
 
 /** `poolLabel` for Markdown files. Only catalog labels are trusted as prose. */
 export const poolMarkdown = (pool: string): string =>
-  pool === 'local' || ACCESS_BY_ID.has(pool) ? poolLabel(pool) : codeSpan(poolLabel(pool))
+  POOL_LABELS.has(pool) ? poolLabel(pool) : codeSpan(poolLabel(pool))
 
 /** Finds any route the plan mentions, alternatives and exclusions included. */
 export function findRoute(plan: OrchestrationPlan, routeId: string): Route | undefined {

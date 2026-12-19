@@ -174,8 +174,12 @@ describe('5. pruning keeps the best plan', () => {
     }
   })
 
-  it('stays under 15 ms with every access selected', () => {
-    const s = select({ accessIds: ACCESSES.map((a) => a.id) })
+  it.each([
+    ['every access', ACCESSES.map((a) => a.id)],
+    // Took over 200 ms when the search ignored that one role can overload a small quota.
+    ['a small separate quota', ['claude-pro', 'google-ai-ultra', 'openai-api', 'copilot-pro-plus', 'google-ai-pro', 'chatgpt-pro', 'opencode-free', 'copilot-max']],
+  ])('stays under 15 ms with %s', (_label, accessIds) => {
+    const s = select({ accessIds })
     const times = Array.from({ length: 10 }, () => {
       const start = performance.now()
       optimize(s)

@@ -94,14 +94,20 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
   const poolIndex = active.map((s) => s.routes.map((r) => pools.indexOf(r.pool)))
   const forced = active.map((s) => s.routes.map(() => -Infinity))
   const current = active.map(() => 0)
-  const maxValue = value.map((v) => Math.max(...v))
-  /** Best value that the roles from a depth onward could still add, if quotas were free. */
-  const remaining = [...maxValue, 0]
-  for (let i = active.length - 1; i >= 0; i--) remaining[i] = maxValue[i]! + remaining[i + 1]!
-  const penalty = (p: number): number => {
-    const over = load[p]! - capacity[p]!
+  const overload = (p: number, units: number): number => {
+    const over = units - capacity[p]!
     return over > 0 ? Math.floor((over * over) / OVERLOAD_DIVISOR) : 0
   }
+  /**
+   * Value minus the overload that the route causes alone. The penalty is convex, so a
+   * shared pool never costs less than the sum of these: the bounds below stay exact.
+   */
+  const ceiling = value.map((v, i) => v.map((x, j) => x - overload(poolIndex[i]![j]!, drain[i]![j]!)))
+  const maxValue = ceiling.map((v) => Math.max(...v))
+  /** Best value that the roles from a depth onward could still add. */
+  const remaining = [...maxValue, 0]
+  for (let i = active.length - 1; i >= 0; i--) remaining[i] = maxValue[i]! + remaining[i + 1]!
+  const penalty = (p: number): number => overload(p, load[p]!)
 
   let best = -Infinity
   let bestPick: number[] = []
@@ -112,7 +118,7 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
     for (let i = 0; i < depth; i++) if (bound > forced[i]![current[i]!]!) return true
     for (let i = depth; i < active.length; i++) {
       const slack = bound - maxValue[i]!
-      for (let j = 0; j < value[i]!.length; j++) if (slack + value[i]![j]! > forced[i]![j]!) return true
+      for (let j = 0; j < ceiling[i]!.length; j++) if (slack + ceiling[i]![j]! > forced[i]![j]!) return true
     }
     return false
   }
@@ -151,7 +157,9 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
 }
 
 export function poolCapacity(pool: string, ctx: EngineContext): number {
-  for (const access of ctx.accesses.values()) if (access.pool === pool) return access.capacity ?? Infinity
+  for (const access of ctx.accesses.values()) {
+    if (access.pool === pool || access.separateQuotas?.some((q) => q.pool === pool)) return access.capacity ?? Infinity
+  }
   return Infinity
 }
 

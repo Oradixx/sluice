@@ -1,6 +1,6 @@
 export { CATALOG_DATE, CATALOG_STALE_AFTER_DAYS } from './meta.ts'
 export { MODELS, MODEL_BY_ID } from './models.ts'
-export { ACCESSES, ACCESS_BY_ID, blendedPrice } from './accesses.ts'
+export { ACCESSES, ACCESS_BY_ID, POOL_LABELS, blendedPrice, poolOf } from './accesses.ts'
 export { PROVIDERS } from './providers.ts'
 export { HARNESSES, HARNESS_BY_ID, dispatchRule } from './harnesses.ts'
 export { GOALS, GOAL_BY_ID } from './goals.ts'

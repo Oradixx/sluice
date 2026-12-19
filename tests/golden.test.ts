@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESS_BY_ID, DEFAULT_SELECTION, PRESETS } from '../src/catalog/index.ts'
+import { ACCESS_BY_ID, DEFAULT_SELECTION, GOALS, PRESETS } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
+import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
-import type { HarnessId, OrchestrationPlan } from '../src/types.ts'
+import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
 import { select } from './helpers.ts'
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.selection
@@ -151,6 +152,66 @@ describe('presets', () => {
   })
 })
 
+describe('separate Claude and Gemini quotas on paid Google plans', () => {
+  const CLAUDE = 'google-ai-pro:claude'
+  const plan = (s: Partial<UserSelection> = {}) => optimize(select({ harness: 'antigravity', accessIds: ['google-ai-pro'], ...s }))
+
+  it('backs up every role with the other quota, for free', () => {
+    for (const id of ['google-ai-pro', 'google-ai-ultra']) {
+      const p = plan({ accessIds: [id] })
+      expect(p.diagnostics.fallbackCoverage, id).toMatchObject({ count: 8, total: 8 })
+      for (const { primary, fallbacks } of p.assignments) {
+        expect(fallbacks.map((f) => [f.route.accessId, f.askFirst])).toEqual([[id, false]])
+        expect(fallbacks[0]!.route.family).not.toBe(primary.family)
+      }
+    }
+  })
+
+  it('tries the other quota before a pay-per-use route', () => {
+    const p = plan({ accessIds: ['google-ai-pro', 'openai-api'], harness: 'generic' })
+    for (const { role, primary, fallbacks } of p.assignments.filter((a) => a.primary.accessId === 'google-ai-pro')) {
+      expect(fallbacks[0]!.route.accessId, `${role} on ${primary.id}`).toBe('google-ai-pro')
+    }
+  })
+
+  it('never plans more Claude work than its small quota holds, whatever the goal', () => {
+    for (const { id: goal } of GOALS) {
+      for (const accessIds of [['google-ai-pro'], ['google-ai-ultra'], ['google-ai-pro', 'chatgpt-plus'], ['google-ai-pro', 'claude-pro']]) {
+        const p = plan({ goal, accessIds, harness: 'generic' })
+        const claude = new Set(p.assignments.filter((a) => a.primary.pool.endsWith(':claude')).map((a) => a.role))
+        const over = p.diagnostics.warnings.filter((w) => w.code === 'POOL_OVERCOMMITTED' && w.roles.some((r) => claude.has(r as never)))
+        expect(over, `${goal} with ${accessIds.join(' + ')}`).toEqual([])
+      }
+    }
+  })
+
+  it('keeps working on Gemini when the Claude quota runs out, and the reverse', () => {
+    for (const { id, text } of SAMPLE_TASKS) {
+      const p = plan({ requireIndependentReview: false })
+      const run = simulate(p, text, { quotaExhausted: true })
+      const empty = p.assignments.find((a) => a.role === run.classification.role)!.primary.pool
+      // The other family writes. With one family left, the review stops for a person, as the export says.
+      expect(run, id).toMatchObject({ usedFallback: true, author: { accessId: 'google-ai-pro' } })
+      expect(run.steps.filter((s) => s.route?.pool === empty)).toEqual([])
+    }
+  })
+
+  it('names each quota on its own line in the exported instructions', () => {
+    const { content } = buildExportArtifacts(plan()).instructions
+    const lines = content.split('### On quota errors')[1]!.split('\n').filter((l) => l.startsWith('- Google AI Pro'))
+    expect(lines).toHaveLength(2)
+    expect(lines.find((l) => l.startsWith('- Google AI Pro (Gemini models):'))).not.toContain('claude')
+    expect(lines.find((l) => l.startsWith('- Google AI Pro (Claude models):'))).not.toContain('gemini')
+  })
+
+  it('leaves the free Google plan and Copilot on a single quota', () => {
+    for (const id of ['antigravity-free', 'copilot-pro-plus']) {
+      expect(new Set(plan({ accessIds: [id], harness: 'generic' }).reviewCandidates.map((r) => r.pool))).toEqual(new Set([id]))
+    }
+    expect(new Set(plan().reviewCandidates.map((r) => r.pool))).toEqual(new Set(['google-ai-pro', CLAUDE]))
+  })
+})
+
 describe('neutral defaults', () => {
   it('start from a harness that the example stack already includes', () => {
     expect(DEFAULT_SELECTION.harness).toBe('claude-code')
@@ -169,7 +230,7 @@ describe('neutral defaults', () => {
 describe('common stacks', () => {
   const plan = (...accessIds: string[]) => optimize(select({ harness: 'generic', accessIds }))
   const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
-  const pools = (p: OrchestrationPlan) => new Set(p.assignments.map((a) => a.primary.pool))
+  const accesses = (p: OrchestrationPlan) => new Set(p.assignments.map((a) => a.primary.accessId))
   const FLAGSHIPS = ['claude-fable-5-2', 'claude-opus-5-5', 'gpt-6.3-astra', 'gemini-4-neon', 'gemini-4-carbon']
 
   it.each([
@@ -181,7 +242,7 @@ describe('common stacks', () => {
     ['claude-max', 'chatgpt-pro', 'google-ai-ultra'],
   ])('%s + %s: uses every subscription, reviews across families and keeps flagships off mechanical work', (...ids) => {
     const p = plan(...ids)
-    expect([...pools(p)].sort()).toEqual([...ids].sort())
+    expect([...accesses(p)].sort()).toEqual([...ids].sort())
     expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
     expect(FLAGSHIPS).not.toContain(primary(p, 'mechanical').modelId)
   })
@@ -206,7 +267,7 @@ describe('common stacks', () => {
   })
 
   it('two free tiers: shares the work between both quotas', () => {
-    expect(pools(plan('antigravity-free', 'opencode-free')).size).toBe(2)
+    expect(accesses(plan('antigravity-free', 'opencode-free')).size).toBe(2)
   })
 
   it('Mistral alone: prefers Mistral 5 Flash to the older and pricier models', () => {
