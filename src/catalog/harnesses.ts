@@ -156,10 +156,11 @@ export const HARNESSES: HarnessSpec[] = [
     fallbackDispatch: native({ via: 'OpenCode', effortOption: 'variant', requirement: 'Model declared in your OpenCode configuration.' }),
     setupNotes: [
       'Native agents live in `.opencode/agents/` (project) or `~/.config/opencode/agents/` (user).',
-      'Models use the `provider/model#variant` format. Run `opencode models` to confirm each ID and variant.',
-      'In each directory, `AGENTS.md` takes precedence over `CLAUDE.md`.',
+      'Models use the `provider/model#variant` format, such as `anthropic/claude-sonnet-5-5#high`. Variants differ by model, and an unknown one fails to resolve. Run `opencode models` to confirm each ID and variant.',
+      'OpenCode reads `AGENTS.md` natively. In each directory, it takes precedence over `CLAUDE.md`.',
+      'OpenCode Zen free model IDs change often (docs list `deepseek-v4-flash-free`). Confirm the ID with `opencode models opencode`.',
     ],
-    sources: ['https://opencode.ai/docs/agents/', 'https://opencode.ai/docs/rules/', 'https://opencode.ai/docs/providers/'],
+    sources: ['https://opencode.ai/docs/agents/', 'https://opencode.ai/docs/models/', 'https://opencode.ai/docs/rules/', 'https://opencode.ai/docs/providers/', 'https://opencode.ai/docs/zen/'],
   },
   {
     id: 'cursor',
@@ -171,9 +172,10 @@ export const HARNESSES: HarnessSpec[] = [
     fallbackDispatch: MANUAL,
     setupNotes: [
       'Models in the Cursor picker are billed by Cursor, not by the subscriptions in this plan. Select the closest match to the orchestrator yourself.',
-      'Support for `AGENTS.md` was not confirmed. If Cursor does not load it, copy the block into a project rule.',
+      'Cursor reads `AGENTS.md` (and `CLAUDE.md`) at the project root. Nested files are reported to load unreliably, so keep the block at the root.',
+      'Do not copy the block into `.cursor/rules/*.mdc` as well: Cursor loads both sources and the rules would be duplicated. Use a `.mdc` rule only if you need file-scoped `globs`.',
     ],
-    sources: ['https://docs.grok.com/build/agents-window/subagents'],
+    sources: ['https://cursor.com/docs/rules', 'https://cursor.com/help/customization/rules'],
   },
   {
     id: 'antigravity',
@@ -189,10 +191,12 @@ export const HARNESSES: HarnessSpec[] = [
     },
     fallbackDispatch: MANUAL,
     setupNotes: [
-      'Antigravity reads `AGENTS.md` or `GEMINI.md` at the workspace root.',
+      'Antigravity reads `AGENTS.md`, `GEMINI.md` and `.agents/rules/` from the working folder up to the repository root, and merges them. `AGENTS.md` is always active and needs no frontmatter.',
+      'The CLI and Gemini CLI share `~/.gemini/GEMINI.md`, so keep the Sluice block in the project `AGENTS.md`, not in that file.',
+      'Skills live in `.agents/skills/<name>/SKILL.md` (project) or `~/.gemini/config/skills/` (global).',
       'Custom subagents live in `.agents/agents/`. This bundle does not generate them, because their model field was not verified.',
     ],
-    sources: ['https://antigravity.google/docs/cli/headless', 'https://antigravity.google/docs/subagents', 'https://antigravity.google/docs/cli/best-practices'],
+    sources: ['https://antigravity.google/docs/rules', 'https://antigravity.google/docs/skills', 'https://antigravity.google/docs/customization-discovery', 'https://antigravity.google/docs/cli/headless', 'https://antigravity.google/docs/subagents', 'https://antigravity.google/docs/cli/best-practices'],
   },
   {
     id: 'generic',

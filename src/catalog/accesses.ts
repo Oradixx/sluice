@@ -162,7 +162,9 @@ export const ACCESSES: AccessSpec[] = [
   access({
     id: 'mistral-vibe-pro', providerId: 'mistral', label: 'Mistral Vibe Pro', kind: 'subscription',
     price: '$14.99/month', capacity: 450, training: 'opt-out', trainingNote: OPT_OUT,
-    models: ['mistral-medium-latest'], confidence: 'medium', sources: ['https://mistral.ai/pricing/'],
+    models: ['mistral-medium-latest'], confidence: 'medium',
+    sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/vibe-remote-agents-mistral-medium-3-5'],
+    notes: ['Mistral Vibe serves Mistral Medium 3.5 by default, replacing Devstral 2. No Pro-specific default was found.'],
   }),
   access({
     id: 'mistral-api', providerId: 'mistral', label: 'Mistral API', kind: 'api', price: 'pay per use',
