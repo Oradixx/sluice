@@ -18,6 +18,15 @@ const SOURCES = {
   openai: ['https://developers.openai.com/api/docs/pricing'],
   google: ['https://aistudio.google.com/docs/pricing'],
   mistral: ['https://docs.mistral.ai/models'],
+  mistralLarge4: [
+    'https://docs.mistral.ai/studio-api/conversations/reasoning/adjustable',
+    'https://docs.mistral.ai/resources/release-notes/2026-10-29-mistral-large-4-reasoning-effort-update',
+  ],
+  mistralMedium: [
+    'https://docs.mistral.ai/models/mistral-medium-3-5-26-04',
+    'https://docs.mistral.ai/inference/model-lifecycle',
+    'https://mistral.ai/news/vibe-remote-agents-mistral-medium-3-5',
+  ],
   deepseek: ['https://api-docs.deepseek.com/quick_start/pricing'],
   qwen4: ['https://ollama.com/library/qwen4', 'https://docs.ollama.com/context-length'],
   qwen38: ['https://ollama.com/library/qwen3.8', 'https://docs.ollama.com/context-length'],
@@ -152,11 +161,15 @@ export const MODELS: ModelSpec[] = [
     label: 'Mistral Large 4',
     family: 'mistral',
     contextTokens: 1_000_000,
-    efforts: ['high'],
+    efforts: ['low', 'medium', 'high'],
     capabilities: scores(3, 3, 3, 3, 3, 3, 3),
     pricing: { input: 0.7, output: 2.1 },
     evidence: {
-      facts: facts('high', SOURCES.mistral, 'Effort levels are assumed to match Mistral Medium; not confirmed.'),
+      facts: facts(
+        'high',
+        [...SOURCES.mistral, ...SOURCES.mistralLarge4],
+        'reasoning_effort accepts low, medium and high (default high). none, minimal, xhigh and max return HTTP 400.',
+      ),
       ratings: ratings('low'),
     },
   },
@@ -168,8 +181,14 @@ export const MODELS: ModelSpec[] = [
     efforts: ['high'],
     capabilities: scores(3, 3, 3, 3, 3, 3, 3),
     pricing: { input: 1.5, output: 7.5 },
-    deprecated: { retiresOn: '2027-04-30', note: 'Check which model Mistral Vibe serves by default.' },
-    evidence: { facts: facts('medium', SOURCES.mistral), ratings: ratings('low') },
+    deprecated: {
+      retiresOn: '2027-04-30',
+      note: 'The model card lists mistral-medium-latest as deprecated, but no source gives a retirement date, so this one is a placeholder. Mistral Vibe serves Medium 3.5 by default.',
+    },
+    evidence: {
+      facts: facts('medium', [...SOURCES.mistral, ...SOURCES.mistralMedium], 'Retirement date not confirmed; the legal governance page still lists Medium 3.5 as active.'),
+      ratings: ratings('low'),
+    },
   },
   {
     id: 'deepseek-flash',
