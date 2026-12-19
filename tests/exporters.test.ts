@@ -35,7 +35,7 @@ describe('instructions', () => {
   it('contain routing, review, quota and protected-lane rules, but no scores', () => {
     const { content } = artifacts({ accessIds: stack, trainingOptOutIds: ['google-ai-pro'] }).instructions
     for (const heading of ['Before acting', 'Routing', 'Review', 'On quota errors', 'Delegation brief']) expect(content).toContain(`### ${heading}`)
-    expect(content).toContain('Use only `antigravity` / `gemini-4-carbon`')
+    expect(content).toMatch(/Use only `antigravity` \/ `claude-opus-5-5` via Google AI Pro.*`gemini-4-carbon` via Google AI Pro/)
     expect(content).toContain('This session is not cleared')
     expect(content).not.toMatch(/\d\/5|score|points|undefined|null|NaN/i)
     expect(content.length).toBeLessThan(6000)
@@ -137,7 +137,7 @@ describe('JSON', () => {
     expect(data.roles.map((r: { role: string; primary: { model: string } }) => [r.role, r.primary.model])).toEqual(
       plan.assignments.map((a) => [a.role, a.primary.modelId]),
     )
-    expect(data.roles[0].primary).toMatchObject({ instance: 'claudeAgent', effortOption: 'effort', effort: 'medium' })
+    expect(data.roles[0].primary).toMatchObject({ instance: 'antigravity', effortOption: 'thought_level', effort: 'medium' })
   })
 })
 

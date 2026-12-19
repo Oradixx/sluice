@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PRESETS } from '../src/catalog/index.ts'
+import { ACCESS_BY_ID, DEFAULT_SELECTION, PRESETS } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import type { HarnessId, OrchestrationPlan } from '../src/types.ts'
@@ -41,7 +41,7 @@ describe('presets', () => {
         "mechanical": "google-ai-pro/gemini-helium @ low",
         "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
         "research": "google-ai-pro/gemini-4-neon @ medium",
-        "writing": "claude-pro/claude-opus-5-5 @ medium",
+        "writing": "google-ai-pro/gemini-4-carbon @ medium",
       },
       "status": "ready",
     }
@@ -96,12 +96,12 @@ describe('presets', () => {
       "roles": {
         "architecture": "google-ai-ultra/gemini-4-neon @ high",
         "coding": "claude-pro/claude-opus-5-5 @ medium",
-        "complex": "claude-pro/claude-opus-5-5 @ high",
-        "design": "claude-pro/claude-opus-5-5 @ high",
+        "complex": "google-ai-ultra/gemini-4-neon @ high",
+        "design": "google-ai-ultra/claude-opus-5-5 @ high",
         "mechanical": "google-ai-ultra/gemini-helium @ low",
-        "orchestrator": "google-ai-ultra/gemini-4-neon @ medium",
+        "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
         "research": "google-ai-ultra/gemini-4-neon @ high",
-        "writing": "claude-pro/claude-opus-5-5 @ medium",
+        "writing": "google-ai-ultra/gemini-4-carbon @ medium",
       },
       "status": "ready",
     }
@@ -109,17 +109,17 @@ describe('presets', () => {
   it('local-only', () => expect(summary(optimize(preset('local-only')))).toMatchInlineSnapshot(`
     {
       "review": {
-        "qwen": "local-qwen4/qwen4:35b-a3b",
+        "meta": "local-qwen4/qwen4:35b-a3b",
       },
       "roles": {
-        "architecture": "local-qwen4/qwen4:35b-a3b @ high",
-        "coding": "local-qwen4/qwen4:35b-a3b @ medium",
-        "complex": "local-qwen4/qwen4:35b-a3b @ high",
-        "design": "local-qwen4/qwen4:35b-a3b @ high",
-        "mechanical": "local-qwen4/qwen4:35b-a3b @ low",
-        "orchestrator": "local-qwen4/qwen4:35b-a3b @ medium",
-        "research": "local-qwen3.8/qwen3.8:27b @ medium",
-        "writing": "local-qwen3.8/qwen3.8:27b @ medium",
+        "architecture": "local-muse-glimmer/muse-glimmer-1.5:30b @ high",
+        "coding": "local-muse-glimmer/muse-glimmer-1.5:30b @ medium",
+        "complex": "local-muse-glimmer/muse-glimmer-1.5:30b @ high",
+        "design": "local-muse-glimmer/muse-glimmer-1.5:30b @ high",
+        "mechanical": "local-muse-glimmer/muse-glimmer-1.5:30b @ low",
+        "orchestrator": "local-muse-glimmer/muse-glimmer-1.5:30b @ medium",
+        "research": "local-muse-glimmer/muse-glimmer-1.5:30b @ medium",
+        "writing": "local-muse-glimmer/muse-glimmer-1.5:30b @ medium",
       },
       "status": "ready",
     }
@@ -129,14 +129,14 @@ describe('presets', () => {
       "review": {
         "deepseek": "antigravity-free/gemini-helium",
         "google": "opencode-free/deepseek-flash",
-        "qwen": "antigravity-free/gemini-helium",
+        "meta": "antigravity-free/gemini-helium",
       },
       "roles": {
         "architecture": "antigravity-free/gemini-helium @ high",
         "coding": "antigravity-free/gemini-helium @ low",
         "complex": "antigravity-free/gemini-helium @ high",
         "design": "antigravity-free/gemini-helium @ medium",
-        "mechanical": "antigravity-free/gemini-helium @ low",
+        "mechanical": "opencode-free/deepseek-flash @ low",
         "orchestrator": "antigravity-free/gemini-helium @ low",
         "research": "antigravity-free/gemini-helium @ low",
         "writing": "antigravity-free/gemini-helium @ low",
@@ -148,6 +148,69 @@ describe('presets', () => {
   it('never use pay-per-use for a free-only budget', () => {
     const plan = optimize({ ...preset('free-first'), accessIds: ['antigravity-free', 'opencode-free', 'openai-api', 'anthropic-api'] })
     expect(JSON.stringify(plan.assignments.map((a) => [a.primary, a.fallbacks]))).not.toMatch(/-api"/)
+  })
+})
+
+describe('neutral defaults', () => {
+  it('start from a harness that the example stack already includes', () => {
+    expect(DEFAULT_SELECTION.harness).toBe('claude-code')
+    expect(DEFAULT_SELECTION.accessIds).toEqual(['claude-pro', 'chatgpt-plus', 'google-ai-pro'])
+  })
+
+  it('never need a manual handoff or a multi-provider tool to run', () => {
+    for (const { id, selection } of PRESETS) {
+      expect(optimize(selection).diagnostics.enforceableCount.byDispatch.manual, id).toBe(0)
+      expect(selection.harness, id).not.toBe('t3-code')
+    }
+  })
+})
+
+/** Stacks that people actually own. Harness-neutral: Generic lets any route orchestrate. */
+describe('common stacks', () => {
+  const plan = (...accessIds: string[]) => optimize(select({ harness: 'generic', accessIds }))
+  const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
+  const pools = (p: OrchestrationPlan) => new Set(p.assignments.map((a) => a.primary.pool))
+  const FLAGSHIPS = ['claude-fable-5-2', 'claude-opus-5-5', 'gpt-6.3-astra', 'gemini-4-neon', 'gemini-4-carbon']
+
+  it.each([
+    ['chatgpt-plus', 'claude-pro'],
+    ['claude-pro', 'copilot-pro'],
+    ['google-ai-pro', 'chatgpt-plus'],
+    ['claude-pro', 'google-ai-pro'],
+    ['claude-pro', 'chatgpt-plus', 'google-ai-pro'],
+    ['claude-max', 'chatgpt-pro', 'google-ai-ultra'],
+  ])('%s + %s: uses every subscription, reviews across families and keeps flagships off mechanical work', (...ids) => {
+    const p = plan(...ids)
+    expect([...pools(p)].sort()).toEqual([...ids].sort())
+    expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
+    expect(FLAGSHIPS).not.toContain(primary(p, 'mechanical').modelId)
+  })
+
+  it.each(['google-ai-pro', 'google-ai-ultra', 'copilot-pro', 'copilot-pro-plus', 'copilot-max'])(
+    '%s alone: reviews across families inside one subscription',
+    (id) => {
+      const p = plan(id)
+      expect(p.diagnostics.status).toBe('ready')
+      expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
+    },
+  )
+
+  it('a subscription plus an API: does not pay for mechanical work that the subscription covers', () => {
+    expect(primary(plan('claude-pro', 'openai-api'), 'mechanical').accessId).toBe('claude-pro')
+  })
+
+  it('a cloud subscription plus a local model: the cloud model writes and the local one only reviews', () => {
+    const p = plan('claude-pro', 'local-muse-glimmer')
+    expect(p.assignments.every((a) => ACCESS_BY_ID.get(a.primary.accessId)!.kind === 'subscription')).toBe(true)
+    expect(p.review.find((r) => r.authorFamily === 'anthropic')!.reviewers[0]!.accessId).toBe('local-muse-glimmer')
+  })
+
+  it('two free tiers: shares the work between both quotas', () => {
+    expect(pools(plan('antigravity-free', 'opencode-free')).size).toBe(2)
+  })
+
+  it('Mistral alone: prefers Mistral 5 Flash to the older and pricier models', () => {
+    expect(new Set(plan('mistral-api').assignments.map((a) => a.primary.modelId))).toEqual(new Set(['mistral-5-flash']))
   })
 })
 
