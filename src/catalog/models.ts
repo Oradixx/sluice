@@ -27,7 +27,11 @@ const SOURCES = {
     'https://docs.mistral.ai/inference/model-lifecycle',
     'https://docs.mistral.ai/llms/vibe/llms-full.txt',
   ],
-  mistral5: ['https://docs.mistral.ai/models/mistral-5-flash', 'https://mistral.ai/news/mistral-5/'],
+  mistral5: [
+    'https://docs.mistral.ai/models/mistral-5-flash',
+    'https://mistral.ai/news/mistral-5/',
+    'https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview',
+  ],
   deepseek: ['https://api-docs.deepseek.com/quick_start/pricing'],
   qwen4: ['https://ollama.com/library/qwen4', 'https://docs.ollama.com/context-length'],
   qwen38: ['https://ollama.com/library/qwen3.8', 'https://docs.ollama.com/context-length'],
@@ -41,9 +45,10 @@ const SOURCES = {
 }
 
 /**
- * How to rate a model. Compare it with its neighbors at the efforts the engine assigns
- * (low to high), not only at the maximum: GPT-6.1 Terra and Claude Sonnet 5.5 score far
- * lower at medium than at max.
+ * How to rate a model. Buckets use its best published effort, because lower efforts are
+ * not measured for every model. The engine usually assigns low to high, where models drop
+ * by different amounts, so do not raise a rating that only holds at the maximum. That is
+ * why GPT-6.1 Terra and Claude Sonnet 5.5 were not raised for coding or agentic work.
  * - reasoning: Artificial Analysis Intelligence Index (5 from 58, 4 from 48, 3 from 30).
  * - coding: FrontierCode 2.0 and Terminal-Bench 4.1. agentic: Coding Agent Index.
  * - design: Arena WebDev. writing: Arena writing boards.
@@ -180,11 +185,11 @@ export const MODELS: ModelSpec[] = [
     label: 'Mistral 5 Flash',
     family: 'mistral',
     contextTokens: 1_000_000,
-    efforts: UP_TO_HIGH,
+    efforts: ['low', 'high', 'max'],
     capabilities: scores(3, 3, 3, 3, 3, 3, 4),
     pricing: { input: 0.21, output: 0.6 },
     evidence: {
-      facts: facts('medium', SOURCES.mistral5, 'Public preview. Effort levels are assumed to match Mistral Large 4.'),
+      facts: facts('high', SOURCES.mistral5, 'Public preview.'),
       ratings: ratings('medium'),
     },
   },

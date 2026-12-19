@@ -21,6 +21,9 @@ const opencodeCli = (modelPrefix: string, requirement: string) =>
 const OPENCODE_INSTALLED = 'OpenCode installed, with this provider connected (`opencode run`).'
 const OLLAMA_READY = 'OpenCode installed and Ollama running with the model pulled.'
 
+/** OpenCode's name for this model differs from the Mistral API ID. */
+const OPENCODE_MISTRAL = { modelAliases: { 'mistral-large-4-0': 'mistral-large-4' } }
+
 const CLI_DISPATCH: Record<string, DispatchRule> = {
   'claude-pro': CLAUDE_CLI,
   'claude-max': CLAUDE_CLI,
@@ -37,7 +40,7 @@ const CLI_DISPATCH: Record<string, DispatchRule> = {
   'copilot-pro-plus': COPILOT_CLI,
   'copilot-max': COPILOT_CLI,
   'mistral-vibe-pro': VIBE_CLI,
-  'mistral-api': opencodeCli('mistral/', OPENCODE_INSTALLED),
+  'mistral-api': { ...opencodeCli('mistral/', OPENCODE_INSTALLED), ...OPENCODE_MISTRAL },
   'deepseek-api': opencodeCli('deepseek/', OPENCODE_INSTALLED),
   'opencode-free': opencodeCli('opencode/', OPENCODE_INSTALLED),
   'local-muse-glimmer': opencodeCli('ollama/', OLLAMA_READY),
@@ -96,7 +99,7 @@ export const HARNESSES: HarnessSpec[] = [
       'copilot-pro-plus': COPILOT_CLI,
       'copilot-max': COPILOT_CLI,
       'mistral-vibe-pro': t3('acpRegistry_mistral_vibe', 'T3 Code · Mistral Vibe', 'thinking', 'Mistral Vibe enabled in T3 Code and signed in.'),
-      'mistral-api': t3OpenCode('mistral/'),
+      'mistral-api': { ...t3OpenCode('mistral/'), ...OPENCODE_MISTRAL },
       'deepseek-api': t3OpenCode('deepseek/'),
       'opencode-free': t3OpenCode('opencode/'),
       'local-muse-glimmer': t3OpenCode('ollama/', 'OpenCode enabled in T3 Code, and Ollama running with the model pulled.'),
@@ -152,7 +155,7 @@ export const HARNESSES: HarnessSpec[] = [
       'copilot-pro': opencode('github-copilot/', 'Signed in with GitHub Copilot in OpenCode.'),
       'copilot-pro-plus': opencode('github-copilot/', 'Signed in with GitHub Copilot in OpenCode.'),
       'copilot-max': opencode('github-copilot/', 'Signed in with GitHub Copilot in OpenCode.'),
-      'mistral-api': opencode('mistral/', OC_CONNECT),
+      'mistral-api': { ...opencode('mistral/', OC_CONNECT), ...OPENCODE_MISTRAL },
       'deepseek-api': opencode('deepseek/', OC_CONNECT),
       'opencode-free': opencode('opencode/', 'OpenCode Zen connected.'),
       'local-muse-glimmer': opencode('ollama/', 'Ollama running with the model pulled.'),
@@ -186,7 +189,7 @@ export const HARNESSES: HarnessSpec[] = [
   {
     id: 'antigravity',
     label: 'Antigravity',
-    description: 'Runs Gemini natively and other families through their CLIs.',
+    description: 'Runs Gemini natively, plus Claude on paid Google AI plans. Other families run through their CLIs.',
     instructionFile: 'AGENTS.md',
     requiresNativeOrchestrator: true,
     dispatch: {

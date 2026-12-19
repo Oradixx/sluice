@@ -31,7 +31,7 @@ const CLAUDE_CORE = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLAUDE_ALL = ['claude-fable-5-2', ...CLAUDE_CORE]
 const GPT_ALL = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
 const GEMINI_ALL = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen']
-/** Paid Google AI plans also serve these two Claude models in Antigravity. Free and trial plans do not. */
+/** Paid Google AI plans also serve these two Claude models in Antigravity. Free plans and trials do not. */
 const GOOGLE_PAID = [...GEMINI_ALL, 'claude-opus-5-5', 'claude-sonnet-5-5']
 const GEMINI_FREE = ['gemini-helium', 'gemini-4-hydrogen']
 const COPILOT_PRO = [
@@ -51,6 +51,14 @@ const COPILOT_PRO_PLUS = [
   'gemini-4-carbon',
   'gemini-4-neon',
 ]
+
+/** Copilot writes Claude versions with a dot, in its CLI and in OpenCode. */
+const COPILOT_IDS = {
+  'claude-fable-5-2': 'claude-fable-5.2',
+  'claude-opus-5-5': 'claude-opus-5.5',
+  'claude-sonnet-5-5': 'claude-sonnet-5.5',
+  'claude-haiku-5-5': 'claude-haiku-5.5',
+}
 
 const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
 const API_NO_TRAINING = 'API inputs are not used for training by default.'
@@ -93,10 +101,11 @@ function access(a: AccessInput): AccessSpec {
 const CLAUDE_PLANS = ['https://claude.com/pricing']
 const CHATGPT_PLANS = ['https://learn.chatgpt.com/docs/pricing']
 const GOOGLE_PLANS = ['https://antigravity.google/docs/plans', 'https://antigravity.google/docs/models', 'https://sessionwatcher.com/guides/antigravity-pricing']
-const GOOGLE_CLAUDE_NOTE = 'Claude has its own limits in Antigravity. Sluice counts it in the same quota, which is the cautious estimate.'
+const GOOGLE_CLAUDE_NOTE = 'Claude and Gemini have separate limits in Antigravity. Sluice counts them as one quota, so it never offers one as the fallback for the other.'
 const GOOGLE_API = ['https://aistudio.google.com/docs/pricing']
 const COPILOT_PLANS = [
   'https://docs.github.com/en/copilot/get-started/plans',
+  'https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference',
   'https://github.blog/news-insights/company-news/updates-to-github-copilot-interaction-data-usage-policy/',
 ]
 
@@ -133,7 +142,7 @@ export const ACCESSES: AccessSpec[] = [
     id: 'google-ai-pro', providerId: 'google', label: 'Google AI Pro', kind: 'subscription', price: '$19.99/month',
     capacity: 600, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
     models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS,
-    notes: [GOOGLE_CLAUDE_NOTE, 'Trials include only Gemini Helium and Gemini Hydrogen.'],
+    notes: [GOOGLE_CLAUDE_NOTE, 'Standard trials include only Gemini Helium and Gemini Hydrogen. Trials bundled with an eligible device add Neon and Carbon.'],
   }),
   access({
     id: 'google-ai-ultra', providerId: 'google', label: 'Google AI Ultra', kind: 'subscription',
@@ -157,17 +166,17 @@ export const ACCESSES: AccessSpec[] = [
   }),
   access({
     id: 'copilot-pro', providerId: 'github', label: 'GitHub Copilot Pro', kind: 'subscription', price: '$10/month',
-    capacity: 300, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO, sources: COPILOT_PLANS,
+    capacity: 300, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO, nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
   }),
   access({
     id: 'copilot-pro-plus', providerId: 'github', label: 'GitHub Copilot Pro+', kind: 'subscription',
     price: '$39/month', capacity: 1400, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO_PLUS,
-    sources: COPILOT_PLANS,
+    nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
   }),
   access({
     id: 'copilot-max', providerId: 'github', label: 'GitHub Copilot Max', kind: 'subscription',
     price: '$100/month', capacity: 4000, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO_PLUS,
-    sources: COPILOT_PLANS,
+    nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
   }),
   access({
     id: 'mistral-vibe-pro', providerId: 'mistral', label: 'Mistral Vibe Pro', kind: 'subscription',

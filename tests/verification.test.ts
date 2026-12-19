@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ACCESSES, ACCESS_BY_ID, HARNESSES, MODEL_BY_ID } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
+import type { HarnessId } from '../src/types.ts'
 import { custom, select } from './helpers.ts'
 
 const stack = ['claude-max', 'chatgpt-plus', 'google-ai-pro', 'deepseek-api', 'local-qwen4']
@@ -66,6 +67,43 @@ describe('verified catalog facts (2026-12-19)', () => {
       const model = /^model: "([^"]+)"/m.exec(f.content)![1]!
       expect(model).toMatch(/^[a-z-]+\/[\w.:-]+(#(low|medium|high|max))?$/)
     }
+  })
+})
+
+describe('exported model IDs and efforts are ones the provider accepts', () => {
+  const exported = (harness: HarnessId, accessIds: string[], complex?: string) => {
+    const plan = optimize(select({ harness, accessIds, requireIndependentReview: false, ...(complex ? { pinnedRoutes: { complex } } : {}) }))
+    return buildExportArtifacts(plan).files.map((f) => f.content).join('\n')
+  }
+
+  it.each(['copilot-pro', 'copilot-pro-plus', 'copilot-max'])('%s writes Claude versions with a dot in every harness', (id) => {
+    for (const { modelId } of ACCESS_BY_ID.get(id)!.models.filter((m) => m.modelId.startsWith('claude-'))) {
+      const dotted = modelId.replace(/-(\d)$/, '.$1')
+      for (const { id: harness } of HARNESSES) {
+        // Not model IDs for Copilot: the Anthropic format example in the OpenCode notes, and agent file names.
+        const text = exported(harness, [id], `${id}/${modelId}`).replace(/anthropic\/claude-sonnet-5-5#high|sluice-review-[\w-]+/g, '')
+        expect(text, `${harness} ${modelId}`).toContain(dotted)
+        expect(text, harness).not.toMatch(/claude-(fable|opus|sonnet|haiku)-5-\d/)
+      }
+    }
+  })
+
+  it('keeps the hyphen for Claude outside Copilot', () => {
+    expect(exported('t3-code', ['claude-pro'])).toContain('claude-opus-5-5')
+    expect(exported('antigravity', ['google-ai-pro'])).toContain('claude-opus-5-5')
+  })
+
+  it('never asks Mistral 5 Flash for medium effort', () => {
+    expect(MODEL_BY_ID.get('mistral-5-flash')!.efforts).toEqual(['low', 'high', 'max'])
+    const text = exported('opencode', ['mistral-api'])
+    expect(text).toContain('mistral/mistral-5-flash#high')
+    expect(text).not.toContain('mistral-5-flash#medium')
+    expect(optimize(select({ accessIds: ['mistral-vibe-pro'] })).assignments.map((a) => a.effort)).not.toContain('medium')
+  })
+
+  it('uses the OpenCode name for Mistral Large 4, and the Mistral name in Vibe', () => {
+    expect(exported('opencode', ['mistral-api'], 'mistral-api/mistral-large-4-0')).toMatch(/mistral\/mistral-large-4(?!-0)/)
+    expect(exported('t3-code', ['mistral-vibe-pro'], 'mistral-vibe-pro/mistral-large-4-0')).toContain('mistral-large-4-0')
   })
 })
 
