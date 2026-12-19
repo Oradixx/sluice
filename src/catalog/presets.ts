@@ -1,5 +1,6 @@
 import type { PresetSpec, UserSelection } from '../types.ts'
 
+/** Presets that keep the default harness include a Claude plan, so Claude Code can host them without another tool. */
 function selection(overrides: Partial<UserSelection>): UserSelection {
   return {
     v: 1,
@@ -7,7 +8,7 @@ function selection(overrides: Partial<UserSelection>): UserSelection {
     accessIds: [],
     trainingOptOutIds: [],
     customModels: [],
-    harness: 't3-code',
+    harness: 'claude-code',
     privacy: 'standard',
     budget: 'balanced',
     pinnedRoutes: {},
@@ -30,7 +31,7 @@ export const PRESETS: PresetSpec[] = [
     id: 'developer-workstation',
     label: 'Developer workstation',
     description: 'Deep implementation with independent code review.',
-    selection: selection({ goal: 'coding', accessIds: ['claude-max', 'chatgpt-plus', 'copilot-pro'], harness: 'claude-code' }),
+    selection: selection({ goal: 'coding', accessIds: ['claude-max', 'chatgpt-plus', 'copilot-pro'] }),
   },
   {
     id: 'design-studio',
@@ -48,13 +49,11 @@ export const PRESETS: PresetSpec[] = [
     id: 'local-only',
     label: 'Local only',
     description: 'Nothing leaves your machine.',
-    // Both local models are Qwen, so independent review cannot be required here.
     selection: selection({
       goal: 'privacy',
-      accessIds: ['local-qwen4', 'local-qwen3.8'],
+      accessIds: ['local-muse-glimmer', 'local-qwen4'],
       harness: 'opencode',
       privacy: 'local-only',
-      requireIndependentReview: false,
       maxConcurrentAgents: 1,
     }),
   },
@@ -64,7 +63,8 @@ export const PRESETS: PresetSpec[] = [
     description: 'Free tiers and a local model, with no pay-per-use.',
     selection: selection({
       goal: 'budget',
-      accessIds: ['antigravity-free', 'opencode-free', 'local-qwen4'],
+      accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer'],
+      harness: 'antigravity',
       budget: 'free-only',
     }),
   },

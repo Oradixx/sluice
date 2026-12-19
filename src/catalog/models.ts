@@ -25,16 +25,40 @@ const SOURCES = {
   mistralMedium: [
     'https://docs.mistral.ai/models/mistral-medium-3-5-26-04',
     'https://docs.mistral.ai/inference/model-lifecycle',
-    'https://mistral.ai/news/vibe-remote-agents-mistral-medium-3-5',
+    'https://docs.mistral.ai/llms/vibe/llms-full.txt',
+  ],
+  mistral5: [
+    'https://docs.mistral.ai/models/mistral-5-flash',
+    'https://mistral.ai/news/mistral-5/',
+    'https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview',
   ],
   deepseek: ['https://api-docs.deepseek.com/quick_start/pricing'],
   qwen4: ['https://ollama.com/library/qwen4', 'https://docs.ollama.com/context-length'],
   qwen38: ['https://ollama.com/library/qwen3.8', 'https://docs.ollama.com/context-length'],
-  ratings: ['https://artificialanalysis.ai/leaderboards/models'],
+  museGlimmer: ['https://ollama.com/library/muse-glimmer-1.5', 'https://docs.ollama.com/context-length'],
+  ratings: [
+    'https://artificialanalysis.ai/leaderboards/models',
+    'https://artificialanalysis.ai/agents/coding-agents',
+    'https://arena.ai/leaderboard/code/webdev',
+    'https://arena.ai/leaderboard/chat/text/industry-writing-and-literature-and-language',
+  ],
 }
 
+/**
+ * How to rate a model. Buckets use its best published effort, because lower efforts are
+ * not measured for every model. The engine usually assigns low to high, where models drop
+ * by different amounts, so do not raise a rating that only holds at the maximum. That is
+ * why GPT-6.1 Terra and Claude Sonnet 5.5 were not raised for coding or agentic work.
+ * - reasoning: Artificial Analysis Intelligence Index (5 from 58, 4 from 48, 3 from 30).
+ * - coding: FrontierCode 2.0 and Terminal-Bench 4.1. agentic: Coding Agent Index.
+ * - design: Arena WebDev. writing: Arena writing boards.
+ * - research: omniscience, long-context and document benchmarks.
+ * - speed: provider claims and measured time per task, compared at equal effort.
+ * Change a rating only when the sources agree at every measured effort. Where no score
+ * exists, the rating is editorial judgment.
+ */
 const RATINGS_NOTE =
-  'Reasoning is bucketed from the Artificial Analysis index where a score exists. The other dimensions are editorial judgment.'
+  'Bucketed from public benchmarks where a score exists (Artificial Analysis for reasoning, coding, agentic work and speed; Arena for design and writing). The rest is editorial judgment.'
 
 /** Order: reasoning, coding, agentic, design, writing, research, speed. */
 function scores(...r: [Rating, Rating, Rating, Rating, Rating, Rating, Rating]): CapabilityScores {
@@ -122,7 +146,7 @@ export const MODELS: ModelSpec[] = [
     family: 'google',
     contextTokens: 1_000_000,
     efforts: UP_TO_HIGH,
-    capabilities: scores(4, 4, 4, 4, 4, 5, 3),
+    capabilities: scores(4, 4, 5, 4, 5, 5, 2),
     pricing: { input: 4, output: 20 },
     evidence: { facts: facts('high', SOURCES.google), ratings: ratings('medium') },
   },
@@ -132,7 +156,7 @@ export const MODELS: ModelSpec[] = [
     family: 'google',
     contextTokens: 1_000_000,
     efforts: UP_TO_HIGH,
-    capabilities: scores(5, 4, 4, 4, 4, 5, 4),
+    capabilities: scores(5, 4, 5, 4, 4, 5, 3),
     pricing: { input: 3, output: 15 },
     evidence: { facts: facts('high', SOURCES.google), ratings: ratings('medium') },
   },
@@ -152,9 +176,22 @@ export const MODELS: ModelSpec[] = [
     family: 'google',
     contextTokens: 1_000_000,
     efforts: UP_TO_HIGH,
-    capabilities: scores(4, 3, 3, 3, 3, 4, 4),
+    capabilities: scores(4, 3, 4, 3, 3, 4, 4),
     pricing: { input: 1.5, output: 7.5 },
     evidence: { facts: facts('medium', SOURCES.google), ratings: ratings('medium') },
+  },
+  {
+    id: 'mistral-5-flash',
+    label: 'Mistral 5 Flash',
+    family: 'mistral',
+    contextTokens: 1_000_000,
+    efforts: ['low', 'high', 'max'],
+    capabilities: scores(3, 3, 3, 3, 3, 3, 4),
+    pricing: { input: 0.21, output: 0.6 },
+    evidence: {
+      facts: facts('high', SOURCES.mistral5, 'Public preview.'),
+      ratings: ratings('medium'),
+    },
   },
   {
     id: 'mistral-large-4-0',
@@ -162,7 +199,7 @@ export const MODELS: ModelSpec[] = [
     family: 'mistral',
     contextTokens: 1_000_000,
     efforts: ['low', 'medium', 'high'],
-    capabilities: scores(3, 3, 3, 3, 3, 3, 3),
+    capabilities: scores(2, 3, 3, 3, 3, 3, 3),
     pricing: { input: 0.7, output: 2.1 },
     evidence: {
       facts: facts(
@@ -179,11 +216,11 @@ export const MODELS: ModelSpec[] = [
     family: 'mistral',
     contextTokens: 256_000,
     efforts: ['high'],
-    capabilities: scores(3, 3, 3, 3, 3, 3, 3),
+    capabilities: scores(2, 3, 3, 3, 3, 3, 3),
     pricing: { input: 1.5, output: 7.5 },
     deprecated: {
       retiresOn: '2027-04-30',
-      note: 'The model card lists mistral-medium-latest as deprecated, but no source gives a retirement date, so this one is a placeholder. Mistral Vibe serves Medium 3.5 by default.',
+      note: 'The model card lists mistral-medium-latest as deprecated, but no source gives a retirement date, so this one is a placeholder. Mistral 5 Flash is cheaper and scores higher.',
     },
     evidence: {
       facts: facts('medium', [...SOURCES.mistral, ...SOURCES.mistralMedium], 'Retirement date not confirmed; the legal governance page still lists Medium 3.5 as active.'),
@@ -196,9 +233,23 @@ export const MODELS: ModelSpec[] = [
     family: 'deepseek',
     contextTokens: 1_000_000,
     efforts: ['low', 'high', 'max'],
-    capabilities: scores(3, 3, 3, 3, 3, 3, 5),
+    capabilities: scores(3, 3, 4, 3, 3, 3, 5),
     pricing: { input: 0.3, output: 1.2, note: 'Peak-hour price.' },
     evidence: { facts: facts('high', SOURCES.deepseek), ratings: ratings('medium') },
+  },
+  {
+    id: 'muse-glimmer-1.5:30b',
+    label: 'Muse Glimmer 1.5 30B (local)',
+    family: 'meta',
+    contextTokens: null,
+    efforts: UP_TO_HIGH,
+    capabilities: scores(3, 3, 3, 2, 2, 2, 2),
+    pricing: null,
+    sizeGb: 19,
+    evidence: {
+      facts: facts('high', SOURCES.museGlimmer, 'Speed depends on your hardware.'),
+      ratings: ratings('low'),
+    },
   },
   {
     id: 'qwen4:35b-a3b',
