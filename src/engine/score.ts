@@ -1,7 +1,7 @@
 import { DIMS, GOAL_BY_ID, ROLE_BY_ID, blendedPrice } from '../catalog/index.ts'
 import type { BudgetMode, Dim, Effort, GoalId, ModelSpec, Rating, RoleId, Route } from '../types.ts'
 import { type EngineContext, accessOf, compareIds, entryOf, modelOf } from './context.ts'
-import { effortFor } from './effort.ts'
+import { EFFORT_ORDER, effortFor } from './effort.ts'
 
 /** Internal points, 0–10,000. They never reach the plan, the UI or an export. */
 export type Points = number
@@ -35,15 +35,18 @@ export function fitOf(model: ModelSpec, role: RoleId, goalId: GoalId): Points {
   return DIMS.reduce((sum, dim) => sum + weights[dim] * model.capabilities[dim] * 20, 0)
 }
 
-// ------------------------------------------------------------- light work
+// ------------------------------------------------------- cost-effectiveness
 
 /** Points for each doubling of the cost per task. */
 const POINTS_PER_DOUBLING = 250
 /**
  * Points. Paying per use for light work buys no useful quality, so an included model that
- * is good enough wins, unless its quota is already overloaded.
+ * is good enough wins, unless its quota is already overloaded. Demanding work gets half:
+ * with none, light work would push it out of a tight quota and onto the paid API, where it
+ * costs more. With as much, a free but weaker model would replace the flagship.
  */
 const PAID_LIGHT_WORK = 1000
+const PAID_DEMANDING_WORK = 500
 /** USD. Below this, a cheaper model saves nothing worth a weaker result. */
 const NEGLIGIBLE_TASK_COST = 0.2
 /** Median cost relative to medium effort, for efforts nobody measured. */
@@ -76,31 +79,36 @@ function usefulFit(route: Route, role: RoleId, ctx: EngineContext): Points {
 }
 
 /**
- * Estimated USD per task at API prices. Subscriptions burn quota in about the same
- * proportion, and a small separate quota burns faster.
+ * Estimated USD per task at API prices, whatever the access. Measured at the effort
+ * closest to the one this role uses, else derived from the token price.
  */
-export function taskCostOf(route: Route, role: RoleId, ctx: EngineContext): number {
-  const access = accessOf(route, ctx)
-  if (access.kind === 'local') return 0
-  const quotaFactor = access.separateQuotas?.find((q) => q.pool === route.pool)?.drainFactor ?? 1
-  const { taskCost, pricing } = modelOf(route, ctx)
+export function modelTaskCost(route: Route, role: RoleId, ctx: EngineContext): number {
+  const { taskCost = {}, pricing } = modelOf(route, ctx)
   const effort = effortFor(route, role, ctx)
-  const measured = taskCost?.[effort]
-  if (measured !== undefined) return measured * quotaFactor
-  const [known, cost] = (Object.entries(taskCost ?? {}) as [Effort, number][])[0] ?? []
-  const atMedium = known && cost ? cost / EFFORT_SCALE[known] : pricing ? blendedPrice(pricing) * TASK_PER_TOKEN_PRICE : UNKNOWN_TASK_COST
-  return atMedium * EFFORT_SCALE[effort] * quotaFactor
+  const distance = (e: Effort) => Math.abs(EFFORT_ORDER.indexOf(e) - EFFORT_ORDER.indexOf(effort))
+  const [known] = EFFORT_ORDER.filter((e) => taskCost[e]).sort((a, b) => distance(a) - distance(b))
+  if (known) return taskCost[known]! * (EFFORT_SCALE[effort] / EFFORT_SCALE[known])
+  return (pricing ? blendedPrice(pricing) * TASK_PER_TOKEN_PRICE : UNKNOWN_TASK_COST) * EFFORT_SCALE[effort]
 }
 
 /**
- * Cost of using more than light work needs. Zero for demanding roles, where quality alone
- * decides. Counted in half doublings: the costs are measured on benchmarks, so a
- * difference of a few percent means nothing.
+ * Cost of using a bigger model than light work needs. Zero for demanding roles, where
+ * quality decides. Subscriptions burn quota in about the same proportion as API prices,
+ * a small separate quota burns faster, and a local model burns nothing. Counted in half
+ * doublings: the costs come from benchmarks, so a few percent mean nothing.
  */
-function wasteOf(route: Route, role: RoleId, ctx: EngineContext): Points {
-  if (enoughFor(role, ctx) === 5) return 0
-  const doublings = Math.log2(Math.max(taskCostOf(route, role, ctx), NEGLIGIBLE_TASK_COST) / NEGLIGIBLE_TASK_COST)
-  return (Math.round(2 * doublings) * POINTS_PER_DOUBLING) / 2 + (accessOf(route, ctx).kind === 'api' ? PAID_LIGHT_WORK : 0)
+export function wasteOf(route: Route, role: RoleId, ctx: EngineContext): Points {
+  const access = accessOf(route, ctx)
+  if (enoughFor(role, ctx) === 5 || access.kind === 'local') return 0
+  const quotaFactor = access.separateQuotas?.find((q) => q.pool === route.pool)?.drainFactor ?? 1
+  const cost = modelTaskCost(route, role, ctx) * quotaFactor
+  const doublings = Math.log2(Math.max(cost, NEGLIGIBLE_TASK_COST) / NEGLIGIBLE_TASK_COST)
+  return (Math.round(2 * doublings) * POINTS_PER_DOUBLING) / 2
+}
+
+function payPerUsePenalty(route: Route, role: RoleId, ctx: EngineContext): Points {
+  if (ctx.selection.budget === 'performance' || accessOf(route, ctx).kind !== 'api') return 0
+  return enoughFor(role, ctx) === 5 ? PAID_DEMANDING_WORK : PAID_LIGHT_WORK
 }
 
 /** Percentage of the cost penalty that applies. */
@@ -113,7 +121,7 @@ export const routeFit = (route: Route, role: RoleId, ctx: EngineContext): Points
   fitOf(modelOf(route, ctx), role, ctx.goal.id)
 
 export const utilityOf = (route: Route, role: RoleId, ctx: EngineContext): Points =>
-  usefulFit(route, role, ctx) - costOf(route, ctx) - wasteOf(route, role, ctx)
+  usefulFit(route, role, ctx) - costOf(route, ctx) - wasteOf(route, role, ctx) - payPerUsePenalty(route, role, ctx)
 
 /** Lower price, then speed, then route ID. */
 export function tieBreak(a: Route, b: Route, ctx: EngineContext): number {

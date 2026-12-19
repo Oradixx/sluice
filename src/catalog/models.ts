@@ -206,6 +206,7 @@ export const MODELS: ModelSpec[] = [
     efforts: ['low', 'high', 'max'],
     capabilities: scores(3, 3, 3, 3, 3, 3, 4),
     pricing: { input: 0.21, output: 0.6 },
+    taskCost: { max: 0.99 },
     evidence: {
       facts: facts('high', SOURCES.mistral5, 'Public preview.'),
       ratings: ratings('medium'),

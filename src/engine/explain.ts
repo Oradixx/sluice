@@ -57,6 +57,10 @@ export function explainReason(reason: Reason, plan: OrchestrationPlan): string {
     const route = findRoute(plan, routeId)
     return route ? routeLabel(route) : 'another route'
   }
+  const model = (routeId: string) => {
+    const route = findRoute(plan, routeId)
+    return route ? modelLabel(route) : 'a stronger model'
+  }
   switch (reason.kind) {
     case 'pinned':
       return 'You pinned this route.'
@@ -75,7 +79,7 @@ export function explainReason(reason: Reason, plan: OrchestrationPlan): string {
         local: 'Runs on your own hardware, so it adds no usage cost.',
       }[reason.access]
     case 'good-enough':
-      return `Good enough for this role, at about 1/${reason.timesCheaper} of the usage of ${name(reason.insteadOfRouteId)}.`
+      return `Good enough for this role. A task costs about 1/${reason.timesCheaper} as much as with ${model(reason.insteadOfRouteId)}.`
     case 'avoids-cost':
       return `Avoids the pay-per-use cost of ${name(reason.insteadOfRouteId)}.`
   }

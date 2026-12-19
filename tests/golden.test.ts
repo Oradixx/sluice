@@ -4,7 +4,7 @@ import { explainReason, optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { select } from './helpers.ts'
+import { custom, select } from './helpers.ts'
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.selection
 
@@ -197,8 +197,61 @@ describe('light work goes to a cheaper model that is good enough', () => {
   it('explains the choice', () => {
     const p = plan(['claude-max'])
     const reasons = (role: string) => p.assignments.find((a) => a.role === role)!.reasons.map((r) => explainReason(r, p))
-    expect(reasons('coding')).toContain('Good enough for this role, at about 1/3 of the usage of Claude Opus 5.5 via Claude Max.')
+    expect(reasons('coding')).toContain('Good enough for this role. A task costs about 1/3 as much as with Claude Opus 5.5.')
     expect(reasons('complex').join(' ')).not.toContain('Good enough')
+  })
+
+  it('does not move demanding work onto a paid API to keep light work included', () => {
+    const on = (accessIds: string[], goal: UserSelection['goal'], role: string) =>
+      plan(accessIds, { goal }).assignments.find((a) => a.role === role)!.primary.accessId
+    expect(on(['antigravity-free', 'deepseek-api'], 'coding', 'orchestrator')).toBe('antigravity-free')
+    expect(on(['claude-pro', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
+    expect(on(['claude-pro', 'anthropic-api', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
+    expect(on(['claude-pro', 'anthropic-api'], 'writing', 'complex')).toBe('claude-pro')
+  })
+
+  it('still pays for a flagship when the included models are much weaker', () => {
+    const p = plan(['antigravity-free', 'anthropic-api'])
+    expect(p.assignments.find((a) => a.role === 'complex')!.primary.id).toBe('anthropic-api/claude-opus-5-5')
+  })
+
+  it('gives only reasons that decided the choice', () => {
+    const reasonsOf = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.reasons
+    // A tie on utility, settled by the quota alone.
+    expect(reasonsOf(plan(['copilot-pro']), 'mechanical').map((r) => r.kind)).toContain('spares-quota')
+    // The small Claude quota on Google plans is a guess, so it never inflates the ratio.
+    const google = plan(['google-ai-pro'], { goal: 'coding', harness: 'antigravity' })
+    for (const a of google.assignments) {
+      for (const r of a.reasons) if (r.kind === 'good-enough') expect(r.timesCheaper, a.role).toBeLessThan(10)
+    }
+    for (const accessIds of [['chatgpt-plus', 'anthropic-api'], ['claude-pro', 'gemini-api'], ['antigravity-free', 'mistral-vibe-pro']]) {
+      for (const { id: goal } of GOALS) {
+        const p = plan(accessIds, { goal })
+        for (const a of p.assignments) {
+          if (!a.reasons.some((r) => r.kind === 'good-enough')) continue
+          // Never praises a paid model, or one the optimizer found no cheaper, for its low cost.
+          expect(a.primary.accessId, `${goal} ${a.role}`).not.toMatch(/-api$/)
+          expect(a.primary.modelId, `${goal} ${a.role}`).not.toBe('mistral-5-flash')
+        }
+      }
+    }
+  })
+
+  it('handles models with no price, a zero price or local weights', () => {
+    const customModels = [
+      custom({ id: 'acme/unpriced', kind: 'subscription' }),
+      custom({ id: 'acme/zero', pricing: { input: 0, output: 0 } }),
+      custom({ id: 'acme/local', kind: 'local' }),
+    ]
+    for (const m of customModels) {
+      const p = plan(['claude-max'], { customModels: [m] })
+      const texts = p.assignments.flatMap((a) => a.reasons.map((r) => explainReason(r, p)))
+      expect(p.assignments, m.id).toHaveLength(8)
+      expect(texts.join(' '), m.id).not.toMatch(/NaN|Infinity|1\/0/)
+    }
+    const local = plan(['claude-max'], { customModels: [customModels[2]!] }).assignments.find((a) => a.role === 'coding')!
+    expect(local.primary.modelId).toBe('custom:acme/local')
+    expect(local.reasons).toContainEqual({ kind: 'no-marginal-cost', access: 'local' })
   })
 })
 
