@@ -207,7 +207,7 @@ export default function App() {
     <>
       <header>
         <div className="brand">
-          <img src="/favicon.svg" alt="" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
           Sluice
         </div>
         {example && !dismissed && (
