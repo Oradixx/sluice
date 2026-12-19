@@ -140,11 +140,13 @@ export function loadSelection(store: Store | null = defaultStore()): UserSelecti
   return parseJson(() => store?.getItem(STORAGE_KEY) ?? null)
 }
 
-export function clearSelection(store: Store | null = defaultStore()): void {
+export function clearSelection(store: Store | null = defaultStore()): boolean {
   try {
-    store?.removeItem(STORAGE_KEY)
+    if (!store) return false
+    store.removeItem(STORAGE_KEY)
+    return true
   } catch {
-    // Nothing to clear when storage is blocked.
+    return false
   }
 }
 
