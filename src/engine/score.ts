@@ -131,8 +131,20 @@ export const routeFit = (route: Route, role: RoleId, ctx: EngineContext): Points
 export const modelValue = (route: Route, role: RoleId, ctx: EngineContext): Points =>
   usefulFit(route, role, ctx) - wasteOf(route, role, ctx)
 
-export const utilityOf = (route: Route, role: RoleId, ctx: EngineContext): Points =>
-  modelValue(route, role, ctx) - costOf(route, ctx) - payPerUsePenalty(route, role, ctx)
+const utilityCache = new WeakMap<EngineContext, Map<string, Points>>()
+
+/** Cached per plan, because sorting the candidates asks for the same values many times. */
+export function utilityOf(route: Route, role: RoleId, ctx: EngineContext): Points {
+  let cache = utilityCache.get(ctx)
+  if (!cache) utilityCache.set(ctx, (cache = new Map()))
+  const key = `${role}/${route.id}`
+  let utility = cache.get(key)
+  if (utility === undefined) {
+    utility = modelValue(route, role, ctx) - costOf(route, ctx) - payPerUsePenalty(route, role, ctx)
+    cache.set(key, utility)
+  }
+  return utility
+}
 
 /** Lower price, then speed, then route ID. */
 export function tieBreak(a: Route, b: Route, ctx: EngineContext): number {
