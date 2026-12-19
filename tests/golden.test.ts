@@ -234,7 +234,7 @@ describe('light work goes to a cheaper model that is good enough', () => {
           const reason = a.reasons.find((r) => r.kind === 'good-enough')
           if (!reason) continue
           // Never praises a paid model over an included one, or one the optimizer found no cheaper, for its low cost.
-          if (a.primary.accessId.endsWith('-api')) expect(reason.insteadOfRouteId, `${goal} ${a.role}`).toMatch(/^[a-z]+-api\//)
+          if (a.primary.accessId.endsWith('-api')) expect(ACCESS_BY_ID.get(reason.insteadOfRouteId.split('/')[0]!)?.kind, `${goal} ${a.role}`).toBe('api')
           expect(a.primary.modelId, `${goal} ${a.role}`).not.toBe('mistral-5-flash')
         }
       }
@@ -421,6 +421,7 @@ describe('common stacks', () => {
     ['claude-max', 'chatgpt-pro', 'google-ai-ultra', 'claude-fable-5-2'],
   ])('%s + %s + %s: GPT leads demanding work, and Claude backs it up and reviews', (claude, gpt, google, backup) => {
     const p = plan(claude, gpt, google)
+    expect([...accesses(p)].sort()).toEqual([gpt, google].sort())
     for (const role of ['complex', 'design']) {
       const a = p.assignments.find((x) => x.role === role)!
       expect(a.primary.id, role).toBe(`${gpt}/gpt-6.3-astra`)
