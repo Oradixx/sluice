@@ -39,28 +39,46 @@ const SOURCES = {
   ratings: [
     'https://artificialanalysis.ai/leaderboards/models',
     'https://artificialanalysis.ai/agents/coding-agents',
+    'https://epoch.ai/benchmarks',
+    'https://livebench.ai/',
+    'https://cognition.com/frontiercode',
+    'https://www.tbench.ai/',
+    'https://swe-rebench.com/',
+    'https://artificialanalysis.ai/evaluations/omniscience',
+    'https://contralabs.com/frontierdesign/leaderboard',
+    'https://intelligence.ai/leaderboard/code/website',
     'https://arena.ai/leaderboard/code/webdev',
     'https://arena.ai/leaderboard/chat/text/industry-writing-and-literature-and-language',
   ],
 }
 
 /**
- * How to rate a model. Buckets use its best published effort, because lower efforts are
- * not measured for every model. The engine usually assigns low to high, where models drop
- * by different amounts, so do not raise a rating that only holds at the maximum. That is
- * why GPT-6.1 Terra and Claude Sonnet 5.5 were not raised for coding or agentic work.
- * - reasoning: Artificial Analysis Intelligence Index (5 from 58, 4 from 48, 3 from 30).
- * - coding: FrontierCode 2.0 and Terminal-Bench 4.1. agentic: Coding Agent Index.
- * - design: Arena WebDev. writing: Arena writing boards.
- * - research: omniscience, long-context and document benchmarks.
- * - speed: provider claims and measured time per task, compared at equal effort.
+ * How to rate a model. Compare all models on the same independent boards. Vendor claims do
+ * not count. The engine assigns low to high effort, so a score at the maximum is not enough.
+ * - reasoning: Artificial Analysis Intelligence Index and HLE-Diamond, Epoch Capabilities
+ *   Index, LiveBench, ARC-AGI-2, SimpleBench.
+ * - coding: FrontierCode 2.0, Terminal-Bench 4.1, LiveBench, SWE-rebench.
+ * - agentic: Coding Agent Index, AutomationBench, GDPval, Briefcase, CalendarBench, Vending-Bench.
+ * - design: human votes only, from Contra, Design Arena and Arena WebDev.
+ * - writing: Arena writing boards, then the Lech Mazur story benchmark.
+ * - research: AA-Omniscience, Arena factuality, FACTS, GDP.pdf, MLCR.
+ * - speed: output speed and measured time per task, compared at equal effort.
  * - taskCost: Artificial Analysis cost per task. Token prices mislead: Gemini 4 Carbon has
  *   half the token price of GPT-6.3 Astra, but costs six times more per task at medium.
- * Change a rating only when the sources agree at every measured effort. Where no score
- * exists, the rating is editorial judgment.
+ * Change a rating only when a clear gap separates the model from its old level at every
+ * measured effort, and when the result survives leaving out most boards in turn, both
+ * versions of the Arena text scores (with and without style control) and another way to
+ * combine the boards. A score at the maximum alone never raises a rating. Evidence from a
+ * single platform moves a rating by one step at most. Without scores, use judgment.
+ * Left unchanged on purpose:
+ * - Claude Opus 5.5, coding: level with the best at maximum effort, behind Gemini 4 Neon at
+ *   high and medium. At 4 it would tie with Claude Sonnet 5.5, which is far behind it there.
+ * - Claude Sonnet 5.5: close to Claude Opus 5.5 at maximum effort, far behind at medium.
+ * - Mistral 5 Flash, agentic: strong, but only measured at maximum effort.
+ * - GPT-6.2 Sol and GPT-6.1 Terra, speed: few tokens per second, but short time per task.
  */
 const RATINGS_NOTE =
-  'Bucketed from public benchmarks where a score exists (Artificial Analysis for reasoning, coding, agentic work and speed; Arena for design and writing). The rest is editorial judgment.'
+  'Bucketed from independent public benchmarks where a score exists, with human votes for design. The rest is editorial judgment.'
 
 /** Order: reasoning, coding, agentic, design, writing, research, speed. */
 function scores(...r: [Rating, Rating, Rating, Rating, Rating, Rating, Rating]): CapabilityScores {
@@ -109,7 +127,7 @@ export const MODELS: ModelSpec[] = [
     family: 'anthropic',
     contextTokens: 1_000_000,
     efforts: ALL_EFFORTS,
-    capabilities: scores(5, 5, 5, 5, 5, 5, 2),
+    capabilities: scores(5, 5, 5, 4, 5, 5, 2),
     pricing: { input: 8, output: 40 },
     taskCost: { low: 3.74, medium: 4.61, high: 11.0 },
     evidence: {
@@ -123,7 +141,7 @@ export const MODELS: ModelSpec[] = [
     family: 'anthropic',
     contextTokens: 1_000_000,
     efforts: ALL_EFFORTS,
-    capabilities: scores(4, 5, 5, 5, 5, 4, 3),
+    capabilities: scores(4, 5, 5, 4, 5, 4, 3),
     pricing: { input: 4, output: 20 },
     taskCost: { low: 1.16, medium: 2.91, high: 4.17 },
     evidence: { facts: facts('high', SOURCES.anthropic), ratings: ratings('medium') },
@@ -145,13 +163,13 @@ export const MODELS: ModelSpec[] = [
     family: 'anthropic',
     contextTokens: 1_000_000,
     efforts: ALL_EFFORTS,
-    capabilities: scores(3, 3, 3, 3, 3, 3, 5),
+    capabilities: scores(3, 3, 3, 2, 3, 3, 5),
     pricing: { input: 0.1, output: 0.5, longContext: { aboveTokens: 100_000, input: 0.5, output: 2.5 } },
     taskCost: { low: 0.18, medium: 0.46, high: 0.84 },
     evidence: { facts: facts('high', SOURCES.anthropic), ratings: ratings('medium') },
   },
-  openai('gpt-6.3-astra', 'GPT-6.3 Astra', 8, 40, scores(5, 5, 5, 5, 4, 5, 3), [0.41, 1.2, 2.39]),
-  openai('gpt-6.2-sol', 'GPT-6.2 Sol', 2, 10, scores(4, 4, 4, 4, 4, 4, 4), [0.22, 0.47, 0.65]),
+  openai('gpt-6.3-astra', 'GPT-6.3 Astra', 8, 40, scores(5, 5, 5, 5, 5, 5, 3), [0.41, 1.2, 2.39]),
+  openai('gpt-6.2-sol', 'GPT-6.2 Sol', 2, 10, scores(4, 4, 4, 4, 3, 4, 4), [0.22, 0.47, 0.65]),
   openai('gpt-6.1-terra', 'GPT-6.1 Terra', 1, 5, scores(3, 3, 4, 3, 3, 3, 4), [0.08, 0.2, 0.31]),
   openai('gpt-6-luna', 'GPT-6 Luna', 0.1, 0.5, scores(2, 2, 2, 2, 2, 2, 5), [0.01, 0.05, 0.11]),
   {
@@ -182,7 +200,7 @@ export const MODELS: ModelSpec[] = [
     family: 'google',
     contextTokens: 1_000_000,
     efforts: UP_TO_HIGH,
-    capabilities: scores(4, 4, 4, 3, 3, 4, 5),
+    capabilities: scores(4, 4, 4, 3, 4, 4, 5),
     pricing: { input: 1.5, output: 7.5 },
     taskCost: { low: 0.21, medium: 0.91, high: 2.28 },
     evidence: { facts: facts('high', SOURCES.google), ratings: ratings('medium') },
@@ -193,7 +211,7 @@ export const MODELS: ModelSpec[] = [
     family: 'google',
     contextTokens: 1_000_000,
     efforts: UP_TO_HIGH,
-    capabilities: scores(4, 3, 4, 3, 3, 4, 4),
+    capabilities: scores(4, 3, 4, 3, 4, 4, 4),
     pricing: { input: 1.5, output: 7.5 },
     taskCost: { low: 0.41, medium: 0.9, high: 2.17 },
     evidence: { facts: facts('medium', SOURCES.google), ratings: ratings('medium') },
@@ -236,7 +254,7 @@ export const MODELS: ModelSpec[] = [
     family: 'mistral',
     contextTokens: 256_000,
     efforts: ['high'],
-    capabilities: scores(2, 3, 3, 3, 3, 3, 3),
+    capabilities: scores(1, 2, 2, 1, 3, 2, 3),
     pricing: { input: 1.5, output: 7.5 },
     deprecated: {
       retiresOn: '2027-04-30',
