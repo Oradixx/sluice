@@ -54,6 +54,8 @@ const SOURCES = {
  * - design: Arena WebDev. writing: Arena writing boards.
  * - research: omniscience, long-context and document benchmarks.
  * - speed: provider claims and measured time per task, compared at equal effort.
+ * - taskCost: Artificial Analysis cost per task. Token prices mislead: Gemini 4 Carbon has
+ *   half the token price of GPT-6.3 Astra, but costs six times more per task at medium.
  * Change a rating only when the sources agree at every measured effort. Where no score
  * exists, the rating is editorial judgment.
  */
@@ -74,7 +76,14 @@ function ratings(confidence: Confidence): EvidenceRecord {
   return { confidence, asOf: CATALOG_DATE, sources: SOURCES.ratings, note: RATINGS_NOTE }
 }
 
-function openai(id: string, label: string, input: number, output: number, capabilities: CapabilityScores): ModelSpec {
+function openai(
+  id: string,
+  label: string,
+  input: number,
+  output: number,
+  capabilities: CapabilityScores,
+  [low, medium, high]: [number, number, number],
+): ModelSpec {
   return {
     id,
     label,
@@ -83,6 +92,7 @@ function openai(id: string, label: string, input: number, output: number, capabi
     efforts: ALL_EFFORTS,
     capabilities,
     pricing: longContext(input, output),
+    taskCost: { low, medium, high },
     evidence: { facts: facts('high', SOURCES.openai), ratings: ratings('medium') },
   }
 }
@@ -101,6 +111,7 @@ export const MODELS: ModelSpec[] = [
     efforts: ALL_EFFORTS,
     capabilities: scores(5, 5, 5, 5, 5, 5, 2),
     pricing: { input: 8, output: 40 },
+    taskCost: { low: 3.74, medium: 4.61, high: 11.0 },
     evidence: {
       facts: facts('high', SOURCES.anthropic, 'Requires 30-day data retention on the API.'),
       ratings: ratings('medium'),
@@ -114,6 +125,7 @@ export const MODELS: ModelSpec[] = [
     efforts: ALL_EFFORTS,
     capabilities: scores(4, 5, 5, 5, 5, 4, 3),
     pricing: { input: 4, output: 20 },
+    taskCost: { low: 1.16, medium: 2.91, high: 4.17 },
     evidence: { facts: facts('high', SOURCES.anthropic), ratings: ratings('medium') },
   },
   {
@@ -124,6 +136,7 @@ export const MODELS: ModelSpec[] = [
     efforts: ALL_EFFORTS,
     capabilities: scores(4, 4, 4, 4, 4, 4, 3),
     pricing: { input: 2, output: 10 },
+    taskCost: { low: 0.63, medium: 0.94, high: 1.98 },
     evidence: { facts: facts('high', SOURCES.anthropic), ratings: ratings('medium') },
   },
   {
@@ -134,12 +147,13 @@ export const MODELS: ModelSpec[] = [
     efforts: ALL_EFFORTS,
     capabilities: scores(3, 3, 3, 3, 3, 3, 5),
     pricing: { input: 0.1, output: 0.5, longContext: { aboveTokens: 100_000, input: 0.5, output: 2.5 } },
+    taskCost: { low: 0.18, medium: 0.46, high: 0.84 },
     evidence: { facts: facts('high', SOURCES.anthropic), ratings: ratings('medium') },
   },
-  openai('gpt-6.3-astra', 'GPT-6.3 Astra', 8, 40, scores(5, 5, 5, 5, 4, 5, 3)),
-  openai('gpt-6.2-sol', 'GPT-6.2 Sol', 2, 10, scores(4, 4, 4, 4, 4, 4, 4)),
-  openai('gpt-6.1-terra', 'GPT-6.1 Terra', 1, 5, scores(3, 3, 4, 3, 3, 3, 4)),
-  openai('gpt-6-luna', 'GPT-6 Luna', 0.1, 0.5, scores(2, 2, 2, 2, 2, 2, 5)),
+  openai('gpt-6.3-astra', 'GPT-6.3 Astra', 8, 40, scores(5, 5, 5, 5, 4, 5, 3), [0.41, 1.2, 2.39]),
+  openai('gpt-6.2-sol', 'GPT-6.2 Sol', 2, 10, scores(4, 4, 4, 4, 4, 4, 4), [0.22, 0.47, 0.65]),
+  openai('gpt-6.1-terra', 'GPT-6.1 Terra', 1, 5, scores(3, 3, 4, 3, 3, 3, 4), [0.08, 0.2, 0.31]),
+  openai('gpt-6-luna', 'GPT-6 Luna', 0.1, 0.5, scores(2, 2, 2, 2, 2, 2, 5), [0.01, 0.05, 0.11]),
   {
     id: 'gemini-4-carbon',
     label: 'Gemini 4 Carbon',
@@ -148,6 +162,7 @@ export const MODELS: ModelSpec[] = [
     efforts: UP_TO_HIGH,
     capabilities: scores(4, 4, 5, 4, 5, 5, 2),
     pricing: { input: 4, output: 20 },
+    taskCost: { low: 8.01, medium: 7.53, high: 8.8 },
     evidence: { facts: facts('high', SOURCES.google), ratings: ratings('medium') },
   },
   {
@@ -158,6 +173,7 @@ export const MODELS: ModelSpec[] = [
     efforts: UP_TO_HIGH,
     capabilities: scores(5, 4, 5, 4, 4, 5, 3),
     pricing: { input: 3, output: 15 },
+    taskCost: { low: 1.02, medium: 2.18, high: 4.39 },
     evidence: { facts: facts('high', SOURCES.google), ratings: ratings('medium') },
   },
   {
@@ -168,6 +184,7 @@ export const MODELS: ModelSpec[] = [
     efforts: UP_TO_HIGH,
     capabilities: scores(4, 4, 4, 3, 3, 4, 5),
     pricing: { input: 1.5, output: 7.5 },
+    taskCost: { low: 0.21, medium: 0.91, high: 2.28 },
     evidence: { facts: facts('high', SOURCES.google), ratings: ratings('medium') },
   },
   {
@@ -178,6 +195,7 @@ export const MODELS: ModelSpec[] = [
     efforts: UP_TO_HIGH,
     capabilities: scores(4, 3, 4, 3, 3, 4, 4),
     pricing: { input: 1.5, output: 7.5 },
+    taskCost: { low: 0.41, medium: 0.9, high: 2.17 },
     evidence: { facts: facts('medium', SOURCES.google), ratings: ratings('medium') },
   },
   {
@@ -201,6 +219,7 @@ export const MODELS: ModelSpec[] = [
     efforts: ['low', 'medium', 'high'],
     capabilities: scores(2, 3, 3, 3, 3, 3, 3),
     pricing: { input: 0.7, output: 2.1 },
+    taskCost: { high: 2.77 },
     evidence: {
       facts: facts(
         'high',
@@ -235,6 +254,7 @@ export const MODELS: ModelSpec[] = [
     efforts: ['low', 'high', 'max'],
     capabilities: scores(3, 3, 4, 3, 3, 3, 5),
     pricing: { input: 0.3, output: 1.2, note: 'Peak-hour price.' },
+    taskCost: { high: 0.96 },
     evidence: { facts: facts('high', SOURCES.deepseek), ratings: ratings('medium') },
   },
   {

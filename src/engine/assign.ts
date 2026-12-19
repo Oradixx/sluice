@@ -2,7 +2,7 @@ import { ROLE_BY_ID } from '../catalog/index.ts'
 import type { Alternative, AuthorRoleId, ExcludedRoute, Reason, Route, TradeOff } from '../types.ts'
 import { type EngineContext, accessOf, contextTokensOf, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { hardExclusions } from './eligibility.ts'
-import { byUtility, costOf, leadingDimension, routeFit, utilityOf } from './score.ts'
+import { byUtility, costOf, enoughFor, leadingDimension, routeFit, taskCostOf, utilityOf } from './score.ts'
 
 /** Best-utility routes that always enter the search, whatever their pool. */
 const TOP_CANDIDATES = 4
@@ -285,6 +285,11 @@ export function reasonsFor({ candidates, primary, source }: RoleDecision, ctx: E
   else if (fit(primary) >= fit(strongest)) reasons.push({ kind: 'best-fit', ...leading })
   else if (qualified.includes(primary)) reasons.push({ kind: 'near-best-fit', ...leading, bestRouteId: strongest.id })
   if (source === 'pin') return reasons.slice(0, 3)
+
+  const timesCheaper = taskCostOf(strongest, role, ctx) / taskCostOf(primary, role, ctx)
+  if (enoughFor(role, ctx) < 5 && fit(strongest) > fit(primary) && timesCheaper >= 1.5 && Number.isFinite(timesCheaper)) {
+    reasons.push({ kind: 'good-enough', insteadOfRouteId: strongest.id, timesCheaper: Math.round(timesCheaper) })
+  }
 
   // `qualified` is sorted by utility. If the top route lost, only quota pressure can explain it.
   const top = qualified[0]!

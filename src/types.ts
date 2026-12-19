@@ -73,6 +73,8 @@ export interface ModelSpec {
   capabilities: CapabilityScores
   /** null = runs on the user's own hardware. */
   pricing: ModelPricing | null
+  /** Measured USD per benchmark task at API prices. Missing efforts are estimated. */
+  taskCost?: Partial<Record<Effort, number>>
   /** Approximate download size for local models. */
   sizeGb?: number
   deprecated?: { retiresOn: string; note: string }
@@ -153,6 +155,8 @@ export interface OrchestrationRole {
   minContext: number
   /** Points below the best eligible fit that are still acceptable. */
   floorSlack: number
+  /** Rating above which a stronger model adds nothing here. 5 = always worth the best model. */
+  enough: Rating
   /** Relative share of the workload, for quota estimates. */
   volume: number
   baseEffort: Effort
@@ -253,6 +257,7 @@ export type Reason =
   | { kind: 'spares-quota'; pool: string; insteadOfRouteId: string }
   | { kind: 'no-marginal-cost'; access: 'subscription' | 'free' | 'local' }
   | { kind: 'avoids-cost'; insteadOfRouteId: string }
+  | { kind: 'good-enough'; insteadOfRouteId: string; timesCheaper: number }
 
 export type ExclusionReason =
   | { kind: 'privacy'; policy: 'yes' | 'opt-out' | 'unknown' | 'cloud' }
