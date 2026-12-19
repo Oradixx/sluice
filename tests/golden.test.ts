@@ -186,6 +186,26 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
     }
   })
 
+  it('keeps a better free tier in the list when the other quota moves up', () => {
+    const p = plan({ harness: 'generic', accessIds: ['google-ai-pro', 'opencode-free', 'gemini-api'] })
+    const mechanical = p.assignments.find((a) => a.role === 'mechanical')!
+    expect(mechanical.fallbacks.map((f) => f.route.id)).toEqual(['opencode-free/deepseek-flash', 'google-ai-pro/claude-opus-5-5'])
+  })
+
+  it('applies to reviewers', () => {
+    const p = plan({ harness: 'generic', goal: 'research', budget: 'performance', accessIds: ['google-ai-pro', 'chatgpt-plus', 'gemini-api'] })
+    expect(p.review.find((r) => r.authorFamily === 'openai')!.reviewers.map((r) => r.pool)).toEqual(['google-ai-pro', CLAUDE])
+  })
+
+  it('applies to sensitive work in the simulator, even when paid fallbacks need no approval', () => {
+    const p = plan({
+      harness: 'generic', goal: 'budget', budget: 'performance', allowPaidFallback: true,
+      accessIds: ['google-ai-pro', 'chatgpt-plus', 'copilot-pro', 'anthropic-api'], trainingOptOutIds: ['google-ai-pro'],
+    })
+    const task = SAMPLE_TASKS.find((t) => t.id === 'summarize-document')!.text
+    expect(simulate(p, task, { sensitiveInput: true, quotaExhausted: true }).author!.id).toBe('google-ai-pro/claude-opus-5-5')
+  })
+
   it('keeps a better subscription ahead of the other Google quota', () => {
     const research = plan({ accessIds: ['google-ai-pro', 'chatgpt-plus', 'openai-api'] }).assignments.find((a) => a.role === 'research')!
     expect(research.primary.pool).toBe('google-ai-pro')

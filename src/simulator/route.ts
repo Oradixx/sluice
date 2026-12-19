@@ -1,5 +1,5 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
-import { asksFirst, familyLabel, modelLabel, poolLabel, protectedReviewers, routeLabel } from '../engine/index.ts'
+import { asksFirst, familyLabel, includedQuotaFirst, modelLabel, poolLabel, protectedReviewers, routeLabel } from '../engine/index.ts'
 import {
   ORCHESTRATOR_NODE,
   delegationEdge,
@@ -52,7 +52,12 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   /** A route that replaces the usual one needs approval when it is pay-per-use. */
   const needsApproval = (route: Route, usual: Route | undefined) => route.id !== usual?.id && asksFirst(route, plan.selection)
 
-  const pick = (a: Assignment | undefined) => a && candidateRoutes(a, scenario).find(usable)
+  const pick = (a: Assignment | undefined): Route | undefined => {
+    if (!a) return undefined
+    if (usable(a.primary)) return a.primary
+    const qualified = new Set(a.alternatives.map((x) => x.route.id))
+    return includedQuotaFirst(candidateRoutes(a, scenario).filter(usable), a.primary, plan.selection, (r) => qualified.has(r.id))[0]
+  }
 
   // 1. The orchestrator classifies the request.
   const orchestrator = pick(orchestration)

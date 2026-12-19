@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID } from '../src/catalog/index.ts'
-import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize } from '../src/engine/index.ts'
+import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
+import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
 import { fitOf, roleWeights } from '../src/engine/score.ts'
 import type { AuthorRoleId, BudgetMode, OrchestrationPlan, PrivacyMode, Route, UserSelection } from '../src/types.ts'
@@ -12,6 +13,15 @@ const ACCESS_IDS = ACCESSES.map((a) => a.id)
 const ALL_ROUTE_IDS = ACCESSES.flatMap((a) => a.models.map((m) => `${a.id}/${m.modelId}`))
 const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, s.goal)
 const unique = <T>(items: T[]) => [...new Set(items)]
+
+/** A pay-per-use backup is only right when no plan already in use still has another quota to offer. */
+function paysTooEarly(chosen: Route[], qualified: Route[]): boolean {
+  const paid = (r: Route) => ACCESSES.find((a) => a.id === r.accessId)!.kind === 'api'
+  return chosen.some((route, i) => {
+    const before = chosen.slice(0, i)
+    return i > 0 && paid(route) && qualified.some((q) => !paid(q) && before.some((b) => b.accessId === q.accessId) && before.every((b) => b.pool !== q.pool))
+  })
+}
 
 /** Returns the broken rules instead of asserting, which keeps thousands of plans fast. */
 function violations(plan: OrchestrationPlan): string[] {
@@ -50,6 +60,8 @@ function violations(plan: OrchestrationPlan): string[] {
       check(MODEL_BY_ID.get(f.route.modelId)!.efforts.includes(f.effort), 'fallback effort is supported')
     }
 
+    const strong = a.fallbacks.filter((f) => !f.degraded).map((f) => f.route)
+    check(!paysTooEarly([a.primary, ...strong], a.alternatives.map((x) => x.route)), 'an included quota comes before a paid fallback')
     check(a.reasons.length >= 1 && a.reasons.length <= 3, 'one to three reasons')
     check(a.source === 'pin' || a.autoRouteId === a.primary.id, 'automatic route is its own default')
     check(a.source === 'pin' || a.alternatives.every((x) => x.effect !== 'better'), 'only a pin can be beaten')
@@ -60,7 +72,13 @@ function violations(plan: OrchestrationPlan): string[] {
   const reachable = unique(plan.assignments.flatMap((a) => [a.primary.family, ...a.fallbacks.map((f) => f.route.family)])).sort()
   check(JSON.stringify(plan.review.map((r) => r.authorFamily)) === JSON.stringify(reachable), 'the matrix covers every reachable family')
   const reviewFamilies = unique(plan.reviewCandidates.map((r) => r.family))
+  const reviewFloor = Math.max(...plan.reviewCandidates.map((r) => fit(r, 'review', s))) - ROLE_BY_ID.review.floorSlack
   for (const r of plan.review) {
+    const reviewable = (x: Route) => x.family !== r.authorFamily || !r.independent
+    const strongReviewers = plan.reviewCandidates.filter((x) => reviewable(x) && fit(x, 'review', s) >= reviewFloor)
+    check(!paysTooEarly(r.reviewers, strongReviewers), 'an included quota comes before a paid reviewer')
+    const cleared = plan.protectedLane.filter((x) => x.family !== r.authorFamily && eligible(x, 'review'))
+    check(!paysTooEarly(protectedReviewers(plan, r.authorFamily), cleared), 'an included quota comes before a paid protected reviewer')
     check(r.reviewers.every((x) => eligible(x, 'review')), 'reviewers pass the hard filters')
     const crossFamily = r.reviewers.length > 0 && r.reviewers.every((x) => x.family !== r.authorFamily)
     check(r.independent === crossFamily, 'independent means cross-family')
@@ -142,6 +160,36 @@ describe('plan invariants', () => {
       }
     }
     expect(count).toBe(231 * 9)
+    expect(broken.slice(0, 5)).toEqual([])
+  })
+
+  it('hold for paid Google plans next to other subscriptions and APIs', () => {
+    const random = seeded(377)
+    const broken: string[] = []
+    const others = ACCESS_IDS.filter((id) => !id.startsWith('google-ai-'))
+    for (let n = 0; n < 1500; n++) {
+      const accessIds = [random.pick(['google-ai-pro', 'google-ai-ultra']), ...random.sample(others, random.pick([1, 2, 3, 4]))]
+      const s = select({
+        accessIds,
+        trainingOptOutIds: random.sample(accessIds, random.pick([0, 1, 3])),
+        goal: random.pick(GOALS).id,
+        harness: random.pick(HARNESSES).id,
+        budget: random.pick(BUDGET),
+        allowPaidFallback: random.chance(0.5),
+        requireIndependentReview: random.chance(0.5),
+      })
+      const plan = optimize(s)
+      broken.push(...violations(plan).map((v) => `${v}: ${JSON.stringify(s)}`))
+      for (const { text } of SAMPLE_TASKS) {
+        for (const sensitiveInput of [false, true]) {
+          const { author, classification } = simulate(plan, text, { quotaExhausted: true, sensitiveInput })
+          const a = plan.assignments.find((x) => x.role === classification.role)
+          if (!author || !a) continue
+          const cleared = (r: Route) => !sensitiveInput || plan.protectedLane.some((p) => p.id === r.id)
+          if (paysTooEarly([a.primary, author], a.alternatives.map((x) => x.route).filter(cleared))) broken.push(`the simulator pays too early: ${JSON.stringify(s)}`)
+        }
+      }
+    }
     expect(broken.slice(0, 5)).toEqual([])
   })
 
