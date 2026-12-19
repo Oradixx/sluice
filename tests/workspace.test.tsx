@@ -20,7 +20,7 @@ function renderExample() {
 }
 
 test('first visit builds one undoable setup from the goal, harness and filtered access', () => {
-  render(<App />)
+  const view = render(<App />)
   expect(screen.getByRole('button', { name: 'Start', pressed: true })).toBeTruthy()
   const start = within(screen.getByRole('main'))
   const build = start.getByRole('button', { name: 'Build orchestration' }) as HTMLButtonElement
@@ -50,7 +50,12 @@ test('first visit builds one undoable setup from the goal, harness and filtered 
     accessIds: ['claude-pro', 'chatgpt-plus'],
   })
   fireEvent.click(screen.getByLabelText('Undo'))
-  expect(loadSelection()).toEqual(DEFAULT_SELECTION)
+  expect(screen.getByText('Example setup')).toBeTruthy()
+  expect(loadSelection()).toBeNull()
+  view.unmount()
+  render(<App />)
+  expect(screen.getByRole('button', { name: 'Start', pressed: true })).toBeTruthy()
+  expect(screen.getByText('0 models · 0 families')).toBeTruthy()
 })
 
 test('returning users start in Schematic and can revise access without losing constraints', () => {
@@ -69,6 +74,8 @@ test('returning users start in Schematic and can revise access without losing co
   expect(loadSelection()).toEqual(saved)
   fireEvent.click(start.getByText('Build orchestration'))
   expect(loadSelection()).toEqual({ ...saved, accessIds: ['claude-pro', 'anthropic-api', 'local-qwen4'] })
+  fireEvent.click(screen.getByLabelText('Undo'))
+  expect(loadSelection()).toEqual(saved)
 })
 
 test('opening a link while editing Start replaces the draft with the shared setup', () => {
@@ -99,6 +106,7 @@ test('exploring the example keeps the Start draft separate from saved work', () 
   expect(screen.getByText('6 models · 3 families')).toBeTruthy()
   fireEvent.click(screen.getByText(/Explore the balanced team preset/))
   expect(screen.getByText('Example setup')).toBeTruthy()
+  expect(screen.getByText(/Start changes are pending/)).toBeTruthy()
   fireEvent.click(screen.getByText('Start'))
   expect(screen.getByText('6 models · 3 families')).toBeTruthy()
   expect(loadSelection()).toBeNull()

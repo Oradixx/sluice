@@ -14,7 +14,7 @@ import {
 import { ACCESSES, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, ROLE_BY_ID } from './catalog'
 import { optimize, familyLabel, routeLabel, DISPATCH_LABEL } from './engine'
 import { layoutGraph } from './graph'
-import { initialSelection, saveSelection, encodeSelection } from './state'
+import { clearSelection, initialSelection, saveSelection, encodeSelection } from './state'
 import { Configure, Presets } from './Configure'
 import { Inspector } from './Inspector'
 import { Schematic } from './Schematic'
@@ -35,28 +35,31 @@ const date = new Date(CATALOG_DATE + 'T00:00:00Z').toLocaleDateString('en-US', {
   year: 'numeric',
   timeZone: 'UTC',
 })
-type History = { shared: boolean; s: UserSelection; past: UserSelection[]; example: boolean; label: string }
+type Snapshot = { s: UserSelection; example: boolean }
+type History = Snapshot & { shared: boolean; past: Snapshot[]; label: string }
 function reducer(
   state: History,
   action: { load?: History; patch?: Partial<UserSelection>; label: string },
 ): History {
   if (action.load) return action.load
-  const { past, s } = state
+  const { past, s, example } = state
+  const previous = past.at(-1)
   return {
-    s: action.patch ? { ...s, ...action.patch } : (past.at(-1) ?? s),
-    past: action.patch ? [...past.slice(-49), s] : past.slice(0, -1),
+    s: action.patch ? { ...s, ...action.patch } : (previous?.s ?? s),
+    past: action.patch ? [...past.slice(-49), { s, example }] : past.slice(0, -1),
     shared: false,
-    example: false,
+    example: action.patch ? false : (previous?.example ?? example),
     label: action.label,
   }
 }
 function readLocation(): History {
   const initial = initialSelection(location.hash)
   const shared = initial.source === 'link'
+  const local = shared ? initialSelection('') : null
   return {
     s: initial.selection,
     shared,
-    past: shared ? [initialSelection('').selection] : [],
+    past: local ? [{ s: local.selection, example: local.source === 'example' }] : [],
     example: initial.source === 'example',
     label: '',
   }
@@ -161,7 +164,7 @@ export default function App() {
   useEffect(() => {
     if (!label) return
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
-    const saved = saveSelection(s)
+    const saved = example ? clearSelection() : saveSelection(s)
     const timer = setTimeout(
       () =>
         notify(
@@ -176,7 +179,7 @@ export default function App() {
       0,
     )
     return () => clearTimeout(timer)
-  }, [s, label, coverage])
+  }, [s, label, coverage, example])
   useEffect(() => {
     const timer = setTimeout(() => notify(''), 2600)
     return () => clearTimeout(timer)
@@ -344,6 +347,7 @@ export default function App() {
       <div className="shared" role="status" hidden={starting}>
         {shared &&
           'Shared setup · Reconfirm training opt-outs and verify custom models before trusting them as local. Editing saves this setup. Undo restores yours.'}
+        {draft && <div>Start changes are pending. Build in Start to apply them. Editing this plan discards them.</div>}
       </div>
       {studio && <Studio plan={plan} />}
       <div
