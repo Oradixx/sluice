@@ -38,11 +38,11 @@ describe('presets', () => {
         "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
         "coding": "google-ai-pro/gemini-helium @ medium",
         "complex": "chatgpt-plus/gpt-6.3-astra @ high",
-        "design": "claude-pro/claude-opus-5-5 @ high",
+        "design": "chatgpt-plus/gpt-6.3-astra @ high",
         "mechanical": "google-ai-pro/gemini-helium @ low",
         "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
-        "research": "chatgpt-plus/gpt-6.2-sol @ medium",
-        "writing": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "research": "google-ai-pro/gemini-helium @ medium",
+        "writing": "google-ai-pro/gemini-helium @ medium",
       },
       "status": "ready",
     }
@@ -58,11 +58,11 @@ describe('presets', () => {
         "architecture": "claude-max/claude-fable-5-2 @ high",
         "coding": "claude-max/claude-fable-5-2 @ high",
         "complex": "chatgpt-plus/gpt-6.3-astra @ high",
-        "design": "claude-max/claude-fable-5-2 @ high",
+        "design": "chatgpt-plus/gpt-6.3-astra @ high",
         "mechanical": "copilot-pro/gemini-helium @ low",
         "orchestrator": "claude-max/claude-fable-5-2 @ medium",
-        "research": "chatgpt-plus/gpt-6.2-sol @ medium",
-        "writing": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "research": "copilot-pro/gemini-helium @ medium",
+        "writing": "copilot-pro/gemini-helium @ medium",
       },
       "status": "ready",
     }
@@ -75,14 +75,14 @@ describe('presets', () => {
         "openai": "claude-max/claude-fable-5-2",
       },
       "roles": {
-        "architecture": "claude-max/claude-fable-5-2 @ high",
+        "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
         "coding": "chatgpt-plus/gpt-6.2-sol @ medium",
-        "complex": "chatgpt-plus/gpt-6.3-astra @ high",
-        "design": "claude-max/claude-fable-5-2 @ high",
+        "complex": "claude-max/claude-fable-5-2 @ high",
+        "design": "chatgpt-plus/gpt-6.3-astra @ high",
         "mechanical": "google-ai-pro/gemini-helium @ low",
         "orchestrator": "claude-max/claude-fable-5-2 @ medium",
-        "research": "chatgpt-plus/gpt-6.2-sol @ medium",
-        "writing": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "research": "google-ai-pro/gemini-helium @ medium",
+        "writing": "google-ai-pro/gemini-helium @ medium",
       },
       "status": "ready",
     }
@@ -102,7 +102,7 @@ describe('presets', () => {
         "mechanical": "google-ai-ultra/gemini-helium @ low",
         "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
         "research": "google-ai-ultra/gemini-4-neon @ high",
-        "writing": "claude-pro/claude-sonnet-5-5 @ medium",
+        "writing": "google-ai-ultra/gemini-helium @ medium",
       },
       "status": "ready",
     }
@@ -231,9 +231,10 @@ describe('light work goes to a cheaper model that is good enough', () => {
       for (const { id: goal } of GOALS) {
         const p = plan(accessIds, { goal })
         for (const a of p.assignments) {
-          if (!a.reasons.some((r) => r.kind === 'good-enough')) continue
-          // Never praises a paid model, or one the optimizer found no cheaper, for its low cost.
-          expect(a.primary.accessId, `${goal} ${a.role}`).not.toMatch(/-api$/)
+          const reason = a.reasons.find((r) => r.kind === 'good-enough')
+          if (!reason) continue
+          // Never praises a paid model over an included one, or one the optimizer found no cheaper, for its low cost.
+          if (a.primary.accessId.endsWith('-api')) expect(ACCESS_BY_ID.get(reason.insteadOfRouteId.split('/')[0]!)?.kind, `${goal} ${a.role}`).toBe('api')
           expect(a.primary.modelId, `${goal} ${a.role}`).not.toBe('mistral-5-flash')
         }
       }
@@ -408,12 +409,26 @@ describe('common stacks', () => {
     ['claude-pro', 'copilot-pro'],
     ['google-ai-pro', 'chatgpt-plus'],
     ['claude-pro', 'google-ai-pro'],
-    ['claude-pro', 'chatgpt-plus', 'google-ai-pro'],
-    ['claude-max', 'chatgpt-pro', 'google-ai-ultra'],
   ])('%s + %s: uses every subscription, reviews across families and keeps flagships off mechanical work', (...ids) => {
     const p = plan(...ids)
     expect([...accesses(p)].sort()).toEqual([...ids].sort())
     expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
+    expect(FLAGSHIPS).not.toContain(primary(p, 'mechanical').modelId)
+  })
+
+  it.each([
+    ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'claude-opus-5-5'],
+    ['claude-max', 'chatgpt-pro', 'google-ai-ultra', 'claude-fable-5-2'],
+  ])('%s + %s + %s: GPT leads demanding work, and Claude backs it up and reviews', (claude, gpt, google, backup) => {
+    const p = plan(claude, gpt, google)
+    expect([...accesses(p)].sort()).toEqual([gpt, google].sort())
+    for (const role of ['complex', 'design']) {
+      const a = p.assignments.find((x) => x.role === role)!
+      expect(a.primary.id, role).toBe(`${gpt}/gpt-6.3-astra`)
+      expect(a.fallbacks[0]!.route.id, role).toBe(`${claude}/${backup}`)
+    }
+    expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
+    expect(p.review.some((r) => r.reviewers.some((x) => x.accessId === claude))).toBe(true)
     expect(FLAGSHIPS).not.toContain(primary(p, 'mechanical').modelId)
   })
 
@@ -531,7 +546,7 @@ describe('simulator', () => {
 
   it('quotaExhausted skips the whole pool, for the orchestrator and the reviewer too', () => {
     const pool = 'claude-max'
-    const shared = optimize(select({ accessIds: [pool, 'chatgpt-plus', 'google-ai-pro'], pinnedRoutes: { complex: 'claude-max/claude-opus-5-5' } }))
+    const shared = optimize(select({ accessIds: [pool, 'chatgpt-plus', 'google-ai-pro'], pinnedRoutes: { orchestrator: 'claude-max/claude-fable-5-2', complex: 'claude-max/claude-opus-5-5' } }))
     expect(shared.assignments.find((a) => a.role === 'orchestrator')!.primary.pool).toBe(pool)
     const run = simulate(shared, task, { quotaExhausted: true })
     expect(run.status).toBe('completed')
