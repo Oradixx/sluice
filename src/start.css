@@ -1,176 +1,271 @@
-.start {
-  grid-row: 2 / -1;
-  background: var(--paper);
-}
 .start-scroll {
-  overflow: auto;
-  scroll-padding: 16px;
   flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 .start-inner {
-  width: min(1120px, 92%);
-  margin-inline: auto;
+  width: min(1380px, 100%);
+  margin: 0 auto;
+  padding: 0 36px;
 }
-.start-intro,
-.access-heading,
+.hero {
+  position: relative;
+  height: clamp(200px, 29vh, 290px);
+}
+/* The canal runs off both edges of the table, past the text column. */
+.wordmark {
+  position: absolute;
+  inset: -48px calc(50% - 50vw);
+}
+.start-intro {
+  z-index: 1;
+  position: absolute;
+  right: 0;
+  top: 4px;
+  width: min(480px, 37%);
+}
+.start-intro h1 {
+  font-size: clamp(21px, 2.1vw, 31px);
+}
+.start-intro p {
+  margin: 8px 0 12px;
+  font-size: 14.5px;
+}
+.hero button {
+  min-height: 38px;
+}
+.start-note {
+  margin: 10px 0;
+  color: var(--ink);
+}
+.start-steps {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 44px;
+  padding: 14px 0 32px;
+}
+
+.start h2 {
+  line-height: 34px;
+  font-size: 18px;
+  text-shadow: 0 1px 0 var(--groove);
+}
+.start h2 i {
+  margin-right: 4px;
+  font-size: 13px;
+}
+.goals {
+  margin: 6px 0 12px;
+}
+.goals label {
+  display: flex;
+  gap: 12px;
+  padding: 5px 10px;
+  margin-left: -10px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 540;
+}
+.goals label:hover {
+  background: var(--line2);
+}
+.goals small {
+  font-weight: 420;
+}
+.goals input {
+  margin-top: 1px;
+}
+.start-harness {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 620;
+}
+.start-harness select {
+  height: 42px;
+  font-weight: 480;
+}
+.access-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.access-heading .search {
+  flex: 0 1 300px;
+}
+.tabs {
+  width: max-content;
+  max-width: 100%;
+  margin: 12px 0 4px;
+}
+.tabs button {
+  min-height: 32px;
+}
+.access-group h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+.access-group h3 small {
+  font-weight: 450;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.cards label {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 11px 14px 12px 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cards label:hover {
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+.cards label:has(:checked) {
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 1.5px var(--ink),
+    var(--lift);
+}
+/* The well fills with the dye of every family that the access brings. */
+.cards input[type='checkbox'] {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.cards input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--dye);
+  box-shadow:
+    inset 3px 3px 5px rgb(0 0 0 / 28%),
+    inset -2px -2px 3px rgb(255 255 255 / 35%);
+  clip-path: circle(0 at 50% 0);
+  transition: clip-path 0.55s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+.cards input[type='checkbox']:checked::before {
+  clip-path: circle(110% at 50% 0);
+}
+.cards input[type='checkbox']::after {
+  position: relative;
+  width: 14px;
+  height: 13px;
+  background: #fff;
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 80%));
+}
+.card {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+}
+.card-title b {
+  font-size: 15px;
+  font-weight: 620;
+}
+.card-title .price {
+  display: inline;
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.card-marks {
+  display: flex;
+  gap: 3px;
+  padding-top: 2px;
+}
+.card-models {
+  grid-column: 1 / -1;
+  line-height: 1.4;
+}
+/* A name never splits across lines. */
+.model-name {
+  display: inline-block;
+}
+.start-bar {
+  flex: none;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+}
 .start-bar .start-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-}
-.start-intro {
-  padding: clamp(22px, 3vh, 44px) 0;
-  border-bottom: 1px solid var(--line-strong);
-}
-.start h1 {
-  font-size: clamp(28px, 3vw, 42px);
-  text-wrap: balance;
-}
-.start p {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.start-intro button,
-.start p button {
-  color: var(--accent);
-  padding-inline: 0;
-  white-space: normal;
-}
-.start-steps {
-  display: grid;
-  grid-template-columns: minmax(310px, 1fr) 2fr;
-  gap: clamp(28px, 4vw, 64px);
-  padding-block: 18px 40px;
-}
-.start h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-}
-.access-heading .search {
-  width: min(48%, 280px);
-  margin: 0;
-}
-.start input::placeholder {
-  color: var(--ink-secondary);
-}
-.access-group {
-  margin-top: 20px;
-}
-.access-group h3 {
-  margin-bottom: 9px;
-}
-.access-group h3 small {
-  color: var(--ink-secondary);
-}
-.choices {
-  display: grid;
-  gap: 8px;
-}
-.choices[role='radiogroup'] {
-  margin-top: 10px;
-  gap: 6px;
-}
-.choices[role='radiogroup'] label {
-  padding-block: 6px;
-}
-.model-name {
-  white-space: nowrap;
-}
-.access-group .choices {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
-}
-.choices label {
-  margin: 0;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-weight: 600;
-  cursor: pointer;
-  align-items: start;
-  gap: 11px;
-}
-.choices input {
-  margin-top: 2px;
-}
-.choices label:hover {
-  border-color: var(--line-strong);
-}
-.choices label:has(:checked) {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-.access-group .choices small {
-  margin-top: 2px;
-  text-wrap: pretty;
-}
-.start-harness {
-  margin-top: 12px;
-  font-weight: 500;
-}
-.start-bar {
-  border-top: 1px solid var(--line-strong);
-  background: var(--surface);
-}
-.start-bar .start-inner {
-  padding-block: 16px;
+  gap: 20px;
 }
 .start-bar strong {
-  font: 500 14px var(--mono);
+  font-size: 17px;
 }
-.start-bar small {
-  margin-top: 3px;
-}
-.start-bar .independent {
-  color: var(--review);
-  font-weight: 500;
-}
-.start-bar button {
+.start-bar .primary {
   flex: none;
-  min-height: 44px;
+  min-height: 46px;
+  padding: 0 24px;
+  font-size: 15px;
 }
-@media (max-width: 930px) {
-  .access-heading {
-    display: grid;
-    gap: 8px;
-    grid-template-columns: 1fr;
+@media (max-width: 1100px) {
+  .start-steps {
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 28px;
   }
-  .access-heading .search {
-    width: 100%;
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 767px) {
-  .start-intro,
-  .start-bar .start-inner {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding-block: 12px;
+  .start-inner {
+    padding: 0 16px;
+  }
+  .hero {
+    height: auto;
+    padding-top: 128px;
+  }
+  .wordmark {
+    inset: -48px -16px auto;
+    height: 224px;
   }
   .start-intro {
-    padding-top: 18px;
-    align-items: start;
-    gap: 0;
+    position: relative;
+    width: auto;
+    padding-top: 12px;
+  }
+  .start-intro h1 {
+    font-size: 25px;
   }
   .start-steps {
-    grid-template-columns: 100%;
-    padding-top: 16px;
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
   }
-  .choices[role='radiogroup'] {
-    gap: 5px;
-    margin-top: 6px;
+  .access-heading .search {
+    flex: 1 1 100%;
   }
-  .choices label {
-    padding: 7px 10px;
+  .tabs {
+    flex-wrap: wrap;
+    border-radius: 22px;
   }
-  .start-harness {
-    margin: 12px 0 0;
+  .tabs button {
+    min-height: 40px;
   }
-  .start input[type='search'] {
-    font-size: 16px;
+  .start-bar .start-inner {
+    gap: 10px;
+  }
+  .start-bar small {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .start-bar .primary {
+    padding: 0 16px;
   }
 }

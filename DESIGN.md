@@ -1,40 +1,85 @@
 # Sluice
-## The modern engineering manual
+## Hydraulic plaster and dye
 
-Sluice helps engineers turn available AI access into an inspectable routing plan. The workspace is a working diagram. Keep the route readable from left to right, the configuration close to it, and deployment one action away.
+Sluice is a cast plaster table with canals carved into it. Each model family is a tracer dye. Water leaves the orchestrator, passes a gate, fills an author basin, then drains into a reviewer from another family. A dry canal is a route that exists but does not run. The table carries the state, and engraved text always says the same thing in words.
 
-## Layout
+## Materials
 
-A 56px header holds identity, view navigation and global actions. The 48px diagnostic strip reports counts with denominators. Each metric opens its underlying decision or changes the relevant layer. Never aggregate them into a score.
+| Material | Used for | How |
+| --- | --- | --- |
+| Table | Page ground | `--base` with a static, low-contrast plaster grain |
+| Carving | Canals, basins, wells, tabs, search | `--well` with `--well-shadow`, or the relief renderer |
+| Raised stone | Configure, inspector, simulator, Export panes, dialogs | `--panel` with `--shadow` |
+| Engraving | Stage headers and node text | Ink with a one-pixel `--groove` |
+| Dye | Family of the model at that point | `src/hydraulic/dyes.ts` |
 
-Use a flexible canvas. The inspector replaces the 320px configuration column at 1280–1615px, docks right from 1616px and overlays below 1280px. Below 768px, use bottom navigation, an expandable role list by default and a bottom sheet for details. Keep diagnostics and diagram controls independently scrollable.
+Two lamps light the same table. **Daylight** is the default. **UV light** turns the table dark and makes the dyes glow. The choice is stored under `sluice:light`, and `?light=uv` overrides it until the user switches.
+
+| Token | Daylight | UV |
+| --- | --- | --- |
+| base, panel, raise, well | #E2E5E2, #F1F3F1, #FAFBFA, #CDD3D0 | #110E1E, #1B1730, #2A2448, #090713 |
+| ink, ink2 | #10262C, #465A5F | #EFECFB, #B3ACCF |
+| edge (control borders) | #6B7874 | #837CAB |
+| alert, ask | #9C2B16, #7A4100 | #FFA08E, #FFC47A |
+
+## Dyes
+
+| Family | Mark | Dye | Fill |
+| --- | --- | --- | --- |
+| Anthropic | AN | #F0287D | #C4125A |
+| OpenAI | OA | #16BF5C | #0A743A |
+| Google | GO | #2463F2 | #1A4BC9 |
+| Mistral | MI | #FF8A1F | #A84B00 |
+| DeepSeek | DS | #7B3CEB | #5F27BE |
+| Meta | ME | #E5402C | #B02716 |
+| Qwen | QW | #0BB0C4 | #04707D |
+| Other | OT | #93A01C | #5C660A |
+
+`dye` colors water only. `fill` is the darker cut that carries white text, at 4.5:1 or more. Every dye on a control comes with its two-letter mark, so review independence never depends on color vision. Dyes mean family and nothing else: use ink, alert and ask for actions and status.
 
 ## Typography
 
-Use self-hosted Space Grotesk 600 for headings and the wordmark, Inter 400–600 for controls and prose, and IBM Plex Mono 400–500 for coordinates, measurements, identifiers and generated files. Use tabular numerals. Section headings are 16px, panel titles 19px, and body text 13px. Keep labels sentence case.
+Self-hosted Mona Sans (variable weight and width) for everything, and Spline Sans Mono for files, identifiers and stage numbers. Model names are 15.5px semibold, role labels 12.5px, body 13–14px. Use tabular numerals and sentence case.
 
-## Colors
+## Layout
 
-Use ink or secondary ink on tinted backgrounds. Separate controls with one-pixel rules, small radii and whitespace. Avoid gradients, glow and glass effects.
+The header holds identity, views, global actions and the lamp. Below it, five gauges report counts with their denominators. Each opens the decision behind it. Never aggregate them into a score.
 
-| Purpose | Tokens in order | Values |
-| --- | --- | --- |
-| Ground | paper, surface, surface-muted, surface-ink | #F6F5F0, #FFFEFA, #EEEDE7, #202421 |
-| Text | ink, ink-secondary, ink-muted, ink-inverse | #1C211F, #505852, #68716A, #FAFAF6 |
-| Rules | line, line-strong, grid | #DCDDD5, #B9BEB5, #D9DCD3 |
-| Actions | accent, accent-hover, accent-soft | #204ED8, #163DB6, #E8EEFF |
-| Independent review | review, review-soft | #08745A, #E2F3EB |
-| Fallback | fallback, fallback-soft | #A64B13, #FCECDD |
-| Blocked or invalid | danger, danger-soft | #B33131, #FCE8E5 |
+Configure is docked left from 1280px and slides over below. The inspector replaces it at 1280–1615px, and both fit from 1616px. Below 768px, use bottom navigation, the role list with its vertical supply channel, and a bottom sheet for details. Toolbars wrap and never scroll sideways.
 
-## Components
+## The map
 
-### Diagram conventions
+Four engraved stages run left to right: orchestration, specialists, independent review, fallbacks. **Roles never move.** Changing a setting changes the dye, the gate and the reviewer, so two plans compare at a glance. Direct work sits beneath the orchestrator as the eighth author lane. Basin length follows effort.
 
-Align SVG paths and real HTML buttons to the same 960px coordinate space. Each 72px lane contains a 56px node. The 20px dotted grid and registration marks belong only on the drawing surface. Preserve the model name as the strongest line, with role, access and dispatch above it.
+- **Gates** stand at the entrance of each author basin. Closing one opens the simulator with Primary unavailable. It picks a matching sample unless the user typed a task, and keeps the other scenario flags.
+- **Bypass canals** leave upstream of the gate, run under the reviewer and stay dry until a fallback runs.
+- **A simulation** drains every canal outside the traced task. Text never fades: inactive names move from ink to ink2, which stays above 4.5:1. The drained primary says why, and the filled fallback says Active replacement.
+- **Excluded roles** keep their carved, dry lane, with a shut gate and "No route".
 
-Cobalt solid 2px paths delegate work. Jade 1.75px paths terminate in diamonds for review. Burnt orange 1.5px paths with a 6px dash and 5px gap bypass reviewers to reach fallback authors. Emphasize the current step with a 3px trace and an outlined node. Disable motion for reduced-motion preferences. Pair every dispatch glyph with an accessible name and keep the legend visible.
+The review matrix shows each author family and the basins its work drains into, with its real status: independent, same-family, blocked or none. Reviewers cannot be pinned, so nothing there suggests it.
+
+## Start and Export
+
+Start writes the product name as one canal. Each owned family adds its dye to the stream. Export ends in one outlet: open when the bundle is deployable, shut with water held back while a critical warning remains. A draft stays downloadable, with each remedy one click away above the files.
+
+## Rendering
+
+`src/hydraulic/` owns every browser and graphics call. `src/graph/` stays pure and provides IDs, nodes and edges.
+
+| File | Role |
+| --- | --- |
+| `geometry.ts` | Shapes, node boxes and where the dye goes. Pure and tested |
+| `relief.ts` | WebGL2 and Canvas2D renderers, animation loop, context loss |
+| `HydraulicCanvas.tsx` | React wrapper and SVG renderer |
+| `StartWordmark.tsx`, `ExportGate.tsx`, `SupplyRail.tsx` | The three other tables |
+
+Real buttons and SVG paths lie over the relief in the same coordinates. The relief is decorative and hidden from assistive technology.
+
+- WebGL2 with the default power preference, then Canvas2D, then SVG. A lost context falls back to Canvas2D until the browser restores it.
+- The distance field is computed once per layout. Frames run only while dye settles, a layout changes, a simulation plays or the pointer crosses water. Then rendering stops. Hidden tabs and hidden views never draw.
+- Slow frames lower the resolution before they slow the interface.
+- Reduced motion, including a change while the page is open, draws still frames without caustics, ripples or transitions.
 
 ## Interaction and trust
 
-Show the example label until the first edit or dismissal. Keep undo available across presets and reset. Explain routing choices, exclusions and editorial confidence in context. Ask for access type only. Keep credentials out of the interface. Clearly identify simulations as local previews. Mark draft exports and surface remedies before deployment.
+Show the example label until the first edit or dismissal. Keep undo available across presets and reset. During a simulation, the inspector separates the planned primary, the active author and the reviewing model. Explain routing choices, exclusions and editorial confidence in context. Confirm a training opt-out only after the user changed the provider setting. Ask for access type only, and keep credentials out of the interface. Identify simulations as local previews.

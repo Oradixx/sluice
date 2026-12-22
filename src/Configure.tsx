@@ -6,7 +6,6 @@ import {
   HARNESS_BY_ID,
   PROVIDERS,
   PRESETS,
-  ACCESSES,
   MODEL_BY_ID,
   customKey,
   dispatchRule,
@@ -15,6 +14,7 @@ import {
   DIMS,
 } from './catalog'
 import { DISPATCH_LABEL } from './engine'
+import { optOutsOf } from './optOuts'
 import type { UserSelection, CustomModelSpec } from './types'
 
 export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelection>, label: string) => void }
@@ -118,12 +118,7 @@ export function Configure({ s, update, close, modal }: ConfigProps & { modal: bo
   const suggested = { ...goal.suggested }
   if (suggested.privacy && rank[s.privacy] >= rank[suggested.privacy]) delete suggested.privacy
   if (suggested.budget === s.budget) delete suggested.budget
-  const optOuts = [
-    ...ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)),
-    ...s.customModels
-      .filter((m) => m.trainsOnData === 'opt-out')
-      .map((m) => ({ id: customKey(m.id), label: m.id })),
-  ]
+  const optOuts = optOutsOf(s)
   function toggle(key: 'accessIds' | 'trainingOptOutIds', id: string, name: string) {
     const ids = s[key],
       remove = ids.includes(id)
@@ -250,6 +245,7 @@ export function Configure({ s, update, close, modal }: ConfigProps & { modal: bo
         })}
         {s.customModels.map((m) => (
           <button
+            className="custom-model"
             key={m.id}
             aria-label={'Remove ' + m.id}
             onClick={() =>

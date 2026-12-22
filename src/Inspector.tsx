@@ -1,4 +1,5 @@
-import { X, Pin } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { X, Pin, ShieldCheck } from 'lucide-react'
 import { ROLE_BY_ID, MODEL_BY_ID, dispatchRule, customModel } from './catalog'
 import {
   routeLabel,
@@ -9,21 +10,42 @@ import {
   DISPATCH_LABEL,
   modelLabel,
   accessLabel,
+  familyLabel,
 } from './engine'
+import { FamilyMark } from './FamilyMark'
+import { ORCHESTRATOR_NODE } from './graph'
+import { DYES } from './hydraulic/dyes'
+import { pendingOptOuts } from './optOuts'
+import { primaryOutage } from './playback'
 import type { ConfigProps } from './Configure'
-import type { GraphNode, OrchestrationPlan } from './types'
+import type { GraphNode, OrchestrationPlan, Route, SimulationResult } from './types'
+
+const KIND: Record<GraphNode['kind'], string> = {
+  orchestrator: 'Orchestrator route',
+  junction: 'Direct work',
+  specialist: 'Primary route',
+  reviewer: 'Reviewer',
+  fallback: 'Fallback route',
+}
+
 export function Inspector({
   n,
   modal,
   plan,
+  run,
   close,
   update,
+  confirmOptOut,
+  openCatalog,
 }: {
   modal: boolean
   n: GraphNode
   plan: OrchestrationPlan
+  run?: SimulationResult
   close: () => void
   update: ConfigProps['update']
+  confirmOptOut: (id: string) => void
+  openCatalog: () => void
 }) {
   const s = plan.selection,
     a = plan.assignments.find((x) => x.role === n.role),
@@ -32,8 +54,16 @@ export function Inspector({
     route &&
     (MODEL_BY_ID.get(route.modelId) ?? s.customModels.map(customModel).find((m) => m.id === route.modelId))
   const excluded = a?.excluded ?? plan.uncovered.find((u) => u.role === n.role)?.excluded
-  const review = plan.review.find((r) => r.roles.includes(n.role))
+  const review = plan.review.find((r) => r.roles.includes(n.role) && (!a || r.authorFamily === a.primary.family))
   const runner = a?.alternatives.find((x) => x.closeCall) ?? a?.alternatives[0]
+  const simulated = run?.classification.role === n.role ? run : undefined
+  // The plan's reviewer belongs to the primary. A run may use another one.
+  const replanned = !!simulated && (simulated.usedFallback || simulated.reviewer?.id !== review?.reviewers[0]?.id)
+  const optOuts = pendingOptOuts(s).filter(
+    (o) =>
+      route?.accessId === o.id ||
+      excluded?.some((x) => x.route.accessId === o.id && x.reasons.some((r) => r.kind === 'privacy' && r.policy === 'opt-out')),
+  )
   function pin(id?: string) {
     const pinnedRoutes = { ...s.pinnedRoutes }
     if (id) pinnedRoutes[n.role] = id
@@ -47,24 +77,38 @@ export function Inspector({
       aria-modal={modal || undefined}
       aria-label="Route inspector"
     >
-      <div className="row">
-        <h2>{ROLE_BY_ID[n.role].label}</h2>
-        <button aria-label="Close inspector" onClick={close}>
-          <X />
-        </button>
+      <div
+        className={'inspector-head' + (route ? '' : ' dry')}
+        style={route ? ({ '--fill': DYES[route.family].fill } as CSSProperties) : undefined}
+      >
+        <div className="row">
+          <h2>{ROLE_BY_ID[n.role].label}</h2>
+          <button aria-label="Close inspector" onClick={close}>
+            <X />
+          </button>
+        </div>
+        <span className="kind">
+          {KIND[n.kind]}
+          {n.state !== 'assigned' && n.state !== 'direct-work' && ' · ' + n.state}
+        </span>
+        {route ? (
+          <>
+            <strong className="headline">{modelLabel(route)}</strong>
+            <p>
+              {familyLabel(route.family)} · {accessLabel(route)} · {n.effort ?? a?.effort} effort
+            </p>
+            <code>{route.nativeId}</code>
+          </>
+        ) : (
+          <strong className="headline">No route</strong>
+        )}
       </div>
+      {run && n.kind === 'orchestrator' && <Orchestrating run={run} planned={a?.primary} />}
+      {simulated && <Running run={simulated} plan={plan} primary={a?.primary} />}
       <section>
-        <i>
-          {n.kind} / {n.state}
-        </i>
         {route && (
           <>
-            <h2>{modelLabel(route)}</h2>
-            <code>{route.nativeId}</code>
-            <p>
-              {accessLabel(route)} · {n.effort ?? a?.effort} effort
-            </p>
-            <strong>{DISPATCH_LABEL[route.dispatch]}</strong>
+            <h3>{DISPATCH_LABEL[route.dispatch]} dispatch</h3>
             <p>{dispatchRule(s.harness, route.accessId).requirement}</p>
           </>
         )}
@@ -75,6 +119,20 @@ export function Inspector({
               {w.message} {w.remedy}
             </p>
           ))}
+        {optOuts.length > 0 && (
+          <div className="remedy">
+            <p>
+              May train on your data. Turn training off in the provider's settings first, then confirm it here to
+              clear this access for protected work.
+            </p>
+            {optOuts.map((o) => (
+              <button key={o.id} className="soft" onClick={() => confirmOptOut(o.id)}>
+                <ShieldCheck />
+                Confirm opt-out · {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         {s.pinnedRoutes[n.role] && (
           <button className="soft" onClick={() => pin()}>
             Restore automatic routing
@@ -103,35 +161,61 @@ export function Inspector({
           {(['facts', 'ratings'] as const).map((k) => {
             const e = model.evidence[k]
             return (
-              <p key={k}>
-                {k === 'facts' ? 'Facts' : 'Editorial ratings'}{' '}
-                <span className="meter" aria-label={e.confidence + ' confidence'}>
+              <p key={k} className="evidence">
+                <span>{k === 'facts' ? 'Facts' : 'Editorial ratings'}</span>
+                <span className="meter" role="img" aria-label={e.confidence + ' confidence'}>
                   {[0, 1, 2].map((j) => (
                     <b key={j} className={j < { low: 1, medium: 2, high: 3 }[e.confidence] ? 'filled' : ''} />
                   ))}
-                </span>{' '}
-                {e.confidence} · {e.asOf}
+                </span>
+                <span>
+                  {e.confidence} · {e.asOf}
+                </span>
               </p>
             )
           })}
+          <button className="link" onClick={openCatalog}>
+            Catalog methodology
+          </button>
         </section>
       )}
       <section>
         <h3>Fallbacks & reviewer</h3>
         {a?.fallbacks.length ? (
           a.fallbacks.map((f) => (
-            <p key={f.route.id}>
-              {routeLabel(f.route)}
-              {f.askFirst ? ' · ask first' : ''}
-              {f.degraded ? ' · reduced fit' : ''}
+            <p key={f.route.id} className="route">
+              <FamilyMark family={f.route.family} />
+              <span>
+                {routeLabel(f.route)}
+                {f.askFirst ? ' · ask first' : ''}
+                {f.degraded ? ' · reduced fit' : ''}
+              </span>
             </p>
           ))
         ) : (
           <p>No fallback available</p>
         )}
-        <strong>Review · {review?.status ?? 'none'}</strong>
+        {replanned && (
+          <>
+            <strong>Active review</strong>
+            {simulated?.reviewer ? (
+              <p className="route">
+                <FamilyMark family={simulated.reviewer.family} />
+                <span>{routeLabel(simulated.reviewer)}</span>
+              </p>
+            ) : (
+              <p>No reviewer in this simulation</p>
+            )}
+          </>
+        )}
+        <strong>
+          {replanned ? 'Planned review for the primary' : 'Review'} · {review?.status ?? 'none'}
+        </strong>
         {review?.reviewers.map((r) => (
-          <p key={r.id}>{routeLabel(r)}</p>
+          <p key={r.id} className="route">
+            <FamilyMark family={r.family} />
+            <span>{routeLabel(r)}</span>
+          </p>
         ))}
       </section>
       <section>
@@ -166,5 +250,89 @@ export function Inspector({
         )}
       </section>
     </aside>
+  )
+}
+
+/** The main session of the traced task, which every run goes through. */
+function Orchestrating({ run, planned }: { run: SimulationResult; planned?: Route }) {
+  const classify = run.steps.find((s) => s.kind === 'classify')
+  const blocked = run.steps.find((s) => s.kind === 'blocked' && s.nodeId === ORCHESTRATOR_NODE)
+  const route = (r: Route) => (
+    <span className="route">
+      <FamilyMark family={r.family} />
+      <strong>{routeLabel(r)}</strong>
+    </span>
+  )
+  return (
+    <section className="running" aria-label="Orchestration in this simulation">
+      <h3>Orchestration in this simulation</h3>
+      <dl>
+        <div>
+          <dt>Planned orchestrator</dt>
+          <dd>{planned ? route(planned) : 'No route'}</dd>
+        </div>
+        <div>
+          <dt>Running orchestrator</dt>
+          <dd>
+            {run.orchestrator ? route(run.orchestrator) : 'Nobody: the task is blocked'}
+            {classify?.askFirst && <b className="badge ask">Payment approval required</b>}
+          </dd>
+        </div>
+      </dl>
+      {blocked && (
+        <p className="alert">
+          {blocked.title}. {blocked.detail}
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** What the traced task really does, next to what the plan intended. */
+function Running({ run, plan, primary }: { run: SimulationResult; plan: OrchestrationPlan; primary?: Route }) {
+  const outage = primaryOutage(run, plan)
+  const reroute = run.steps.find((s) => s.kind === 'reroute')
+  const review = run.steps.find((s) => s.kind === 'review')
+  const blocked = run.steps.find((s) => s.kind === 'blocked')
+  const row = (label: string, route: Route | null | undefined, empty: string, extra?: React.ReactNode) => (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {route ? (
+          <span className="route">
+            <FamilyMark family={route.family} />
+            <strong>{routeLabel(route)}</strong>
+          </span>
+        ) : (
+          empty
+        )}
+        {extra}
+      </dd>
+    </div>
+  )
+  const approval = <b className="badge ask">Payment approval required</b>
+  return (
+    <section className="running" aria-label="Current simulation">
+      <h3>In this simulation</h3>
+      <dl>
+        {row('Planned primary', primary, 'No route', outage && <b className="badge out">{outage}</b>)}
+        {row(
+          'Active author',
+          run.author,
+          'Nobody: the task is blocked',
+          <>
+            {run.usedFallback && <b className="badge on">Fallback</b>}
+            {reroute?.askFirst && approval}
+            {reroute && <p>{reroute.detail}</p>}
+          </>,
+        )}
+        {row('Reviewing model', run.reviewer, 'No reviewer available', review?.askFirst && approval)}
+      </dl>
+      {blocked && (
+        <p className="alert">
+          {blocked.title}. {blocked.detail}
+        </p>
+      )}
+    </section>
   )
 }

@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
 import { ACCESSES, GOALS, HARNESSES, MODEL_BY_ID } from './catalog'
 import { buildContext } from './engine/context'
 import { isEligible } from './engine/eligibility'
+import { FamilyMark } from './FamilyMark'
+import { sortFamilies, wellDye } from './hydraulic/dyes'
+import type { Light } from './hydraulic/lighting'
+import { StartWordmark } from './hydraulic/StartWordmark'
 import type { AccessKind, GoalId, UserSelection } from './types'
 import './start.css'
 
@@ -31,10 +35,12 @@ const options = ACCESSES.map((access) => {
     ...names,
     ...access.models.map((m) => m.modelId),
   ]
-  return { ...access, names, search: search.join(' ').toLowerCase() }
+  const families = sortFamilies(access.models.map((m) => MODEL_BY_ID.get(m.modelId)!.family))
+  return { ...access, names, families, search: search.join(' ').toLowerCase() }
 })
 
 type Props = {
+  light: Light
   selection: UserSelection
   onChange: (selection: UserSelection) => void
   example: boolean
@@ -43,14 +49,16 @@ type Props = {
   build: (selection: UserSelection) => void
 }
 
-export function Start({ selection, onChange, example, shared, explore, build }: Props) {
+export function Start({ light, selection, onChange, example, shared, explore, build }: Props) {
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<AccessKind | 'all'>('all')
   const { accessIds, customModels, goal, harness } = selection
   const term = query.trim().toLowerCase()
-  const matches = options.filter((a) => a.search.includes(term))
+  const matches = options.filter((a) => a.search.includes(term) && (category === 'all' || a.kind === category))
   const ctx = buildContext(selection)
   const models = new Set(ctx.routes.map((r) => r.modelId)).size
-  const families = new Set(ctx.routes.map((r) => r.family)).size
+  const owned = sortFamilies(ctx.routes.map((r) => r.family))
+  const families = owned.length
   const reviewers = ctx.routes.filter((r) => isEligible(r, 'review', ctx))
   const independent = new Set(reviewers.map((r) => r.family)).size > 1
 
@@ -58,17 +66,18 @@ export function Start({ selection, onChange, example, shared, explore, build }: 
     <main className="start">
       <div className="start-scroll">
         <div className="start-inner">
-          <div className="start-intro">
-            <div>
-              <h1>Configure your AI team in 30 seconds.</h1>
-              <p>See who does the work, reviews it and steps in.</p>
+          <div className="hero">
+            <StartWordmark families={owned} light={light} />
+            <div className="start-intro">
+              <h1>Turn the models you already have into one team.</h1>
+              <p>Sluice picks who does each job, who reviews it and who steps in when a quota runs dry.</p>
+              <button onClick={explore}>
+                {example ? 'Explore the balanced team preset' : 'Back to your schematic'} <ArrowUpRight />
+              </button>
             </div>
-            <button onClick={explore}>
-              {example ? 'Explore the balanced team preset' : 'Back to your schematic'} <ArrowUpRight />
-            </button>
           </div>
           {shared && (
-            <p>
+            <p className="start-note">
               Building saves this shared setup. Reconfirm training opt-outs and verify custom models in
               Schematic.
             </p>
@@ -78,7 +87,7 @@ export function Start({ selection, onChange, example, shared, explore, build }: 
               <h2 id="goal-step">
                 <i>01 /</i> Pick your primary goal
               </h2>
-              <div className="choices" role="radiogroup" aria-labelledby="goal-step">
+              <div className="goals" role="radiogroup" aria-labelledby="goal-step">
                 {GOALS.map((g) => (
                   <label key={g.id}>
                     <input
@@ -129,12 +138,27 @@ export function Start({ selection, onChange, example, shared, explore, build }: 
                   />
                 </div>
               </div>
+              <div className="tabs" role="group" aria-label="Filter by category">
+                {([['all', 'All'], ...groups] as const).map(([kind, title]) => (
+                  <button key={kind} aria-pressed={category === kind} onClick={() => setCategory(kind)}>
+                    {title}
+                  </button>
+                ))}
+              </div>
               {customModels.length > 0 && (
                 <p>Also included from Schematic: {customModels.map((m) => m.id).join(', ')}</p>
               )}
               {matches.length === 0 && (
                 <p>
-                  No matching access. <button onClick={() => setQuery('')}>Clear search</button>
+                  No matching access.{' '}
+                  <button
+                    onClick={() => {
+                      setQuery('')
+                      setCategory('all')
+                    }}
+                  >
+                    Clear filters
+                  </button>
                 </p>
               )}
               {groups.map(([kind, title]) => {
@@ -146,9 +170,9 @@ export function Start({ selection, onChange, example, shared, explore, build }: 
                       {title}
                       {kind === 'api' && <small>No API keys needed</small>}
                     </h3>
-                    <div className="choices">
-                      {items.map(({ id, label, names }) => (
-                        <label key={id}>
+                    <div className="cards">
+                      {items.map(({ id, label, names, families: dyes, price }) => (
+                        <label key={id} style={{ '--dye': wellDye(dyes) } as CSSProperties}>
                           <input
                             type="checkbox"
                             aria-label={label}
@@ -163,13 +187,23 @@ export function Start({ selection, onChange, example, shared, explore, build }: 
                               })
                             }
                           />
-                          <span>
-                            {label}
-                            <small id={`models-${id}`}>
+                          <span className="card">
+                            <span className="card-title">
+                              <b>{label}</b>
+                              <small className="price">{price}</small>
+                            </span>
+                            <span className="card-marks">
+                              {dyes.map((f) => (
+                                <FamilyMark key={f} family={f} />
+                              ))}
+                            </span>
+                            <small id={`models-${id}`} className="card-models">
                               {names.map((name, i) => (
                                 <span key={name}>
-                                  {i > 0 && ' · '}
-                                  <span className="model-name">{name}</span>
+                                  <span className="model-name">
+                                    {name}
+                                    {i < names.length - 1 && ' ·'}
+                                  </span>{' '}
                                 </span>
                               ))}
                             </small>
