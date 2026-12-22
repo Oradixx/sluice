@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, GOALS, HARNESSES, PRESETS } from '../src/catalog/index.ts'
-import { candidatesFor, searchPlans } from '../src/engine/assign.ts'
-import { buildContext } from '../src/engine/context.ts'
+import { ACCESSES, GOALS, HARNESSES, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
+import { assignRoles, candidatesFor, reasonsFor, searchPlans } from '../src/engine/assign.ts'
+import { hasKnownCost, modelTaskCost, utilityOf } from '../src/engine/score.ts'
+import { buildContext, entryOf } from '../src/engine/context.ts'
 import { codeSpan, optimize, poolMarkdown, protectedReviewers } from '../src/engine/index.ts'
 import { agentTargets, describeTarget } from '../src/exporters/common.ts'
 import { buildExportArtifacts, buildZip } from '../src/exporters/index.ts'
@@ -350,5 +351,98 @@ describe('10. custom labels are never raw Markdown', () => {
     expect(codeSpan('a`b``c')).toBe('``` a`b``c ```')
     expect(poolMarkdown('custom:a`b')).toBe('`` a`b ``')
     expect([poolMarkdown('local'), poolMarkdown('claude-pro')]).toEqual(['local hardware', 'Claude Pro'])
+  })
+})
+
+describe('finite pool search matches exhaustive enumeration', () => {
+  const fable = 'copilot-pro-plus/claude-fable-5-2'
+  it.each([
+    select({
+      accessIds: ['copilot-pro-plus'], budget: 'performance', harness: 'opencode',
+      pinnedRoutes: { orchestrator: fable, coding: fable, complex: fable, architecture: fable },
+    }),
+    select({ accessIds: ['claude-pro'], goal: 'design', budget: 'performance' }),
+  ])('$accessIds', (selection) => {
+    const ctx = buildContext(selection)
+    const capacity = ctx.accesses.get(selection.accessIds[0]!)!.capacity!
+    const slots = ctx.roles.map((role) => {
+      const { qualified, eligible } = candidatesFor(role, ctx)
+      const pin = selection.pinnedRoutes[role]
+      const routes = pin ? eligible.filter((r) => r.id === pin) : qualified
+      expect(routes.length).toBeGreaterThan(0)
+      return routes.map((route) => ({
+        id: route.id,
+        value: ctx.goal.roleImportance[role] * utilityOf(route, role, ctx),
+        load: ROLE_BY_ID[role].volume * entryOf(route, ctx).drain,
+      }))
+    })
+    let best = -Infinity
+    let optimum: string[] = []
+    const path: string[] = []
+    function visit(depth: number, value: number, load: number) {
+      if (depth === slots.length) {
+        const score = value - Math.floor(Math.max(0, load - capacity) ** 2 / 25)
+        if (score > best) {
+          best = score
+          optimum = [...path]
+        }
+        return
+      }
+      for (const candidate of slots[depth]!) {
+        path[depth] = candidate.id
+        visit(depth + 1, value + candidate.value, load + candidate.load)
+      }
+    }
+    visit(0, 0, 0)
+    expect(optimize(selection).assignments.map((a) => a.primary.id)).toEqual(optimum)
+  })
+})
+
+describe('cost and quality decisions', () => {
+  it('lets the extra fit of Fable win architecture only in performance mode', () => {
+    const model = (budget: UserSelection['budget']) =>
+      optimize(select({ accessIds: ['claude-max'], budget })).assignments.find((a) => a.role === 'architecture')!.primary.modelId
+    expect(model('balanced')).toBe('claude-opus-5-6')
+    expect(model('performance')).toBe('claude-fable-5-2')
+  })
+
+  it('does not quote extrapolated task costs', () => {
+    const ctx = buildContext(select({ accessIds: ['mistral-api'] }))
+    const large = ctx.routes.find((r) => r.modelId === 'mistral-large-4-0')!
+    expect(hasKnownCost(large, 'coding', ctx)).toBe(false)
+    expect(hasKnownCost(large, 'complex', ctx)).toBe(true)
+  })
+
+  it('does not claim Opus 5.5 saves money over Astra on complex work', () => {
+    const ctx = buildContext(select({ accessIds: ['anthropic-api', 'openai-api'], goal: 'coding', budget: 'balanced' }))
+    // Replay the pre-5.6 catalog to exercise the exact competing pair.
+    ctx.routes = ctx.routes.filter((r) => !r.modelId.endsWith('-5-6'))
+    const decision = assignRoles(ctx).decisions.find((d) => d.candidates.role === 'complex')!
+    expect(decision.primary.modelId).toBe('claude-opus-5-5')
+    const astra = decision.candidates.qualified.find((r) => r.modelId === 'gpt-6.3-astra')!
+    expect(modelTaskCost(decision.primary, 'complex', ctx)).toBeGreaterThan(modelTaskCost(astra, 'complex', ctx))
+    const reasons = reasonsFor(decision, ctx)
+    expect(reasons).not.toContainEqual({ kind: 'avoids-cost', insteadOfRouteId: astra.id })
+  })
+
+  it.each([
+    { accessIds: ['copilot-pro', 'anthropic-api'], family: 'google', reviewer: 'anthropic-api' },
+    { accessIds: ['claude-max', 'antigravity-free', 'gemini-api'], family: 'anthropic', reviewer: 'gemini-api' },
+  ] as const)('prioritizes qualified reviewers for $family', ({ accessIds, family, reviewer }) => {
+    const plan = optimize(select({ accessIds: [...accessIds], trainingOptOutIds: [...accessIds] }))
+    const entry = plan.review.find((r) => r.authorFamily === family)!
+    expect(entry.weak).toBe(false)
+    expect(entry.reviewers[0]!.accessId).toBe(reviewer)
+    expect(protectedReviewers(plan, family)[0]!.accessId).toBe(reviewer)
+  })
+
+  it('uses another qualified protected Claude before degraded Qwen unless the pool is empty', () => {
+    const plan = optimize(select({ accessIds: ['claude-max', 'local-qwen4'], trainingOptOutIds: ['claude-max'] }))
+    const role = plan.assignments.find((a) => a.role === 'complex')!
+    expect(role.fallbacks[0]?.degraded).toBe(true)
+    const run = simulate(plan, COMPLEX, { sensitiveInput: true, primaryUnavailable: true })
+    expect(run.author?.accessId).toBe('claude-max')
+    expect(run.author?.id).not.toBe(role.primary.id)
+    expect(simulate(plan, COMPLEX, { sensitiveInput: true, quotaExhausted: true }).author?.accessId).toBe('local-qwen4')
   })
 })

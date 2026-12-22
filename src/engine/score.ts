@@ -92,25 +92,27 @@ export function modelTaskCost(route: Route, role: RoleId, ctx: EngineContext): n
   return (pricing ? blendedPrice(pricing) * TASK_PER_TOKEN_PRICE : UNKNOWN_TASK_COST) * EFFORT_SCALE[effort]
 }
 
-/** False when the cost of a custom model is only assumed, so it must not be quoted. */
-export function hasKnownCost(route: Route, ctx: EngineContext): boolean {
+// Extrapolated benchmark costs are useful for ranking, never for quoting a ratio.
+export function hasKnownCost(route: Route, role: RoleId, ctx: EngineContext): boolean {
   const custom = ctx.selection.customModels.find((c) => customKey(c.id) === route.accessId)
-  return custom ? custom.kind === 'api' && custom.pricing !== undefined : true
+  if (custom) return custom.kind === 'api' && custom.pricing !== undefined
+  return modelOf(route, ctx).taskCost?.[effortFor(route, role, ctx)] !== undefined
 }
 
-/**
- * Cost of using a bigger model than light work needs. Zero for demanding roles, where
- * quality decides. Subscriptions burn quota in about the same proportion as API prices,
- * a small separate quota burns faster, and a local model burns nothing. Counted in half
- * doublings: the costs come from benchmarks, so a few percent mean nothing.
- */
-export function wasteOf(route: Route, role: RoleId, ctx: EngineContext): Points {
+function effectiveBurn(route: Route, role: RoleId, ctx: EngineContext): number {
   const access = accessOf(route, ctx)
-  if (enoughFor(role, ctx) === 5 || access.kind === 'local') return 0
+  if (access.kind === 'local') return 0
   const quotaFactor = access.separateQuotas?.find((q) => q.pool === route.pool)?.drainFactor ?? 1
-  const cost = modelTaskCost(route, role, ctx) * quotaFactor
+  return modelTaskCost(route, role, ctx) * quotaFactor
+}
+
+/** Count half doublings, with a gentler penalty where quality matters most. */
+export function wasteOf(route: Route, role: RoleId, ctx: EngineContext): Points {
+  if (ctx.selection.budget === 'performance') return 0
+  const cost = effectiveBurn(route, role, ctx)
   const doublings = Math.log2(Math.max(cost, NEGLIGIBLE_TASK_COST) / NEGLIGIBLE_TASK_COST)
-  return (Math.round(2 * doublings) * POINTS_PER_DOUBLING) / 2
+  const points = enoughFor(role, ctx) === 5 ? 100 : POINTS_PER_DOUBLING
+  return (Math.round(2 * doublings) * points) / 2
 }
 
 function payPerUsePenalty(route: Route, role: RoleId, ctx: EngineContext): Points {
@@ -146,12 +148,20 @@ export function utilityOf(route: Route, role: RoleId, ctx: EngineContext): Point
   return utility
 }
 
-/** Lower price, then speed, then route ID. */
-export function tieBreak(a: Route, b: Route, ctx: EngineContext): number {
+export function tieBreak(a: Route, b: Route, role: RoleId, ctx: EngineContext): number {
   const [ma, mb] = [modelOf(a, ctx), modelOf(b, ctx)]
+  const bucket = (r: Route) => Math.round(Math.log2(Math.max(effectiveBurn(r, role, ctx), NEGLIGIBLE_TASK_COST)))
+  const price = (r: Route, m: ModelSpec) =>
+    accessOf(r, ctx).kind === 'local' ? 0 : m.pricing ? blendedPrice(m.pricing) : Infinity
   return (
-    blendedPrice(ma.pricing) - blendedPrice(mb.pricing) ||
+    Number(!!ma.deprecated) - Number(!!mb.deprecated) ||
+    Number(!!ma.supersededBy) - Number(!!mb.supersededBy) ||
+    Number(a.dispatch === 'manual') - Number(b.dispatch === 'manual') ||
+    costOf(a, ctx) - costOf(b, ctx) ||
+    bucket(a) - bucket(b) ||
+    Number(b.dispatch === 'native') - Number(a.dispatch === 'native') ||
     mb.capabilities.speed - ma.capabilities.speed ||
+    price(a, ma) - price(b, mb) ||
     compareIds(a.id, b.id)
   )
 }
@@ -160,7 +170,7 @@ export const byUtility = (role: RoleId, ctx: EngineContext) => (a: Route, b: Rou
   utilityOf(b, role, ctx) - utilityOf(a, role, ctx) ||
   // Equally useful and equally cheap: take the stronger model.
   (enoughFor(role, ctx) === 5 ? 0 : routeFit(b, role, ctx) - routeFit(a, role, ctx)) ||
-  tieBreak(a, b, ctx)
+  tieBreak(a, b, role, ctx)
 
 /** The dimension that contributes most to this model's fit. */
 export function leadingDimension(route: Route, role: RoleId, ctx: EngineContext): { dimension: Dim; rating: Rating } {

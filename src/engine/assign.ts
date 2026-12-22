@@ -6,8 +6,6 @@ import { byUtility, costOf, hasKnownCost, leadingDimension, modelTaskCost, model
 
 /** Best-utility routes that always enter the search, whatever their pool. */
 const TOP_CANDIDATES = 4
-/** Upper bound per role once every other quota pool is represented. */
-const MAX_CANDIDATES = 8
 /** Plan-wide margin, out of 10,000, under which two choices are a close call. */
 export const CLOSE_CALL_POINTS = 250
 /** Drain and capacity are stored ×10, so dividing by 25 equals 4 × overload². */
@@ -46,23 +44,22 @@ export function candidatesFor(role: AuthorRoleId, ctx: EngineContext): RoleCandi
   return { role, eligible, qualified, searched, excluded }
 }
 
-/**
- * The top routes by utility, plus the best route of each other quota pool. A route
- * that looks mediocre for one role can still win the plan, because it leaves a
- * scarce quota to another role. Pools without a limit never compete for quota, so
- * only the best of them matters.
- */
+// In utility order only a new minimum drain can improve a finite pool's contribution.
 function searchCandidates(qualified: Route[], ctx: EngineContext): Route[] {
-  const kept = new Set(qualified.slice(0, TOP_CANDIDATES))
-  const quotaOf = (r: Route) => (poolCapacity(r.pool, ctx) === Infinity ? 'unlimited' : r.pool)
-  const pools = new Set([...kept].map(quotaOf))
-  for (const route of qualified) {
-    if (kept.size === MAX_CANDIDATES) break
-    if (pools.has(quotaOf(route))) continue
-    pools.add(quotaOf(route))
-    kept.add(route)
-  }
-  return qualified.filter((r) => kept.has(r))
+  const minimum = new Map<string, number>()
+  let unlimited = false
+  return qualified.filter((route, index) => {
+    const top = index < TOP_CANDIDATES
+    if (poolCapacity(route.pool, ctx) === Infinity) {
+      const first = !unlimited
+      unlimited = true
+      return top || first
+    }
+    const drain = entryOf(route, ctx).drain
+    if (drain >= (minimum.get(route.pool) ?? Infinity)) return top
+    minimum.set(route.pool, drain)
+    return true
+  })
 }
 
 interface SearchSlot {
@@ -293,12 +290,15 @@ export function reasonsFor({ candidates, primary, source }: RoleDecision, ctx: E
     utilityOf(primary, role, ctx) > utilityOf(strongest, role, ctx) &&
     modelValue(primary, role, ctx) > modelValue(strongest, role, ctx) &&
     wasteOf(primary, role, ctx) < wasteOf(strongest, role, ctx)
-  const timesCheaper = modelTaskCost(strongest, role, ctx) / modelTaskCost(primary, role, ctx)
+  const known = (r: Route) => hasKnownCost(r, role, ctx)
+  const taskCost = (r: Route) => modelTaskCost(r, role, ctx)
+  const ratio = taskCost(strongest) / taskCost(primary)
   // Never call a paid model cheaper than an included one. Local work has no price per task.
   const comparable =
-    kind !== 'local' && (kind !== 'api' || isPaidPerUse(strongest, ctx)) && hasKnownCost(primary, ctx) && hasKnownCost(strongest, ctx)
-  if (savesUsage && comparable && timesCheaper >= 1.5 && Number.isFinite(timesCheaper)) {
-    reasons.push({ kind: 'good-enough', insteadOfRouteId: strongest.id, timesCheaper: Math.round(timesCheaper) })
+    kind !== 'local' && (kind !== 'api' || isPaidPerUse(strongest, ctx)) && known(primary) && known(strongest)
+  if (savesUsage && comparable && ratio >= 1.5 && Number.isFinite(ratio)) {
+    const timesCheaper = ratio < 3 ? Math.round(ratio * 10) / 10 : Math.round(ratio)
+    reasons.push({ kind: 'good-enough', insteadOfRouteId: strongest.id, timesCheaper })
   }
 
   // `qualified` is sorted by utility, and the search keeps the first of equal plans. If the
@@ -308,7 +308,9 @@ export function reasonsFor({ candidates, primary, source }: RoleDecision, ctx: E
     reasons.push({ kind: 'spares-quota', pool: top.pool, insteadOfRouteId: top.id })
   }
   const pricier = qualified.find(
-    (r) => isPaidPerUse(r, ctx) && fit(r) > fit(primary) && costOf(r, ctx) > costOf(primary, ctx) && utilityOf(r, role, ctx) <= utilityOf(primary, role, ctx),
+    (r) => isPaidPerUse(r, ctx) && fit(r) > fit(primary) && costOf(r, ctx) > costOf(primary, ctx) &&
+      utilityOf(r, role, ctx) <= utilityOf(primary, role, ctx) &&
+      (kind !== 'api' || (known(primary) && known(r) && taskCost(primary) < taskCost(r))),
   )
   if (pricier) reasons.push({ kind: 'avoids-cost', insteadOfRouteId: pricier.id })
   else if (kind !== 'api' && (qualified.some((r) => isPaidPerUse(r, ctx)) || (kind === 'local' && savesUsage))) reasons.push({ kind: 'no-marginal-cost', access: kind })

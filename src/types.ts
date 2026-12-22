@@ -77,6 +77,7 @@ export interface ModelSpec {
   taskCost?: Partial<Record<Effort, number>>
   /** Approximate download size for local models. */
   sizeGb?: number
+  supersededBy?: string
   deprecated?: { retiresOn: string; note: string }
   evidence: ModelEvidence
 }
@@ -257,6 +258,7 @@ export type Reason =
   | { kind: 'spares-quota'; pool: string; insteadOfRouteId: string }
   | { kind: 'no-marginal-cost'; access: 'subscription' | 'free' | 'local' }
   | { kind: 'avoids-cost'; insteadOfRouteId: string }
+  /** Ratio of the alternative's task cost to the selected route's. */
   | { kind: 'good-enough'; insteadOfRouteId: string; timesCheaper: number }
 
 export type ExclusionReason =

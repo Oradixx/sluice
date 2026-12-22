@@ -79,7 +79,7 @@ export function explainReason(reason: Reason, plan: OrchestrationPlan): string {
         local: 'Runs on your own hardware, so it adds no usage cost.',
       }[reason.access]
     case 'good-enough':
-      return `Good enough for this role. A task costs about 1/${reason.timesCheaper} as much as with ${model(reason.insteadOfRouteId)}.`
+      return `Good enough for this role. A task with ${model(reason.insteadOfRouteId)} costs about ${reason.timesCheaper}× as much.`
     case 'avoids-cost':
       return `Avoids the pay-per-use cost of ${name(reason.insteadOfRouteId)}.`
   }

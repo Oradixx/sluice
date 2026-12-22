@@ -20,7 +20,7 @@ const tableRows = (markdown: string) => markdown.split('\n').filter((l) => l.sta
 describe('instructions', () => {
   it('sit between exactly one pair of markers', () => {
     for (const { instructions } of everyExport) {
-      expect(instructions.content.startsWith('<!-- sluice:start v1 catalog=2026-12-19 -->\n')).toBe(true)
+      expect(instructions.content.startsWith('<!-- sluice:start v1 catalog=2026-12-22 -->\n')).toBe(true)
       expect(instructions.content.trimEnd().endsWith('<!-- sluice:end -->')).toBe(true)
       expect(instructions.content.match(/<!-- sluice:/g)).toHaveLength(2)
     }
@@ -55,7 +55,7 @@ describe('instructions', () => {
     expect(text('claude-code')).toMatch(/agent `sluice-\w+` \(`claude-/)
     expect(text('claude-code')).toContain('`gpt-6.3-astra` with Codex CLI')
     expect(text('opencode')).toContain('`openai/gpt-6.3-astra`')
-    expect(text('opencode')).toContain('`claude-agent/fable`')
+    expect(text('opencode')).toContain('`claude-agent/opus`')
     expect(text('generic')).toContain('by manual handoff')
   })
 
@@ -133,11 +133,11 @@ describe('JSON', () => {
   it('is portable and agrees with the plan', () => {
     const plan = optimize(select({ harness: 't3-code' }))
     const data = JSON.parse(buildExportArtifacts(plan).json.content)
-    expect(data).toMatchObject({ schemaVersion: 1, catalogDate: '2026-12-19', status: 'ready', harness: { id: 't3-code' } })
+    expect(data).toMatchObject({ schemaVersion: 1, catalogDate: '2026-12-22', status: 'ready', harness: { id: 't3-code' } })
     expect(data.roles.map((r: { role: string; primary: { model: string } }) => [r.role, r.primary.model])).toEqual(
       plan.assignments.map((a) => [a.role, a.primary.modelId]),
     )
-    expect(data.roles[0].primary).toMatchObject({ instance: 'antigravity', effortOption: 'thought_level', effort: 'medium' })
+    expect(data.roles[0].primary).toMatchObject({ instance: 'claudeAgent', effortOption: 'effort', effort: 'medium' })
   })
 })
 

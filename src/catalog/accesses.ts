@@ -27,7 +27,7 @@ export function accessEntry(
   }
 }
 
-const CLAUDE_CORE = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+const CLAUDE_CORE = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLAUDE_ALL = ['claude-fable-5-2', ...CLAUDE_CORE]
 const GPT_ALL = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']
 const GEMINI_ALL = ['gemini-4-carbon', 'gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen']
@@ -36,6 +36,7 @@ const GOOGLE_CLAUDE = ['claude-opus-5-5', 'claude-sonnet-5-5']
 const GOOGLE_PAID = [...GEMINI_ALL, ...GOOGLE_CLAUDE]
 const GEMINI_FREE = ['gemini-helium', 'gemini-4-hydrogen']
 const COPILOT_PRO = [
+  'claude-sonnet-5-6',
   'claude-sonnet-5-5',
   'claude-haiku-5-5',
   'gemini-helium',
@@ -45,6 +46,7 @@ const COPILOT_PRO = [
 ]
 const COPILOT_PRO_PLUS = [
   ...COPILOT_PRO,
+  'claude-opus-5-6',
   'claude-opus-5-5',
   'claude-fable-5-2',
   'gpt-6.3-astra',
@@ -56,7 +58,9 @@ const COPILOT_PRO_PLUS = [
 /** Copilot writes Claude versions with a dot, in its CLI and in OpenCode. */
 const COPILOT_IDS = {
   'claude-fable-5-2': 'claude-fable-5.2',
+  'claude-opus-5-6': 'claude-opus-5.6',
   'claude-opus-5-5': 'claude-opus-5.5',
+  'claude-sonnet-5-6': 'claude-sonnet-5.6',
   'claude-sonnet-5-5': 'claude-sonnet-5.5',
   'claude-haiku-5-5': 'claude-haiku-5.5',
 }

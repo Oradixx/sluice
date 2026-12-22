@@ -154,10 +154,14 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
  * exception: any protected route that passes the role's hard filters may step in.
  */
 function candidateRoutes(a: Assignment, { sensitiveInput }: SimulationScenario): Route[] {
-  const listed = [a.primary, ...a.fallbacks.map((f) => f.route)]
+  const listed = a.fallbacks.map((f) => f.route)
   if (!sensitiveInput) return listed
+  // usable() removes only the failed route on an outage, or its entire pool on exhaustion.
+  const qualified = a.fallbacks.filter((f) => !f.degraded).map((f) => f.route)
+  const degraded = a.fallbacks.filter((f) => f.degraded).map((f) => f.route)
+  const extra = a.alternatives.map((x) => x.route).filter((r) => !listed.includes(r))
   const belowFloor = a.excluded.filter((x) => x.reasons.every((r) => r.kind === 'quality-floor')).map((x) => x.route)
-  return [...listed, ...a.alternatives.map((x) => x.route), ...belowFloor]
+  return [...qualified, ...extra, ...degraded, ...belowFloor.filter((r) => !listed.includes(r))]
 }
 
 function whySkipped(primary: Route, scenario: SimulationScenario, protectedIds: Set<string>): string {

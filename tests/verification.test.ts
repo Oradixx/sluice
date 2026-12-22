@@ -9,7 +9,7 @@ const stack = ['claude-max', 'chatgpt-plus', 'google-ai-pro', 'deepseek-api', 'l
 
 const modelsOf = (accessId: string) => ACCESS_BY_ID.get(accessId)!.models.map((m) => m.modelId)
 
-describe('verified catalog facts (2026-12-19)', () => {
+describe('verified catalog facts (2026-12-22)', () => {
   it('Mistral Large 4 accepts low, medium and high, and cites the Mistral reasoning docs', () => {
     const m = MODEL_BY_ID.get('mistral-large-4-0')!
     expect(m.efforts).toEqual(['low', 'medium', 'high'])
@@ -27,6 +27,16 @@ describe('verified catalog facts (2026-12-19)', () => {
       expect(modelsOf(id)).not.toContain('claude-fable-5-2')
     }
     expect(modelsOf('antigravity-free')).toEqual(['gemini-helium', 'gemini-4-hydrogen'])
+  })
+
+  it.each(['opus', 'sonnet'])('retains the previous Claude %s with its successor', (name) => {
+    const next = `claude-${name}-5-6`
+    const old = `claude-${name}-5-5`
+    expect(MODEL_BY_ID.get(old)?.supersededBy).toBe(next)
+    expect(modelsOf('claude-pro')).toEqual(expect.arrayContaining([old, next]))
+    expect(modelsOf('copilot-pro').includes(next)).toBe(name === 'sonnet')
+    expect(modelsOf('copilot-pro-plus')).toContain(next)
+    expect(modelsOf('google-ai-pro')).not.toContain(next)
   })
 
   it('Claude Pro excludes Fable, which needs usage credits there', () => {
@@ -89,7 +99,7 @@ describe('exported model IDs and efforts are ones the provider accepts', () => {
   })
 
   it('keeps the hyphen for Claude outside Copilot', () => {
-    expect(exported('t3-code', ['claude-pro'])).toContain('claude-opus-5-5')
+    expect(exported('t3-code', ['claude-pro'])).toContain('claude-opus-5-6')
     expect(exported('antigravity', ['google-ai-pro'])).toContain('claude-opus-5-5')
   })
 

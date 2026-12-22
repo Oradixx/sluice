@@ -1,6 +1,6 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
 import type { Assignment, AuthorRoleId, Family, OrchestrationPlan, ReviewMatrixEntry, Route, UserSelection } from '../types.ts'
-import { type EngineContext, compareIds } from './context.ts'
+import { type EngineContext, buildContext, compareIds } from './context.ts'
 import { effortFor, targetEffort } from './effort.ts'
 import { isEligible } from './eligibility.ts'
 import { includedQuotaFirst } from './fallbacks.ts'
@@ -9,6 +9,12 @@ import { byUtility, routeFit } from './score.ts'
 /** Depends on hard filters only, so a pin can add an author family but never remove a reviewer. */
 export function reviewCandidates(ctx: EngineContext): Route[] {
   return ctx.routes.filter((r) => isEligible(r, 'review', ctx)).sort(byUtility('review', ctx))
+}
+
+function meetsReviewFloor(candidates: Route[], ctx: EngineContext) {
+  const fit = (r: Route) => routeFit(r, 'review', ctx)
+  const floor = Math.max(...candidates.map(fit)) - ROLE_BY_ID.review.floorSlack
+  return (r: Route) => fit(r) >= floor
 }
 
 /**
@@ -23,15 +29,13 @@ export function buildReviewMatrix(assignments: Assignment[], candidates: Route[]
     }
   }
 
-  const fit = (r: Route) => routeFit(r, 'review', ctx)
-  const floor = Math.max(...candidates.map(fit)) - ROLE_BY_ID.review.floorSlack
-
+  const strong = meetsReviewFloor(candidates, ctx)
   return [...rolesByFamily]
     .sort(([a], [b]) => compareIds(a, b))
     .map(([authorFamily, roles]) => {
       const cross = candidates.filter((r) => r.family !== authorFamily)
       const independent = cross.length > 0
-      const reviewers = pickReviewers(independent ? cross : candidates, ctx.selection, (r) => fit(r) >= floor)
+      const reviewers = pickReviewers(independent ? cross : candidates, ctx.selection, strong)
       const ownsOtherFamily = ctx.routes.some((r) => r.family !== authorFamily)
       return {
         authorFamily,
@@ -40,7 +44,7 @@ export function buildReviewMatrix(assignments: Assignment[], candidates: Route[]
         effort: reviewers[0] ? effortFor(reviewers[0], 'review', ctx) : targetEffort('review', ctx),
         independent,
         status: independent ? 'independent' : ownsOtherFamily ? 'blocked' : reviewers.length > 0 ? 'same-family' : 'none',
-        weak: independent && fit(reviewers[0]!) < floor,
+        weak: independent && !strong(reviewers[0]!),
       }
     })
 }
@@ -51,18 +55,18 @@ export function buildReviewMatrix(assignments: Assignment[], candidates: Route[]
  */
 export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family): Route[] {
   const cleared = new Set(plan.protectedLane.map((r) => r.id))
-  const listed = plan.review.find((r) => r.authorFamily === authorFamily)?.reviewers ?? []
-  const ranked = [...new Map([...listed, ...plan.reviewCandidates].map((r) => [r.id, r])).values()].filter((r) => cleared.has(r.id))
+  const strong = meetsReviewFloor(plan.reviewCandidates, buildContext(plan.selection))
+  const ranked = plan.reviewCandidates.filter((r) => cleared.has(r.id))
   const cross = ranked.filter((r) => r.family !== authorFamily)
-  if (cross.length > 0) return pickReviewers(cross, plan.selection)
-  return plan.selection.requireIndependentReview ? [] : pickReviewers(ranked, plan.selection)
+  if (!cross.length && plan.selection.requireIndependentReview) return []
+  return pickReviewers(cross.length ? cross : ranked, plan.selection, strong)
 }
 
-/** The best reviewer, plus a backup in another quota pool when there is one. */
-function pickReviewers(ranked: Route[], selection: UserSelection, strong: (r: Route) => boolean = () => true): Route[] {
-  const [first, ...rest] = ranked
+/** The best reviewer, plus a backup from another pool when quality permits. */
+function pickReviewers(ranked: Route[], selection: UserSelection, strong: (r: Route) => boolean): Route[] {
+  const [first, ...rest] = [...ranked.filter(strong), ...ranked.filter((r) => !strong(r))]
   if (!first) return []
   const otherPool = rest.filter((r) => r.pool !== first.pool)
-  const backup = includedQuotaFirst(otherPool, first, selection, strong).find(strong) ?? otherPool[0] ?? rest[0]
+  const backup = includedQuotaFirst(otherPool, first, selection, strong).find(strong) ?? rest.find(strong) ?? otherPool[0] ?? rest[0]
   return backup ? [first, backup] : [first]
 }

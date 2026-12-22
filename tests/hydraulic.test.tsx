@@ -20,6 +20,13 @@ afterEach(() => {
   history.replaceState(null, '', '/')
 })
 
+// Allow the orchestrator to switch providers when its model also runs complex work.
+const failover = { ...DEFAULT_SELECTION, harness: 't3-code' as const }
+function renderFailover() {
+  saveSelection(failover)
+  render(<App />)
+}
+
 function renderExample() {
   const view = render(<App />)
   fireEvent.click(screen.getByText(/Explore the balanced team preset/))
@@ -96,24 +103,24 @@ describe('sluice gates', () => {
     expect(document.querySelector('.node.active')).toBeNull()
   })
 
-  test('the Design gate closes and reopens although it shares its model with the orchestrator', () => {
+  test('the Complex coding gate closes and reopens although it shares its model with the orchestrator', () => {
     const plan = optimize(DEFAULT_SELECTION)
     const primary = (role: string) => plan.assignments.find((a) => a.role === role)!.primary.id
-    expect(primary('design')).toBe(primary('orchestrator'))
+    expect(primary('complex')).toBe(primary('orchestrator'))
     renderExample()
     for (let turn = 0; turn < 2; turn++) {
-      fireEvent.click(gate('Design & UI'))
+      fireEvent.click(gate('Complex coding'))
       expect(checked('Primary unavailable')).toBe(true)
-      expect(gate('Design & UI').getAttribute('aria-pressed')).toBe('true')
-      expect(gate('Design & UI').title).toBe('Reopen the Design & UI gate')
-      fireEvent.click(gate('Design & UI'))
+      expect(gate('Complex coding').getAttribute('aria-pressed')).toBe('true')
+      expect(gate('Complex coding').title).toBe('Reopen the Complex coding gate')
+      fireEvent.click(gate('Complex coding'))
       expect(checked('Primary unavailable')).toBe(false)
-      expect(gate('Design & UI').getAttribute('aria-pressed')).toBe('false')
+      expect(gate('Complex coding').getAttribute('aria-pressed')).toBe('false')
     }
   })
 
   test('a quota outage does not pretend that a click reopens the gate', () => {
-    renderExample()
+    renderFailover()
     fireEvent.click(screen.getByText('Task simulator'))
     fireEvent.click(screen.getByLabelText('Quota exhausted'))
     fireEvent.click(screen.getByText('Simulate'))
@@ -133,7 +140,7 @@ describe('sluice gates', () => {
   })
 
   test('the trace flows only while it plays', () => {
-    renderExample()
+    renderFailover()
     fireEvent.click(gate('Complex coding'))
     fireEvent.click(screen.getByText('Step'))
     expect(document.querySelector('path.trace')).toBeTruthy()
@@ -189,10 +196,10 @@ describe('simulation state', () => {
   })
 
   test('the inspector separates the planned primary from the active fallback', () => {
-    renderExample()
+    renderFailover()
     fireEvent.click(gate('Complex coding'))
     fireEvent.click(document.getElementById('role:complex')!)
-    const plan = optimize(DEFAULT_SELECTION)
+    const plan = optimize(failover)
     const run = simulate(plan, SAMPLE_TASKS[0].text, { primaryUnavailable: true })
     const current = screen.getByLabelText('Current simulation')
     const terms = [...current.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent])
@@ -305,7 +312,7 @@ describe('views and remedies', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
     fireEvent.click(screen.getByRole('button', { name: 'Local models' }))
     expect(screen.queryByRole('checkbox', { name: 'Claude Pro' })).toBeNull()
-    expect(screen.getByText('3 models · 1 family')).toBeTruthy()
+    expect(screen.getByText('5 models · 1 family')).toBeTruthy()
     expect(document.querySelector<HTMLElement>('.wordmark')?.dataset.families).toBe('anthropic')
   })
 })
@@ -320,7 +327,7 @@ describe('table geometry', () => {
   })
 
   test('every canonical node and edge has a place, and a run drains the other lanes', () => {
-    const plan = optimize(DEFAULT_SELECTION)
+    const plan = optimize(failover)
     const map = layoutMap({ width: 1100, lane: 80, fallbacks: true }, () => 'medium')
     const graph = layoutGraph(plan)
     for (const n of graph.nodes) expect(map.boxes[n.id], n.id).toBeTruthy()

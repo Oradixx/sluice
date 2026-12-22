@@ -3,7 +3,8 @@ import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MOD
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
-import { fitOf, roleWeights } from '../src/engine/score.ts'
+import { buildContext } from '../src/engine/context.ts'
+import { byUtility, fitOf, roleWeights } from '../src/engine/score.ts'
 import type { AuthorRoleId, BudgetMode, OrchestrationPlan, PrivacyMode, Route, UserSelection } from '../src/types.ts'
 import { contextOf, custom, flatRatings, seeded, select, violatesPolicy } from './helpers.ts'
 
@@ -105,7 +106,7 @@ function violations(plan: OrchestrationPlan): string[] {
 
 describe('catalog', () => {
   it('holds the contracted entries', () => {
-    expect(MODELS).toHaveLength(19)
+    expect(MODELS).toHaveLength(21)
     expect(ACCESSES).toHaveLength(21)
     expect(GOALS).toHaveLength(7)
     expect(ROLES).toHaveLength(9)
@@ -319,8 +320,8 @@ describe('constraints', () => {
 
   it('flags a stale catalog from the date it is given', () => {
     const stale = (today: string) => optimize(select(), { today }).diagnostics.warnings.some((w) => w.code === 'CATALOG_STALE')
-    expect(stale('2027-03-19')).toBe(false) // day 90
-    expect(stale('2027-03-20')).toBe(true)
+    expect(stale('2027-03-22')).toBe(false) // day 90
+    expect(stale('2027-03-23')).toBe(true)
   })
 
   it('reports a pin below the floor, and keeps an ineligible pin for later', () => {
@@ -362,4 +363,22 @@ describe('custom models', () => {
     expect(plan.selection.customModels).toEqual([])
     expect(plan.assignments).toEqual([])
   })
+})
+
+it('orders every pair consistently with the sorted catalog for every goal, role and budget', () => {
+  for (const { id: goal } of GOALS) for (const budget of BUDGET) {
+    const ctx = buildContext(select({ accessIds: ACCESS_IDS, goal, budget }))
+    for (const { id: role } of ROLES) {
+      const compare = byUtility(role, ctx)
+      const ordered = [...ctx.routes].sort(compare)
+      // A strict total order agrees with every pair in the sequence, including non-neighbours.
+      for (const [i, a] of ordered.entries()) {
+        for (const [j, b] of ordered.entries()) {
+          if (Math.sign(compare(a, b)) !== Math.sign(i - j)) {
+            throw new Error(`${goal}/${budget}/${role}: ${a.id} vs ${b.id}`)
+          }
+        }
+      }
+    }
+  }
 })

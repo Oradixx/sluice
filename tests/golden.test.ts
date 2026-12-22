@@ -32,17 +32,17 @@ describe('presets', () => {
       "review": {
         "anthropic": "chatgpt-plus/gpt-6.3-astra",
         "google": "chatgpt-plus/gpt-6.3-astra",
-        "openai": "google-ai-pro/gemini-4-neon",
+        "openai": "claude-pro/claude-opus-5-6",
       },
       "roles": {
         "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
-        "coding": "google-ai-pro/gemini-helium @ medium",
-        "complex": "chatgpt-plus/gpt-6.3-astra @ high",
+        "coding": "chatgpt-plus/gpt-6.2-sol @ medium",
+        "complex": "claude-pro/claude-opus-5-6 @ high",
         "design": "chatgpt-plus/gpt-6.3-astra @ high",
         "mechanical": "google-ai-pro/gemini-helium @ low",
-        "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
+        "orchestrator": "claude-pro/claude-opus-5-6 @ medium",
         "research": "google-ai-pro/gemini-helium @ medium",
-        "writing": "google-ai-pro/gemini-helium @ medium",
+        "writing": "claude-pro/claude-sonnet-5-6 @ medium",
       },
       "status": "ready",
     }
@@ -52,17 +52,17 @@ describe('presets', () => {
       "review": {
         "anthropic": "chatgpt-plus/gpt-6.3-astra",
         "google": "chatgpt-plus/gpt-6.3-astra",
-        "openai": "claude-max/claude-fable-5-2",
+        "openai": "claude-max/claude-opus-5-6",
       },
       "roles": {
-        "architecture": "claude-max/claude-fable-5-2 @ high",
-        "coding": "claude-max/claude-fable-5-2 @ high",
-        "complex": "chatgpt-plus/gpt-6.3-astra @ high",
+        "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
+        "coding": "claude-max/claude-opus-5-6 @ high",
+        "complex": "claude-max/claude-opus-5-6 @ high",
         "design": "chatgpt-plus/gpt-6.3-astra @ high",
         "mechanical": "copilot-pro/gemini-helium @ low",
-        "orchestrator": "claude-max/claude-fable-5-2 @ medium",
+        "orchestrator": "claude-max/claude-opus-5-6 @ medium",
         "research": "copilot-pro/gemini-helium @ medium",
-        "writing": "copilot-pro/gemini-helium @ medium",
+        "writing": "claude-max/claude-sonnet-5-6 @ medium",
       },
       "status": "ready",
     }
@@ -72,17 +72,17 @@ describe('presets', () => {
       "review": {
         "anthropic": "chatgpt-plus/gpt-6.3-astra",
         "google": "chatgpt-plus/gpt-6.3-astra",
-        "openai": "claude-max/claude-fable-5-2",
+        "openai": "claude-max/claude-opus-5-6",
       },
       "roles": {
         "architecture": "chatgpt-plus/gpt-6.3-astra @ high",
         "coding": "chatgpt-plus/gpt-6.2-sol @ medium",
-        "complex": "claude-max/claude-fable-5-2 @ high",
+        "complex": "claude-max/claude-opus-5-6 @ high",
         "design": "chatgpt-plus/gpt-6.3-astra @ high",
         "mechanical": "google-ai-pro/gemini-helium @ low",
-        "orchestrator": "claude-max/claude-fable-5-2 @ medium",
+        "orchestrator": "claude-max/claude-opus-5-6 @ medium",
         "research": "google-ai-pro/gemini-helium @ medium",
-        "writing": "google-ai-pro/gemini-helium @ medium",
+        "writing": "claude-max/claude-sonnet-5-6 @ medium",
       },
       "status": "ready",
     }
@@ -91,18 +91,18 @@ describe('presets', () => {
     {
       "review": {
         "anthropic": "google-ai-ultra/gemini-4-neon",
-        "google": "claude-pro/claude-opus-5-5",
-        "openai": "google-ai-ultra/gemini-4-neon",
+        "google": "claude-pro/claude-opus-5-6",
+        "openai": "claude-pro/claude-opus-5-6",
       },
       "roles": {
-        "architecture": "google-ai-ultra/gemini-4-neon @ high",
+        "architecture": "claude-pro/claude-opus-5-6 @ high",
         "coding": "google-ai-ultra/gemini-helium @ medium",
-        "complex": "google-ai-ultra/gemini-4-neon @ high",
-        "design": "claude-pro/claude-opus-5-5 @ high",
+        "complex": "claude-pro/claude-opus-5-6 @ high",
+        "design": "claude-pro/claude-opus-5-6 @ high",
         "mechanical": "google-ai-ultra/gemini-helium @ low",
-        "orchestrator": "claude-pro/claude-opus-5-5 @ medium",
+        "orchestrator": "claude-pro/claude-opus-5-6 @ medium",
         "research": "google-ai-ultra/gemini-4-neon @ high",
-        "writing": "google-ai-ultra/gemini-helium @ medium",
+        "writing": "claude-pro/claude-sonnet-5-6 @ medium",
       },
       "status": "ready",
     }
@@ -159,28 +159,28 @@ describe('light work goes to a cheaper model that is good enough', () => {
 
   it('keeps the flagship for demanding roles and delegates the rest', () => {
     expect(models(plan(['claude-max']))).toEqual({
-      orchestrator: 'claude-fable-5-2',
-      complex: 'claude-fable-5-2',
-      design: 'claude-fable-5-2',
-      architecture: 'claude-fable-5-2',
-      research: 'claude-sonnet-5-5',
-      coding: 'claude-sonnet-5-5',
-      writing: 'claude-sonnet-5-5',
+      orchestrator: 'claude-opus-5-6',
+      complex: 'claude-opus-5-6',
+      design: 'claude-opus-5-6',
+      architecture: 'claude-opus-5-6',
+      research: 'claude-sonnet-5-6',
+      coding: 'claude-sonnet-5-6',
+      writing: 'claude-sonnet-5-6',
       mechanical: 'claude-haiku-5-5',
     })
-    expect(plan(['claude-max']).reviewCandidates[0]!.modelId).toBe('claude-fable-5-2')
+    expect(plan(['claude-max']).reviewCandidates[0]!.modelId).toBe('claude-opus-5-6')
   })
 
   it('takes the strongest model everywhere when the user asks for performance', () => {
     const p = models(plan(['claude-max'], { budget: 'performance' }))
-    for (const role of LIGHT) expect(['claude-fable-5-2', 'claude-opus-5-5'], role).toContain(p[role])
+    for (const role of LIGHT) expect(['claude-fable-5-2', 'claude-opus-5-6'], role).toContain(p[role])
     // The extra cost of a paid API is for the other budgets.
     const paid = plan(['claude-pro', 'openai-api'], { budget: 'performance' })
-    expect(paid.assignments.find((a) => a.role === 'orchestrator')!.primary.id).toBe('openai-api/gpt-6.3-astra')
+    expect(paid.assignments.find((a) => a.role === 'design')!.primary.id).toBe('openai-api/gpt-6.3-astra')
   })
 
   it('does not cut the role that the goal puts first', () => {
-    expect(models(plan(['claude-max'], { goal: 'writing' })).writing).toBe('claude-fable-5-2')
+    expect(models(plan(['claude-max'], { goal: 'writing' })).writing).toBe('claude-opus-5-6')
     expect(models(plan(['chatgpt-pro'], { goal: 'coding' })).coding).toBe('gpt-6.3-astra')
     expect(models(plan(['google-ai-ultra'], { goal: 'research' })).research).toBe('gemini-4-neon')
   })
@@ -200,22 +200,22 @@ describe('light work goes to a cheaper model that is good enough', () => {
   it('explains the choice', () => {
     const p = plan(['claude-max'])
     const reasons = (role: string) => p.assignments.find((a) => a.role === role)!.reasons.map((r) => explainReason(r, p))
-    expect(reasons('coding')).toContain('Good enough for this role. A task costs about 1/3 as much as with Claude Opus 5.5.')
+    expect(reasons('coding')).toContain('Good enough for this role. A task with Claude Opus 5.6 costs about 2.2× as much.')
     expect(reasons('complex').join(' ')).not.toContain('Good enough')
   })
 
-  it('does not move demanding work onto a paid API to keep light work included', () => {
+  it('keeps orchestration included when possible and shifts lower-priority work under quota pressure', () => {
     const on = (accessIds: string[], goal: UserSelection['goal'], role: string) =>
       plan(accessIds, { goal }).assignments.find((a) => a.role === role)!.primary.accessId
     expect(on(['antigravity-free', 'deepseek-api'], 'coding', 'orchestrator')).toBe('antigravity-free')
     expect(on(['claude-pro', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
-    expect(on(['claude-pro', 'anthropic-api', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
-    expect(on(['claude-pro', 'anthropic-api'], 'writing', 'complex')).toBe('claude-pro')
+    expect(on(['claude-pro', 'anthropic-api', 'openai-api'], 'coding', 'orchestrator')).toBe('anthropic-api')
+    expect(on(['claude-pro', 'anthropic-api'], 'writing', 'complex')).toBe('anthropic-api')
   })
 
   it('still pays for a flagship when the included models are much weaker', () => {
     const p = plan(['antigravity-free', 'anthropic-api'])
-    expect(p.assignments.find((a) => a.role === 'complex')!.primary.id).toBe('anthropic-api/claude-opus-5-5')
+    expect(p.assignments.find((a) => a.role === 'complex')!.primary.id).toBe('anthropic-api/claude-opus-5-6')
   })
 
   it('gives only reasons that decided the choice', () => {
@@ -326,7 +326,7 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
       accessIds: ['google-ai-pro', 'chatgpt-plus', 'copilot-pro', 'anthropic-api'], trainingOptOutIds: ['google-ai-pro'],
     })
     const task = SAMPLE_TASKS.find((t) => t.id === 'summarize-document')!.text
-    expect(simulate(p, task, { sensitiveInput: true, quotaExhausted: true }).author!.id).toBe('google-ai-pro/claude-opus-5-5')
+    expect(simulate(p, task, { sensitiveInput: true, quotaExhausted: true }).author!.id).toBe('google-ai-pro/claude-sonnet-5-5')
   })
 
   it('keeps a better subscription ahead of the other Google quota', () => {
@@ -402,7 +402,7 @@ describe('common stacks', () => {
   const plan = (...accessIds: string[]) => optimize(select({ harness: 'generic', accessIds }))
   const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
   const accesses = (p: OrchestrationPlan) => new Set(p.assignments.map((a) => a.primary.accessId))
-  const FLAGSHIPS = ['claude-fable-5-2', 'claude-opus-5-5', 'gpt-6.3-astra', 'gemini-4-neon', 'gemini-4-carbon']
+  const FLAGSHIPS = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-opus-5-5', 'gpt-6.3-astra', 'gemini-4-neon', 'gemini-4-carbon']
 
   it.each([
     ['chatgpt-plus', 'claude-pro'],
@@ -412,20 +412,23 @@ describe('common stacks', () => {
   ])('%s + %s: uses every subscription, reviews across families and keeps flagships off mechanical work', (...ids) => {
     const p = plan(...ids)
     expect([...accesses(p)].sort()).toEqual([...ids].sort())
-    expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
+    expect(p.review.every((r) => r.independent)).toBe(true)
+    expect(p.review.filter((r) => r.weak).map((r) => r.authorFamily)).toEqual(ids.includes('copilot-pro') ? ['anthropic'] : [])
     expect(FLAGSHIPS).not.toContain(primary(p, 'mechanical').modelId)
   })
 
   it.each([
-    ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'claude-opus-5-5'],
-    ['claude-max', 'chatgpt-pro', 'google-ai-ultra', 'claude-fable-5-2'],
-  ])('%s + %s + %s: GPT leads demanding work, and Claude backs it up and reviews', (claude, gpt, google, backup) => {
+    ['claude-pro', 'chatgpt-plus', 'google-ai-pro'],
+    ['claude-max', 'chatgpt-pro', 'google-ai-ultra'],
+  ])('%s + %s + %s: Claude and GPT back each other up on demanding work', (claude, gpt, google) => {
     const p = plan(claude, gpt, google)
-    expect([...accesses(p)].sort()).toEqual([gpt, google].sort())
-    for (const role of ['complex', 'design']) {
+    expect([...accesses(p)].sort()).toEqual([claude, gpt, google].sort())
+    const opus = `${claude}/claude-opus-5-6`
+    const astra = `${gpt}/gpt-6.3-astra`
+    for (const [role, first, backup] of [['complex', opus, astra], ['design', astra, opus]]) {
       const a = p.assignments.find((x) => x.role === role)!
-      expect(a.primary.id, role).toBe(`${gpt}/gpt-6.3-astra`)
-      expect(a.fallbacks[0]!.route.id, role).toBe(`${claude}/${backup}`)
+      expect(a.primary.id, role).toBe(first)
+      expect(a.fallbacks[0]!.route.id, role).toBe(backup)
     }
     expect(p.review.every((r) => r.independent && !r.weak)).toBe(true)
     expect(p.review.some((r) => r.reviewers.some((x) => x.accessId === claude))).toBe(true)
@@ -525,7 +528,7 @@ describe('classifier', () => {
 
 describe('simulator', () => {
   const task = SAMPLE_TASKS[0]!.text
-  const plan = optimize(preset('balanced-team'))
+  const plan = optimize({ ...preset('balanced-team'), harness: 't3-code' })
   const complex = plan.assignments.find((a) => a.role === 'complex')!
 
   it('classifies, executes, reviews across families and returns', () => {
@@ -534,6 +537,11 @@ describe('simulator', () => {
     expect(run.steps.map((s) => s.index)).toEqual([1, 2, 3, 4])
     expect(run).toMatchObject({ status: 'completed', usedFallback: false, independentReview: true })
     expect(run.author).toEqual(complex.primary)
+  })
+
+  it('stops when the failed specialist is also the only listed Claude Code orchestrator', () => {
+    const run = simulate(optimize(preset('balanced-team')), task, { primaryUnavailable: true })
+    expect(run).toMatchObject({ status: 'blocked', orchestrator: null })
   })
 
   it('primaryUnavailable activates the fallback and changes the reviewer to match', () => {

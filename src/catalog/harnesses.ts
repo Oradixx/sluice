@@ -68,8 +68,8 @@ const OC_CLAUDE = native({
   modelPrefix: 'claude-agent/',
   modelAliases: {
     'claude-fable-5-2': 'fable',
-    'claude-opus-5-5': 'opus',
-    'claude-sonnet-5-5': 'sonnet',
+    'claude-opus-5-6': 'opus',
+    'claude-sonnet-5-6': 'sonnet',
     'claude-haiku-5-5': 'haiku',
   },
   requirement: 'Signed in with `claude auth login`, then Claude Agent connected in OpenCode.',
