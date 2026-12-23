@@ -81,7 +81,9 @@ interface SearchResult {
  * quota to whichever role came first.
  */
 export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResult {
-  const active = slots.filter((s) => s.routes.length > 0)
+  // Visit single-choice slots first so pinned load tightens the bound without changing tie-break order.
+  const covered = slots.filter((s) => s.routes.length > 0)
+  const active = [...covered.filter((s) => s.routes.length === 1), ...covered.filter((s) => s.routes.length > 1)]
   const pools = [...new Set(active.flatMap((s) => s.routes.map((r) => r.pool)))]
   const capacity = pools.map((pool) => poolCapacity(pool, ctx))
   const load = pools.map(() => 0)

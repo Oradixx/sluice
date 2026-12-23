@@ -182,6 +182,18 @@ describe('5. pruning keeps the best plan', () => {
     expect(performance.now() - start).toBeLessThan(150)
   })
 
+  it('stays under 150 ms when high-drain pins share every access', () => {
+    const s = select({
+      accessIds: ACCESSES.map((a) => a.id),
+      goal: 'coding',
+      budget: 'balanced',
+      pinnedRoutes: { writing: 'google-ai-pro/claude-opus-5-5', orchestrator: 'copilot-pro/gemini-helium' },
+    })
+    const start = performance.now()
+    optimize(s)
+    expect(performance.now() - start).toBeLessThan(150)
+  })
+
   it.each([
     ['every access', ACCESSES.map((a) => a.id)],
     // Took over 200 ms when the search ignored that one role can overload a small quota.
