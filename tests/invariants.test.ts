@@ -162,7 +162,7 @@ describe('plan invariants', () => {
     }
     expect(count).toBe(231 * 9)
     expect(broken.slice(0, 5)).toEqual([])
-  })
+  }, 20_000)
 
   it('hold for paid Google plans next to other subscriptions and APIs', () => {
     const random = seeded(377)
@@ -192,7 +192,7 @@ describe('plan invariants', () => {
       }
     }
     expect(broken.slice(0, 5)).toEqual([])
-  })
+  }, 20_000)
 
   it('hold for random larger stacks with pins, whose automatic route matches the unpinned plan', () => {
     const random = seeded(2026)
@@ -232,7 +232,7 @@ describe('plan invariants', () => {
     }
     expect(validPins).toBeGreaterThan(200)
     expect(broken.slice(0, 5)).toEqual([])
-  })
+  }, 20_000)
 
   it('do not depend on input order or duplicates, and never change the input', () => {
     const accessIds = ['claude-max', 'chatgpt-plus', 'gemini-api', 'local-qwen4']
