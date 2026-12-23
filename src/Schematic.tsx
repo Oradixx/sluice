@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Hand, Pin, Plug, Terminal, TriangleAlert } from 'lucide-react'
 import { fallbackNode, laneLabel, ORCHESTRATOR_NODE, workNode, type layoutGraph } from './graph'
-import { accessLabel, DISPATCH_LABEL, familyLabel, modelLabel, routeLabel } from './engine'
+import { accessLabel, DISPATCH_LABEL, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
 import { classifyTask, NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
 import { FamilyMark } from './FamilyMark'
 import { ReviewMatrix } from './ReviewMatrix'
@@ -55,7 +55,8 @@ type Props = {
   playback?: Playback | undefined
   setPlayback: (next?: Playback | ((old?: Playback) => Playback | undefined)) => void
   plan: OrchestrationPlan
-  inspect: (id: string) => void
+  /** `from` names the clicked control when it is not the one `id` names. */
+  inspect: (id: string, from?: string) => void
   selected?: string | undefined
   /** Whether every backup loop shows. */
   show: boolean
@@ -263,7 +264,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
         className={classes('node reviewer', !route && 'empty', (!route || same) && 'warn', run && !reviewing && 'idle', activeId === id && 'active')}
         aria-pressed={selected === view}
         title={`Review of ${familyLabel(family)} work · ${route ? routeLabel(route) : 'No reviewer'}`}
-        onClick={() => inspect(view)}
+        onClick={() => inspect(view, id)}
       >
         {ring(id, map.captions[id])}
         <span className="role">
@@ -274,7 +275,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
         {route &&
           facts(
             route,
-            entry?.effort,
+            effortOn(plan, route, 'review'),
             same ? <em className="badge out">Same family</em> : step?.askFirst && <em className="badge ask">Asks first</em>,
           )}
       </button>

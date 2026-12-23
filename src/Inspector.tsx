@@ -3,6 +3,7 @@ import { X, Pin, ShieldCheck } from 'lucide-react'
 import { ROLE_BY_ID, MODEL_BY_ID, dispatchRule, customModel } from './catalog'
 import {
   routeLabel,
+  effortOn,
   explainEffect,
   explainExclusion,
   explainReason,
@@ -137,6 +138,7 @@ const REVIEW_STATUS: Record<ReviewMatrixEntry['status'], string> = {
 /** The basin where one family's work is reviewed, whichever roles wrote it. */
 export function ReviewInspector({
   family,
+  returnTo,
   modal,
   plan,
   run,
@@ -145,6 +147,8 @@ export function ReviewInspector({
   openCatalog,
 }: {
   family: Family
+  /** The clicked basin, when it is a repeat of the family's first one. */
+  returnTo?: string | undefined
   modal: boolean
   plan: OrchestrationPlan
   run?: SimulationResult
@@ -160,12 +164,12 @@ export function ReviewInspector({
   const writes = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)?.primary.family === family
   return (
     <Panel
-      basin={reviewBasin(family)}
+      basin={returnTo ?? reviewBasin(family)}
       modal={modal}
       title={`${familyLabel(family)} work`}
-      kind={'Reviewer' + (entry && entry.status !== 'independent' ? ' · ' + entry.status : '')}
+      kind={'Reviewer' + (!entry ? ' · simulation only' : entry.status !== 'independent' ? ' · ' + entry.status : '')}
       route={route}
-      effort={entry?.effort}
+      effort={route && effortOn(plan, route, 'review')}
       close={close}
     >
       {step && (
@@ -179,7 +183,7 @@ export function ReviewInspector({
                 {step.askFirst && <b className="badge ask">Payment approval required</b>}
               </dd>
             </div>
-            {step.route?.id !== planned?.id && (
+            {entry && step.route?.id !== planned?.id && (
               <div>
                 <dt>Planned review</dt>
                 <dd>{planned ? <Named route={planned} /> : 'No reviewer'}</dd>
@@ -191,14 +195,20 @@ export function ReviewInspector({
       )}
       <section>
         <h3>Who checks this work?</h3>
-        <p>{REVIEW_STATUS[entry?.status ?? 'none']}</p>
-        {entry?.weak && <p>This reviewer is much weaker than your best one.</p>}
-        {entry?.reviewers.map((r, i) => (
-          <div key={r.id}>
-            <strong>{i ? 'Next in line' : 'Preferred reviewer'}</strong>
-            <Named route={r} />
-          </div>
-        ))}
+        {entry ? (
+          <>
+            <p>{REVIEW_STATUS[entry.status]}</p>
+            {entry.weak && <p>This reviewer is much weaker than your best one.</p>}
+            {entry.reviewers.map((r, i) => (
+              <div key={r.id}>
+                <strong>{i ? 'Next in line' : 'Preferred reviewer'}</strong>
+                <Named route={r} />
+              </div>
+            ))}
+          </>
+        ) : (
+          <p>Your plan gives this family no work. This review exists only in the simulation.</p>
+        )}
         {warnings.map((w, i) => (
           <p key={i} className="alert">
             {w.message} {w.remedy}
@@ -211,17 +221,19 @@ export function ReviewInspector({
           <p>{dispatchRule(plan.selection.harness, route.accessId).requirement}</p>
         </section>
       )}
-      <section>
-        <h3>Roles that reach this basin</h3>
-        <div className="chips">
-          {entry?.roles.map((role) => (
-            <button key={role} onClick={() => inspect(role)}>
-              {ROLE_BY_ID[role].label}
-              {!writes(role) && ' (backup)'}
-            </button>
-          ))}
-        </div>
-      </section>
+      {entry && (
+        <section>
+          <h3>Roles that reach this basin</h3>
+          <div className="chips">
+            {entry.roles.map((role) => (
+              <button key={role} onClick={() => inspect(role)}>
+                {ROLE_BY_ID[role].label}
+                {!writes(role) && ' (backup)'}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <Evidence route={route} plan={plan} openCatalog={openCatalog} />
     </Panel>
   )

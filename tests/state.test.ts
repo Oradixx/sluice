@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SELECTION, PRESETS } from '../src/catalog/index.ts'
+import { normalizeSelection } from '../src/engine/index.ts'
 import { STORAGE_KEY, clearSelection, decodeSelection, encodeSelection, initialSelection, loadSelection, parseSelection, saveSelection } from '../src/state/index.ts'
 import { custom, select } from './helpers.ts'
 
@@ -89,5 +90,25 @@ describe('local storage', () => {
     saveSelection(select({ goal: 'writing' }), store)
     expect(initialSelection('#s=1.broken', store)).toMatchObject({ source: 'saved', selection: { goal: 'writing' } })
     expect(initialSelection(encodeSelection(select({ goal: 'design' })), store)).toMatchObject({ source: 'link', selection: { goal: 'design' } })
+  })
+})
+
+describe('clearances stay with their owner', () => {
+  it('forgets the opt-out of a removed access, so adding it back asks again', () => {
+    const confirmed = select({ accessIds: ['claude-pro', 'chatgpt-plus'], trainingOptOutIds: ['chatgpt-plus'] })
+    const removed = normalizeSelection({ ...confirmed, accessIds: ['claude-pro'] })
+    expect(removed.trainingOptOutIds).toEqual([])
+    expect(normalizeSelection({ ...removed, accessIds: ['claude-pro', 'chatgpt-plus'] }).trainingOptOutIds).toEqual([])
+  })
+
+  it('keeps opt-outs and forged custom clearances out of the link itself', () => {
+    const s = select({
+      accessIds: ['claude-pro'],
+      trainingOptOutIds: ['claude-pro', 'custom:acme/model-1'],
+      customModels: [custom({ kind: 'local', trainsOnData: 'no' })],
+    })
+    const sent = JSON.parse(atob(encodeSelection(s).split('=1.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
+    expect(sent.trainingOptOutIds).toEqual([])
+    expect(sent.customModels).toMatchObject([{ kind: 'api', trainsOnData: 'unknown' }])
   })
 })

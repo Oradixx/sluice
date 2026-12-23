@@ -1,4 +1,5 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
+import { effortOn } from '../engine/index.ts'
 import type {
   AuthorRoleId,
   GraphColumn,
@@ -138,8 +139,10 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
     }
     if (role === 'orchestrator') {
       const running = simulation?.orchestrator ?? assigned.route
+      // A replacement may not support the primary's effort.
+      const effort = running && running.id !== assigned.route?.id ? effortOn(plan, running, role) : assigned.effort
       nodes.push(
-        node({ ...assigned, id: ORCHESTRATOR_NODE, kind: 'orchestrator', state: assignment ? 'assigned' : 'uncovered', route: running }, ORCHESTRATION),
+        node({ ...assigned, id: ORCHESTRATOR_NODE, kind: 'orchestrator', state: assignment ? 'assigned' : 'uncovered', route: running, effort }, ORCHESTRATION),
         node({ id: workNode(role), kind: 'junction', state: assignment ? 'direct-work' : 'uncovered' }, SPECIALISTS),
       )
     } else {
@@ -169,7 +172,7 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
     const reviewState: GraphNodeState = simulated
       ? simulated.independentReview ? 'assigned' : simulated.reviewer ? 'same-family' : 'blocked'
       : REVIEW_STATE[review?.status ?? 'none']
-    nodes.push(node({ id: reviewerNode(role), kind: 'reviewer', state: reviewState, route: reviewer, effort: reviewer ? (review?.effort ?? null) : null }, REVIEW))
+    nodes.push(node({ id: reviewerNode(role), kind: 'reviewer', state: reviewState, route: reviewer, effort: reviewer ? effortOn(plan, reviewer, 'review') : null }, REVIEW))
     edges.push(
       edge({
         id: reviewEdge(role),
@@ -189,7 +192,7 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
           kind: 'fallback',
           state: fallback ? 'assigned' : 'none',
           route: fallback,
-          effort: assignment.fallbacks.find((f) => f.route.id === fallback?.id)?.effort ?? (fallback ? assignment.effort : null),
+          effort: assignment.fallbacks.find((f) => f.route.id === fallback?.id)?.effort ?? (fallback ? effortOn(plan, fallback, role) : null),
           extraCount: Math.max(0, assignment.fallbacks.length - 1),
         },
         FALLBACKS,

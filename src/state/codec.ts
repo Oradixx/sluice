@@ -72,13 +72,14 @@ const fromBase64Url = (text: string): string => atob(text.replace(/-/g, '+').rep
 export function encodeSelection(selection: UserSelection): string {
   const valid = parseSelection(selection)
   if (!valid) throw new Error('Cannot share an invalid selection.')
-  return `#${HASH_KEY}=${FORMAT}.${toBase64Url(JSON.stringify(valid))}`
+  return `#${HASH_KEY}=${FORMAT}.${toBase64Url(JSON.stringify(withoutClearance(valid)))}`
 }
 
 /**
  * Whoever wrote the link cannot vouch for the recipient's data. Only the catalog may
  * clear a route for sensitive data here: opt-outs must be confirmed again, and a
- * custom model counts as a remote model with an unknown policy.
+ * custom model counts as a remote model with an unknown policy. Applied when encoding, so
+ * the sender's clearances never leave, and when decoding, against hand-written links.
  */
 function withoutClearance(selection: UserSelection): UserSelection {
   return {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PRESETS } from '../src/catalog/index.ts'
+import { MODEL_BY_ID, PRESETS } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { LANE_ORDER, layoutGraph, roundedPath } from '../src/graph/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
@@ -89,5 +89,18 @@ describe('simulation overlay', () => {
     expect(overlay.nodes.find((n) => n.id === 'fallback:complex')).toMatchObject({ active: true, route: run.author })
     expect(overlay.nodes.find((n) => n.id === 'reviewer:complex')).toMatchObject({ active: true, route: run.reviewer })
     expect(overlay.nodes.find((n) => n.id === 'role:coding')!.active).toBe(false)
+  })
+})
+
+describe('replacement orchestrator', () => {
+  it('runs at an effort its own model supports, not the primary\'s', () => {
+    const current = optimize(select({ accessIds: ['mistral-api', 'openai-api'] }))
+    const assigned = current.assignments.find((a) => a.role === 'orchestrator')!
+    const run = simulate(current, SAMPLE_TASKS[0].text, { primaryUnavailable: true })
+    const node = layoutGraph(current, run).nodes.find((n) => n.id === 'orchestrator')!
+    expect(run.orchestrator!.id).toBe('mistral-api/mistral-5-flash')
+    expect(assigned.effort).toBe('medium')
+    expect(MODEL_BY_ID.get(node.route!.modelId)!.efforts).not.toContain(assigned.effort)
+    expect(node.effort).toBe('high')
   })
 })

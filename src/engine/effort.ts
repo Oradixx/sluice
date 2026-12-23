@@ -1,6 +1,6 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
-import type { Effort, RoleId, Route } from '../types.ts'
-import { type EngineContext, modelOf } from './context.ts'
+import type { Effort, OrchestrationPlan, RoleId, Route } from '../types.ts'
+import { type EngineContext, buildContext, modelOf } from './context.ts'
 
 export const EFFORT_ORDER: Effort[] = ['low', 'medium', 'high', 'max']
 
@@ -17,3 +17,7 @@ export function targetEffort(role: RoleId, ctx: EngineContext): Effort {
 
 export const effortFor = (route: Route, role: RoleId, ctx: EngineContext): Effort =>
   clampEffort(targetEffort(role, ctx), modelOf(route, ctx).efforts)
+
+/** For a route the plan did not assign, such as a replacement in a simulation. */
+export const effortOn = (plan: OrchestrationPlan, route: Route, role: RoleId): Effort =>
+  effortFor(route, role, buildContext(plan.selection))

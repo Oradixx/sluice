@@ -28,9 +28,13 @@ export interface EngineContext {
 
 const unique = <T>(items: T[]): T[] => [...new Set(items)]
 
-/** Drops unknown accesses and unsafe custom models. Pins survive, so they can become valid again. */
+/**
+ * Drops unknown accesses, unsafe custom models and the opt-out of any access no longer owned.
+ * Pins survive, so they can become valid again.
+ */
 export function normalizeSelection(selection: UserSelection): UserSelection {
   const accessIds = unique(selection.accessIds).filter((id) => ACCESS_BY_ID.has(id))
+  const owned = new Set(accessIds)
   const seen = new Set<string>()
   const customModels = selection.customModels
     .filter((c) => isSafeModelId(c.id) && !seen.has(c.id) && seen.add(c.id))
@@ -46,7 +50,7 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
     accessIds,
     customModels,
     pinnedRoutes,
-    trainingOptOutIds: unique(selection.trainingOptOutIds).filter((id) => ACCESS_BY_ID.has(id) || customAccessIds.has(id)),
+    trainingOptOutIds: unique(selection.trainingOptOutIds).filter((id) => owned.has(id) || customAccessIds.has(id)),
     maxConcurrentAgents: Math.min(20, Math.max(1, Math.trunc(selection.maxConcurrentAgents) || 1)),
   }
 }

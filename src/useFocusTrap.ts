@@ -17,9 +17,22 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, returnTo: strin
       const controls = Array.from(
         panel.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,summary,a[href]'),
       ).filter((el) => el.getClientRects().length)
-      const [first, last] = [controls[0], controls.at(-1)]
+      // The browser tabs to one radio per group: the checked one, else the first.
+      const stops = controls.filter((el) => {
+        if (!(el instanceof HTMLInputElement) || el.type !== 'radio' || !el.name) return true
+        const group = controls.filter((o): o is HTMLInputElement => o instanceof HTMLInputElement && o.type === 'radio' && o.name === el.name)
+        return el === (group.find((o) => o.checked) ?? group[0])
+      })
+      if (!stops.length) {
+        // Nothing to tab to: hold the focus on the panel itself.
+        e.preventDefault()
+        panel.tabIndex = -1
+        return panel.focus()
+      }
+      const [first, last] = [stops[0], stops.at(-1)]
       const [edge, target] = e.shiftKey ? [first, last] : [last, first]
-      if (panel.contains(document.activeElement) && document.activeElement !== edge) return
+      const focused = document.activeElement
+      if (focused !== panel && panel.contains(focused) && focused !== edge) return
       e.preventDefault()
       target?.focus()
     }

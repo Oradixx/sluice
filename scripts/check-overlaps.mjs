@@ -16,8 +16,13 @@ const shots = process.argv[2]
 const only = process.argv[3]
 if (shots) mkdirSync(shots, { recursive: true })
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' }
+/** A blank same-origin page to reset storage from. Its empty icon keeps Chrome from asking for one. */
+const RESET = '/__reset.html'
 const server = createServer((request, response) => {
-  const path = join(root, decodeURI(new URL(request.url, 'http://x').pathname))
+  const { pathname } = new URL(request.url, 'http://x')
+  if (pathname === RESET) return response.writeHead(200, { 'Content-Type': TYPES['.html'] }).end('<!doctype html><link rel="icon" href="data:,">')
+  if (pathname === '/favicon.ico') return response.writeHead(204).end()
+  const path = join(root, decodeURI(pathname))
   const file = path.endsWith('/') ? path + 'index.html' : path
   if (!file.startsWith(root) || !existsSync(file)) return response.writeHead(404).end()
   response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' })
@@ -272,7 +277,7 @@ const selected = cases.filter(([size, label]) => !only || `${size}-${label}`.mat
 async function check({ send, js }, [size, label, selection, actions, light]) {
   const [width, height] = size.split('x').map(Number)
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 })
-  await send('Page.navigate', { url: origin + '/favicon.svg' })
+  await send('Page.navigate', { url: origin + RESET })
   await wait(80)
   await js(`localStorage.clear();${selection ? `localStorage.setItem('sluice:selection:v1',${JSON.stringify(JSON.stringify(selection))})` : ''}`)
   problems = []

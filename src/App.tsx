@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import { ACCESSES, customKey, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, ROLE_BY_ID } from './catalog'
-import { optimize, routeLabel, DISPATCH_LABEL } from './engine'
+import { normalizeSelection, optimize, routeLabel, DISPATCH_LABEL } from './engine'
 import { layoutGraph } from './graph'
 import { clearSelection, initialSelection, saveSelection, encodeSelection } from './state'
 import { ConfigureChips, ConfigurePanel, type PanelId } from './Configure'
@@ -46,7 +46,8 @@ function reducer(
   const { past, s, example } = state
   const previous = past.at(-1)
   return {
-    s: action.patch ? { ...s, ...action.patch } : (previous?.s ?? s),
+    // Normalized here too, so removing an access forgets its opt-out at once.
+    s: action.patch ? normalizeSelection({ ...s, ...action.patch }) : (previous?.s ?? s),
     past: action.patch ? [...past.slice(-49), { s, example }] : past.slice(0, -1),
     shared: false,
     example: action.patch ? false : (previous?.example ?? example),
@@ -100,6 +101,8 @@ export default function App() {
   const [selected, inspect] = useState<string>(),
     [modal, setModal] = useState(''),
     [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
+  // The basin that was clicked: the narrow table repeats a family's basin.
+  const [opener, setOpener] = useState<string>()
   const [width, setWidth] = useState(innerWidth)
   const [latest, setLatest] = useState<Playback>()
   const [mode, setMode] = useState<SchematicMode>('routes')
@@ -128,7 +131,9 @@ export default function App() {
   const graph = useMemo(() => layoutGraph(plan, run), [plan, run])
   const active = graph.nodes.find((n) => n.id === selected)
   const reviewed = selected ? basinFamily(selected) : undefined
-  const inspecting = !!active || (!!reviewed && plan.review.some((r) => r.authorFamily === reviewed))
+  // A run can bring in an author family that the plan never reviews.
+  const inspecting =
+    !!active || (!!reviewed && (plan.review.some((r) => r.authorFamily === reviewed) || run?.author?.family === reviewed))
   if (selected && !inspecting) inspect(undefined)
   const manual = auto.byDispatch.manual
   useEffect(() => {
@@ -419,7 +424,7 @@ export default function App() {
       {starting && (
         <Start
           selection={draft ?? (example ? { ...s, accessIds: [], harness: 'generic' } : s)}
-          onChange={setDraft}
+          onChange={(next) => setDraft(normalizeSelection(next))}
           light={light}
           example={example}
           shared={shared}
@@ -486,9 +491,10 @@ export default function App() {
             setPlayback={setPlayback}
             hidden={view !== 'schematic'}
             plan={plan}
-            inspect={(id) => {
+            inspect={(id, from) => {
               configure(undefined)
               inspect(id)
+              setOpener(from)
             }}
             selected={inspecting ? selected : undefined}
             show={show}
@@ -513,6 +519,7 @@ export default function App() {
             <ReviewInspector
               key={selected}
               family={reviewed}
+              returnTo={opener}
               modal={overlay}
               plan={plan}
               run={run}

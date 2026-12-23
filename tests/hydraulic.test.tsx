@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../src/App'
 import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
-import { optimize } from '../src/engine'
+import { optimize, routeLabel } from '../src/engine'
 import { layoutGraph, workNode } from '../src/graph'
 import { DYES } from '../src/hydraulic/dyes'
 import {
@@ -148,7 +148,7 @@ describe('sluice gates', () => {
   test('no view, panel or simulation step makes React complain', () => {
     const error = vi.spyOn(console, 'error')
     const warn = vi.spyOn(console, 'warn')
-    renderExample()
+    renderFailover()
     for (const id of ['preset', 'goal', 'harness', 'stack', 'limits']) openPanel(id)
     for (const role of ['Complex coding', 'Direct work']) {
       fireEvent.click(gate(role))
@@ -156,11 +156,21 @@ describe('sluice gates', () => {
       fireEvent.click(document.getElementById('role:complex')!)
       fireEvent.click(document.querySelector('.node.reviewer')!)
     }
+    fireEvent.click(gate('Complex coding'))
+    fireEvent.click(screen.getByText('Step'))
+    expect(document.getElementById('fallback:complex')?.textContent).toContain('GPT-6.3 Astra')
     fireEvent.click(screen.getByText('Reviews'))
     fireEvent.click(lamp())
     fireEvent.click(screen.getByText('Export'))
     fireEvent.click(screen.getByText('Start'))
     expect(document.querySelector('.relief')?.getAttribute('data-renderer')).toBe('svg')
+    // The example blocks Direct work instead of failing over.
+    cleanup()
+    localStorage.clear()
+    renderExample()
+    fireEvent.click(gate('Direct work'))
+    expect(trace().getByText(/No orchestrator is available/)).toBeTruthy()
+    fireEvent.click(document.getElementById('orchestrator')!)
     expect([...error.mock.calls, ...warn.mock.calls]).toEqual([])
   })
 
@@ -269,11 +279,19 @@ describe('simulation state', () => {
   })
 
   test('a fallback separates the active review from the planned one', () => {
-    renderExample()
+    renderFailover()
     fireEvent.click(gate('Complex coding'))
     fireEvent.click(document.getElementById('role:complex')!)
-    expect(screen.getByText('Active review')).toBeTruthy()
-    expect(screen.getByText(/^Planned review for the primary/)).toBeTruthy()
+    const plan = optimize(failover)
+    const run = simulate(plan, SAMPLE_TASKS[0].text, { primaryUnavailable: true })
+    const primary = plan.assignments.find((a) => a.role === 'complex')!.primary
+    const planned = plan.review.find((r) => r.authorFamily === primary.family)!.reviewers[0]
+    expect(routeLabel(run.author!)).toContain('GPT-6.3 Astra')
+    expect(screen.getByLabelText('Current simulation').textContent).toContain(routeLabel(run.author!))
+    expect(run.reviewer!.id).not.toBe(planned.id)
+    const active = screen.getByText('Active review')
+    expect(active.nextElementSibling?.textContent).toContain(routeLabel(run.reviewer!))
+    expect(screen.getByText(/^Planned review for the primary/).nextElementSibling?.textContent).toContain(routeLabel(planned))
     fireEvent.click(document.getElementById('role:writing')!)
     expect(screen.queryByText('Active review')).toBeNull()
   })

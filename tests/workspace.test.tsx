@@ -364,3 +364,68 @@ test('the sensitive data warning takes focus to confirmations in Limits', async 
   await waitFor(() => expect(document.activeElement?.id).toBe('opt-outs'))
   expect(screen.getByRole('dialog', { name: 'Limits' }).getAttribute('aria-modal')).toBe('true')
 })
+
+test('removing an access in Stack forgets its training opt-out', () => {
+  renderExample()
+  openPanel('limits')
+  fireEvent.click(screen.getByLabelText('I opted out of training for ChatGPT Plus'))
+  openPanel('stack')
+  fireEvent.change(screen.getByLabelText('Search stack'), { target: { value: 'ChatGPT Plus' } })
+  fireEvent.click(screen.getByLabelText(/^ChatGPT Plus/))
+  fireEvent.click(screen.getByLabelText(/^ChatGPT Plus/))
+  expect(loadSelection()?.accessIds).toContain('chatgpt-plus')
+  openPanel('limits')
+  expect((screen.getByLabelText('I opted out of training for ChatGPT Plus') as HTMLInputElement).checked).toBe(false)
+})
+
+test.each(['goal', 'harness'] as const)('Tab stays inside the %s dialog, where one radio is the last stop', (panel) => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  renderExample()
+  openPanel(panel)
+  const close = screen.getByLabelText('Close configuration')
+  const checked = screen.getByRole('radio', { checked: true })
+  expect(screen.getAllByRole('radio').at(-1)).not.toBe(checked)
+  expect(document.activeElement).toBe(close)
+  checked.focus()
+  expect(fireEvent.keyDown(window, { key: 'Tab' })).toBe(false)
+  expect(document.activeElement).toBe(close)
+  expect(fireEvent.keyDown(window, { key: 'Tab', shiftKey: true })).toBe(false)
+  expect(document.activeElement).toBe(checked)
+})
+
+test('closing the inspector returns to the repeated reviewer that opened it', () => {
+  vi.stubGlobal('innerWidth', 390)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
+  renderExample()
+  const repeat = [...document.querySelectorAll<HTMLElement>('.node.reviewer')].find((el) => /^rev:\w+:\d+$/.test(el.id))!
+  expect(repeat).toBeTruthy()
+  fireEvent.click(repeat)
+  expect(repeat.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByLabelText('Close inspector'))
+  expect(document.activeElement).toBe(repeat)
+})
+
+test('a reviewer that only a simulation reaches can be inspected', () => {
+  saveSelection({
+    ...DEFAULT_SELECTION,
+    harness: 't3-code',
+    budget: 'performance',
+    accessIds: ['mistral-api', 'openai-api', 'google-ai-pro'],
+  })
+  render(<App />)
+  expect(document.getElementById('rev:mistral')).toBeNull()
+  fireEvent.click(screen.getByText('Simulate a task'))
+  fireEvent.click(screen.getByLabelText('Sensitive input'))
+  fireEvent.click(screen.getByLabelText('Primary unavailable'))
+  fireEvent.click(screen.getByText('Simulate'))
+  const basin = document.getElementById('rev:mistral')!
+  fireEvent.click(basin)
+  const inspector = screen.getByLabelText('Route inspector')
+  expect(basin.getAttribute('aria-pressed')).toBe('true')
+  expect(inspector.textContent).toContain('simulation only')
+  expect(within(inspector).getByLabelText('Review in this simulation').textContent).toContain('GPT-6.2 Sol')
+  expect(inspector.querySelector('.inspector-head')?.textContent).toMatch(/(low|medium|high|max) effort/)
+  expect(inspector.textContent).not.toContain('Planned review')
+  expect(inspector.textContent).not.toContain('Roles that reach this basin')
+  expect(inspector.textContent).not.toContain('Nothing in your stack')
+})
