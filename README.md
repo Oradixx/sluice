@@ -8,10 +8,10 @@ Sluice turns the AI subscriptions, API access and local models you already have 
 
 ## Try a plan
 
-1. On **Start**, choose a goal, check your access and select **Build orchestration**. You can also explore the example. Saved setups and shared links open in **Schematic**, where you can choose a preset or add custom models.
-2. Set privacy, budget and concurrency limits. Except with the Performance budget, light work such as bulk edits, well-scoped coding, research and writing goes to a cheaper model that is good enough. Demanding work keeps the strongest one. Confirm training opt-outs only after changing the corresponding provider settings.
-3. Inspect a role to compare alternatives, see exclusions or pin a route. The review matrix shows which model families can review each other independently.
-4. Open **Task simulator** and try **Primary unavailable**, **Quota exhausted** or **Sensitive input**. You can also close a gate on the schematic. Step through the route and check where payment approval is required.
+1. On **Start**, choose a goal, check your access and select **Build orchestration**. You can also explore the example. Saved setups and shared links open in **Schematic**, where the chips above the table let you choose a preset, change any setting or add custom models.
+2. Under **Limits**, set privacy, budget and concurrency. Except with the Performance budget, light work such as bulk edits, well-scoped coding, research and writing goes to a cheaper model that is good enough. Demanding work keeps the strongest one. Confirm training opt-outs only after changing the corresponding provider settings.
+3. Select a basin to compare alternatives, see exclusions or pin a route. **Reviews** shows which model families can review each other independently.
+4. Select **Simulate a task** and try **Primary unavailable**, **Quota exhausted** or **Sensitive input**. You can also close a gate on the table. Step through the route and check where payment approval is required.
 5. In **Export**, review the instructions, JSON and setup skill. Draft bundles include unresolved blockers. Resolve them before installation, then follow the harness-specific steps and review the resulting diff.
 
 ## Run locally
@@ -29,6 +29,12 @@ npm test
 npm run lint
 npm run build
 npm run preview
+```
+
+After a build, this script opens every view from 360 to 1440 pixels wide in headless Chrome. It fails on overlapping text, text over a canal, horizontal overflow, console errors and external requests. It needs a local Chrome, whose path you can set in `CHROME`, and saves screenshots if you name a directory.
+
+```sh
+node scripts/check-overlaps.mjs [directory]
 ```
 
 The build produces a static site in `dist/`. Local builds use the origin root. GitHub Actions builds use the `/sluice/` base path.
@@ -60,4 +66,4 @@ Catalog ratings are estimates. Check dates, provider policies and the dispatch m
 
 ## Design
 
-The table is cast plaster with carved canals, and each model family is a tracer dye. Water runs from the orchestrator through sluice gates to authors, then to reviewers from another family. Dry canals show fallbacks and excluded routes. HTML controls and SVG paths sit over a WebGL2 relief that falls back to Canvas2D and SVG. Narrow screens start in list view. See [DESIGN.md](DESIGN.md) for materials, dyes, breakpoints, rendering and interaction conventions.
+The table is cast plaster with carved canals, and each model family is a tracer dye. The river runs down the table, from the orchestrator through sluice gates to the specialists, then to reviewers from another family. Direct work has its own spillway beside the orchestrator. Dry canals show backups and excluded routes. HTML controls and SVG paths sit over a WebGL2 relief that falls back to Canvas2D and SVG. Narrow screens get the same river as a single vertical channel. See [DESIGN.md](DESIGN.md) for materials, dyes, breakpoints, rendering and interaction conventions.

@@ -9,6 +9,7 @@ import { DEFAULT_SELECTION } from '../src/catalog'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   localStorage.clear()
   history.replaceState(null, '', '/')
 })
@@ -18,6 +19,12 @@ function renderExample() {
   fireEvent.click(screen.getByText(/Explore the balanced team preset/))
   return view
 }
+/** Opens a settings panel from its chip. */
+function openPanel(id: 'preset' | 'goal' | 'harness' | 'stack' | 'limits') {
+  const chip = document.getElementById('chip-' + id)!
+  if (chip.getAttribute('aria-expanded') === 'false') fireEvent.click(chip)
+}
+const backups = () => screen.getByRole('switch', { name: 'Backups' })
 
 test('first visit builds one undoable setup from the goal, harness and filtered access', () => {
   const view = render(<App />)
@@ -25,11 +32,12 @@ test('first visit builds one undoable setup from the goal, harness and filtered 
   const start = within(screen.getByRole('main'))
   const build = start.getByRole('button', { name: 'Build orchestration' }) as HTMLButtonElement
   expect(build.disabled).toBe(true)
-  expect(start.getAllByRole('radio')).toHaveLength(7)
-  fireEvent.click(start.getByRole('radio', { name: /^Coding/ }))
-  const harness = start.getByLabelText('Where do you run agents?') as HTMLSelectElement
-  expect(harness.value).toBe('generic')
-  fireEvent.change(harness, { target: { value: 'claude-code' } })
+  const goals = within(start.getByRole('radiogroup', { name: 'What matters most?' }))
+  expect(goals.getAllByRole('radio')).toHaveLength(7)
+  fireEvent.click(goals.getByRole('radio', { name: /^Coding/ }))
+  const harnesses = within(start.getByRole('radiogroup', { name: 'Which harness?' }))
+  expect(harnesses.getByRole('radio', { name: 'Generic', checked: true })).toBeTruthy()
+  fireEvent.click(harnesses.getByRole('radio', { name: 'Claude Code' }))
   const filter = start.getByRole('searchbox')
   fireEvent.change(filter, { target: { value: 'opus 5.5' } })
   expect(start.queryByText('ChatGPT Plus')).toBeNull()
@@ -96,7 +104,9 @@ test('a shared link opens Schematic on mobile without saving the shared selectio
   render(<App />)
   expect(screen.getByRole('button', { name: 'Schematic', pressed: true })).toBeTruthy()
   expect(screen.getByText(/Shared setup/)).toBeTruthy()
-  expect((screen.getByLabelText('Goal') as HTMLSelectElement).value).toBe('research')
+  expect(document.getElementById('chip-goal')?.textContent).toContain('Research & Analysis')
+  openPanel('goal')
+  expect(screen.getByRole('radio', { name: 'Research & Analysis', checked: true })).toBeTruthy()
   expect(loadSelection()).toBeNull()
 })
 
@@ -114,7 +124,8 @@ test('exploring the example keeps the Start draft separate from saved work', () 
 
 test('suggested constraints change the export status and undo restores the prior policy', () => {
   renderExample()
-  fireEvent.change(screen.getByLabelText('Goal'), { target: { value: 'privacy' } })
+  openPanel('goal')
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy / Local-first' }))
   fireEvent.click(screen.getByText(/Apply suggested constraints/))
   expect(loadSelection()?.privacy).toBe('no-training')
   fireEvent.click(screen.getByText('Export'))
@@ -138,6 +149,7 @@ test('pinning a research alternative survives reload and can be undone in the in
 
 test('standard privacy accepts training confirmations for sensitive tasks', () => {
   renderExample()
+  openPanel('limits')
   const confirmations = screen.getAllByLabelText(/I opted out of training/)
   fireEvent.click(confirmations[0])
   expect(loadSelection()?.privacy).toBe('standard')
@@ -148,14 +160,17 @@ test('standard privacy accepts training confirmations for sensitive tasks', () =
 
 test('the privacy goal keeps a stricter local-only policy', () => {
   renderExample()
+  openPanel('limits')
   fireEvent.change(screen.getByLabelText('Privacy'), { target: { value: 'local-only' } })
-  fireEvent.change(screen.getByLabelText('Goal'), { target: { value: 'privacy' } })
+  openPanel('goal')
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy / Local-first' }))
   expect(screen.queryByText(/Apply suggested constraints/)).toBeNull()
   expect(loadSelection()?.privacy).toBe('local-only')
 })
 
 test('model label search finds matching access and survives exporting', () => {
   renderExample()
+  openPanel('stack')
   fireEvent.change(screen.getByLabelText('Search stack'), { target: { value: 'Opus 5.5' } })
   expect(screen.getByLabelText(/^Claude Pro/)).toBeTruthy()
   expect(screen.queryByLabelText(/^ChatGPT Plus/)).toBeNull()
@@ -167,16 +182,17 @@ test('model label search finds matching access and survives exporting', () => {
 test('simulation keeps the active fallback and trace when other fallbacks are hidden', () => {
   saveSelection({ ...DEFAULT_SELECTION, harness: 't3-code' })
   render(<App />)
-  fireEvent.click(screen.getByText('Show fallbacks'))
-  fireEvent.click(screen.getByText('Task simulator'))
+  fireEvent.click(backups())
+  fireEvent.click(screen.getByText('Simulate a task'))
   fireEvent.click(screen.getByLabelText('Primary unavailable'))
   fireEvent.click(screen.getByText('Simulate'))
   fireEvent.click(screen.getByText('Step'))
-  expect(screen.getByText(/Fallback activates/)).toBeTruthy()
+  expect(screen.getByRole('heading', { name: /Fallback activates/ })).toBeTruthy()
   fireEvent.click(screen.getByText('Step'))
   expect(document.querySelectorAll('.node.fallback')).toHaveLength(1)
   expect(document.querySelector('path.fallback.trace')).toBeTruthy()
-  expect(document.querySelectorAll('path.review')).toHaveLength(7)
+  // Seven specialists, less the one whose replacement drains through the fallback review.
+  expect(document.querySelectorAll('path.review')).toHaveLength(6)
   expect(document.querySelectorAll('path.fallback-review')).toHaveLength(1)
   fireEvent.click(screen.getByText('Export'))
   fireEvent.click(screen.getByText('Schematic'))
@@ -185,8 +201,9 @@ test('simulation keeps the active fallback and trace when other fallbacks are hi
   expect(document.querySelector('.node.fallback')).toBeNull()
 })
 
-test('mobile playback reveals a paid review and preserves manually expanded routes', () => {
+test('mobile playback follows a paid review down the vertical river and keeps every route in sight', () => {
   vi.stubGlobal('innerWidth', 390)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
   saveSelection({
     ...DEFAULT_SELECTION,
     harness: 't3-code',
@@ -194,31 +211,33 @@ test('mobile playback reveals a paid review and preserves manually expanded rout
     pinnedRoutes: { complex: 'claude-max/claude-fable-5-2' },
   })
   render(<App />)
-  const research = screen.getByLabelText('Research routes')
-  expect(research.getAttribute('aria-expanded')).toBe('false')
-  fireEvent.click(research)
-  expect(document.getElementById('reviewer:research')).toBeTruthy()
-  fireEvent.click(screen.getByText('Task simulator'))
+  expect(document.querySelector('.table.tall')).toBeTruthy()
+  const routes = () => [document.querySelectorAll('.node.specialist').length, document.querySelectorAll('.node.reviewer').length > 0]
+  expect(routes()).toEqual([7, true])
+  fireEvent.click(screen.getByText('Simulate a task'))
   fireEvent.click(screen.getByLabelText('Quota exhausted'))
   fireEvent.click(screen.getByText('Simulate'))
   fireEvent.click(screen.getByText('Step'))
   fireEvent.click(screen.getByText('Step'))
   expect(document.querySelector('.node.active')?.id).toBe('fallback:complex')
   fireEvent.click(screen.getByText('Step'))
-  expect(document.querySelector('.node.active')?.id).toBe('reviewer:complex')
+  const reviewer = document.querySelector<HTMLElement>('.node.active')!
+  expect(reviewer.classList.contains('reviewer')).toBe(true)
+  expect(reviewer.id).toMatch(/^rev:/)
+  expect(within(reviewer).getByText('Asks first')).toBeTruthy()
   expect(screen.getByText('Payment approval required')).toBeTruthy()
   fireEvent.click(screen.getByText('Step'))
-  expect(screen.getByLabelText('Complex coding routes').getAttribute('aria-expanded')).toBe('false')
-  expect(research.getAttribute('aria-expanded')).toBe('true')
+  expect(document.querySelector('.node.active')?.id).not.toBe(reviewer.id)
+  expect(routes()).toEqual([7, true])
 })
 
 test('sensitive input identifies the blocked step on the active node', () => {
   renderExample()
-  fireEvent.click(screen.getByText('Task simulator'))
+  fireEvent.click(screen.getByText('Simulate a task'))
   fireEvent.click(screen.getByLabelText('Sensitive input'))
   fireEvent.click(screen.getByText('Simulate'))
   expect(screen.getByLabelText('Blocked').closest('button')?.id).toBe('orchestrator')
-  expect(screen.getByText(/No orchestrator is available/)).toBeTruthy()
+  expect(within(screen.getByLabelText('Simulation trace')).getByText(/No orchestrator is available/)).toBeTruthy()
 })
 
 test('hash changes preview a sanitized setup and Undo restores saved work', () => {
@@ -227,10 +246,12 @@ test('hash changes preview a sanitized setup and Undo restores saved work', () =
   history.replaceState(null, '', encodeSelection({ ...DEFAULT_SELECTION, trainingOptOutIds: ['claude-pro'] }))
   fireEvent(window, new Event('hashchange'))
   expect(screen.getByText(/Shared setup/)).toBeTruthy()
+  openPanel('limits')
   expect((screen.getByLabelText('Privacy') as HTMLSelectElement).value).toBe('standard')
   expect(screen.getAllByLabelText(/I opted out/).every((el) => !(el as HTMLInputElement).checked)).toBe(true)
   expect(loadSelection()?.privacy).toBe('local-only')
   fireEvent.click(screen.getByLabelText('Undo'))
+  openPanel('limits')
   expect((screen.getByLabelText('Privacy') as HTMLSelectElement).value).toBe('local-only')
   history.replaceState(null, '', '#bad')
   fireEvent(window, new Event('hashchange'))
@@ -265,34 +286,70 @@ test('custom opt-outs use the custom access namespace and removal clears trust',
     ],
   })
   render(<App />)
+  openPanel('limits')
   fireEvent.click(screen.getByLabelText('I opted out of training for team-model'))
   expect(loadSelection()?.trainingOptOutIds).toEqual(['custom:team-model'])
+  openPanel('stack')
   fireEvent.click(screen.getByLabelText('Remove team-model'))
   expect(loadSelection()?.trainingOptOutIds).toEqual([])
 })
 
-test('the fallback metric returns from Studio with fallbacks visible', () => {
+test('the backup gauge returns from Reviews with backups visible', () => {
   renderExample()
   for (const initial of [true, false]) {
-    if (!initial) fireEvent.click(screen.getByText('Show fallbacks'))
-    fireEvent.click(screen.getByText('Export'))
-    fireEvent.click(screen.getByText(/with fallbacks/))
-    expect(screen.getByText('Show fallbacks').getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('Schematic').getAttribute('aria-pressed')).toBe('true')
+    if (!initial) fireEvent.click(backups())
+    expect(backups().getAttribute('aria-checked')).toBe(String(initial))
+    fireEvent.click(screen.getByText('Reviews'))
+    fireEvent.click(screen.getByRole('button', { name: /roles with backup/ }))
+    expect(backups().getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('Routes').getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelectorAll('.node.fallback').length).toBeGreaterThan(0)
   }
 })
 
-test('Escape on the window closes the drawer and restores focus', () => {
+test('Escape on the window closes a panel and restores focus', () => {
   renderExample()
-  const trigger = screen.getByText('Configure', { selector: 'button' })
-  trigger.focus()
-  fireEvent.click(trigger)
-  expect(screen.getByLabelText('Close configuration')).toBe(document.activeElement)
+  for (const id of ['preset', 'goal', 'harness', 'stack', 'limits'] as const) {
+    const chip = document.getElementById('chip-' + id)!
+    chip.focus()
+    openPanel(id)
+    expect(chip.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByLabelText('Close configuration')).toBe(document.activeElement)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByLabelText('Close configuration')).toBeNull()
+    expect(document.activeElement).toBe(chip)
+  }
+  const basin = document.getElementById('role:research')!
+  basin.focus()
+  fireEvent.click(basin)
+  expect(screen.getByLabelText('Close inspector')).toBe(document.activeElement)
   fireEvent.keyDown(window, { key: 'Escape' })
-  expect(document.activeElement).toBe(trigger)
+  expect(document.activeElement).toBe(document.getElementById('role:research'))
 })
 
-test('the sensitive data warning takes focus to confirmations in the drawer', async () => {
+test('modal panels keep Tab inside', () => {
+  // jsdom lays nothing out, so every control would count as hidden.
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  renderExample()
+  const trapped = (panel: HTMLElement) => {
+    const controls = [...panel.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,summary,a[href]')]
+    expect(panel.getAttribute('aria-modal')).toBe('true')
+    controls.at(-1)!.focus()
+    fireEvent.keyDown(window, { key: 'Tab' })
+    expect(document.activeElement).toBe(controls[0])
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(controls.at(-1))
+    document.getElementById('chip-goal')!.focus()
+    fireEvent.keyDown(window, { key: 'Tab' })
+    expect(panel.contains(document.activeElement)).toBe(true)
+  }
+  openPanel('limits')
+  trapped(screen.getByRole('dialog', { name: 'Limits' }))
+  fireEvent.click(document.getElementById('role:research')!)
+  trapped(screen.getByRole('dialog', { name: 'Route inspector' }))
+})
+
+test('the sensitive data warning takes focus to confirmations in Limits', async () => {
   renderExample()
   // jsdom does not implement native modal methods.
   const dialog = document.querySelector('dialog')!
@@ -302,8 +359,8 @@ test('the sensitive data warning takes focus to confirmations in the drawer', as
   dialog.close = () => {
     dialog.open = false
   }
-  fireEvent.click(screen.getByText(/\d+ warnings?/))
+  fireEvent.click(screen.getByRole('button', { name: /^\d+ warnings?/ }))
   fireEvent.click(screen.getByText(/No route is cleared for sensitive data/))
   await waitFor(() => expect(document.activeElement?.id).toBe('opt-outs'))
-  expect(screen.getByRole('dialog', { name: 'Configure' }).getAttribute('aria-modal')).toBe('true')
+  expect(screen.getByRole('dialog', { name: 'Limits' }).getAttribute('aria-modal')).toBe('true')
 })

@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { ChevronRight, Plus, Search, X } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react'
 import {
   GOALS,
+  GOAL_BY_ID,
   HARNESSES,
   HARNESS_BY_ID,
   PROVIDERS,
@@ -14,31 +15,203 @@ import {
   DIMS,
 } from './catalog'
 import { DISPATCH_LABEL } from './engine'
+import { directEdge } from './hydraulic/geometry'
 import { optOutsOf } from './optOuts'
+import { useFocusTrap } from './useFocusTrap'
 import type { UserSelection, CustomModelSpec } from './types'
 
 export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelection>, label: string) => void }
-export function Presets({ update }: Pick<ConfigProps, 'update'>) {
+export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
+
+const PRIVACY = { standard: 'Standard', 'no-training': 'No training', 'local-only': 'Local only' }
+const BUDGET = { 'free-only': 'Free only', balanced: 'Balanced', performance: 'Performance' }
+
+const presetOf = (s: UserSelection) =>
+  PRESETS.find((p) =>
+    (Object.keys(p.selection) as (keyof UserSelection)[]).every((k) => JSON.stringify(p.selection[k]) === JSON.stringify(s[k])),
+  )
+
+/** The settings behind the plan, one chip each. A chip opens its panel. */
+export function ConfigureChips({ s, panel, open }: { s: UserSelection; panel?: PanelId; open: (panel?: PanelId) => void }) {
+  const count = s.accessIds.length + s.customModels.length
+  const chips: [PanelId, string, string][] = [
+    ['preset', 'Preset', presetOf(s)?.label ?? 'Custom team'],
+    ['goal', 'Goal', GOAL_BY_ID[s.goal].label],
+    ['harness', 'Runs in', HARNESS_BY_ID[s.harness].label],
+    ['stack', 'Stack', `${count} access${count === 1 ? '' : 'es'}`],
+    ['limits', 'Limits', `${PRIVACY[s.privacy]} privacy, ${BUDGET[s.budget].toLowerCase()} budget`],
+  ]
   return (
-    <select
-      aria-label="Presets"
-      value=""
-      onChange={(e) => {
-        const p = PRESETS.find((x) => x.id === e.target.value)!
-        update(p.selection, p.label)
-      }}
-    >
-      <option value="" disabled>
-        Presets
-      </option>
-      {PRESETS.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.label}
-        </option>
+    <div className="chipRail" role="group" aria-label="Plan settings">
+      {chips.map(([id, name, value]) => (
+        <button
+          key={id}
+          id={'chip-' + id}
+          className={'chip ' + id}
+          title={`${name}: ${value}`}
+          aria-haspopup="dialog"
+          aria-expanded={panel === id}
+          onClick={() => open(panel === id ? undefined : id)}
+        >
+          <span>{name}</span> <b>{value}</b>
+          <ChevronDown />
+        </button>
       ))}
-    </select>
+    </div>
   )
 }
+
+const POPOVER_WIDTH = 344
+/** A settings panel: under its chip, docked beside the table, or a sheet on small screens. */
+function ChipPopover({
+  panel,
+  title,
+  width,
+  docked,
+  close,
+  children,
+}: {
+  panel: PanelId
+  title: string
+  width: number
+  docked: boolean
+  close: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLElement>(null)
+  const [left, setLeft] = useState(24)
+  useFocusTrap(ref, 'chip-' + panel, !docked)
+  useLayoutEffect(() => {
+    // Stops before Direct work, so the orchestrator always stays in sight.
+    const chip = document.getElementById('chip-' + panel)?.offsetLeft ?? 24
+    // oxlint-disable-next-line react/set-state-in-effect -- Only the laid out DOM knows where the chip is.
+    setLeft(Math.max(24, Math.min(chip, directEdge(width) - POPOVER_WIDTH - 8)))
+  }, [panel, width])
+  return (
+    <aside
+      ref={ref}
+      className={'popover' + (docked ? ' docked' : '')}
+      style={docked ? undefined : { left, width: POPOVER_WIDTH }}
+      aria-label={title}
+      role="dialog"
+      aria-modal={!docked || undefined}
+    >
+      <div className="row">
+        <h2>{title}</h2>
+        <button className="iconButton" aria-label="Close configuration" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {children}
+    </aside>
+  )
+}
+
+type PanelProps = ConfigProps & {
+  panel: PanelId
+  width: number
+  docked: boolean
+  close: () => void
+  query: string
+  search: (query: string) => void
+}
+export function ConfigurePanel({ panel, width, docked, close, query, search, s, update }: PanelProps) {
+  const [title, content] = {
+    preset: ['Start from a team', <PresetPanel key="preset" s={s} update={update} />] as const,
+    goal: ['What matters most?', <GoalPanel key="goal" s={s} update={update} />] as const,
+    harness: ['Where do your agents run?', <HarnessPanel key="harness" s={s} update={update} />] as const,
+    stack: ['Your stack', <StackPanel key="stack" s={s} update={update} query={query} search={search} />] as const,
+    limits: ['Limits', <LimitsPanel key="limits" s={s} update={update} />] as const,
+  }[panel]
+  return (
+    <ChipPopover panel={panel} title={title} width={width} docked={docked} close={close}>
+      {content}
+    </ChipPopover>
+  )
+}
+
+function PresetPanel({ s, update }: ConfigProps) {
+  const current = presetOf(s)
+  return (
+    <section>
+      <p>Replaces your goal, harness, accesses and limits.</p>
+      {PRESETS.map((p) => (
+        <button key={p.id} className="pick" aria-current={p === current || undefined} onClick={() => update(p.selection, p.label)}>
+          <b>{p.label}</b>
+          <small>{p.description}</small>
+        </button>
+      ))}
+    </section>
+  )
+}
+
+type Option = { id: string; label: string; detail: string }
+function Picks({ label, name, options, value, pick }: { label: string; name: string; options: Option[]; value: string; pick: (o: Option) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <label key={o.id} className="pick">
+          <input
+            type="radio"
+            name={name}
+            aria-label={o.label}
+            aria-describedby={`${name}-${o.id}`}
+            checked={value === o.id}
+            onChange={() => pick(o)}
+          />
+          <span>
+            <b>{o.label}</b>
+            <small id={`${name}-${o.id}`}>{o.detail}</small>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function GoalPanel({ s, update }: ConfigProps) {
+  const rank = { standard: 0, 'no-training': 1, 'local-only': 2 }
+  const suggested = { ...GOAL_BY_ID[s.goal].suggested }
+  if (suggested.privacy && rank[s.privacy] >= rank[suggested.privacy]) delete suggested.privacy
+  if (suggested.budget === s.budget) delete suggested.budget
+  return (
+    <section>
+      <Picks
+        label="Goal"
+        name="panel-goal"
+        options={GOALS.map((g) => ({ id: g.id, label: g.label, detail: g.description }))}
+        value={s.goal}
+        pick={(o) => update({ goal: o.id as UserSelection['goal'] }, o.label)}
+      />
+      {Object.keys(suggested).length > 0 && (
+        <button className="soft" onClick={() => update(suggested, 'Applied suggested constraints')}>
+          Apply suggested constraints · {Object.values(suggested).join(', ')}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function HarnessPanel({ s, update }: ConfigProps) {
+  return (
+    <section>
+      <Picks
+        label="Agent harness"
+        name="panel-harness"
+        options={HARNESSES.map((h) => ({ id: h.id, label: h.label, detail: h.description }))}
+        value={s.harness}
+        pick={(o) => update({ harness: o.id as UserSelection['harness'] }, o.label)}
+      />
+    </section>
+  )
+}
+
+function toggleId({ s, update }: ConfigProps, key: 'accessIds' | 'trainingOptOutIds', id: string, name: string) {
+  const ids = s[key]
+  const remove = ids.includes(id)
+  update({ [key]: remove ? ids.filter((x) => x !== id) : [...ids, id] }, (remove ? 'Removed ' : 'Enabled ') + name)
+}
+
 function Custom({ s, update }: ConfigProps) {
   const [error, setError] = useState('')
   return (
@@ -95,7 +268,7 @@ function Custom({ s, update }: ConfigProps) {
           <input type="checkbox" name="optOut" />
           This cloud provider offers a training opt-out
         </label>
-        <p>Confirm opt-outs under Constraints. Other cloud policies stay unknown.</p>
+        <p>Confirm opt-outs under Limits. Other cloud policies stay unknown.</p>
         <p>Rate each capability from 1 to 5.</p>
         {DIMS.map((d) => (
           <label key={d}>
@@ -111,242 +284,173 @@ function Custom({ s, update }: ConfigProps) {
     </details>
   )
 }
-export function Configure({ s, update, close, modal }: ConfigProps & { modal: boolean; close: () => void }) {
-  const [q, search] = useState('')
-  const goal = GOALS.find((g) => g.id === s.goal)!
-  const rank = { standard: 0, 'no-training': 1, 'local-only': 2 }
-  const suggested = { ...goal.suggested }
-  if (suggested.privacy && rank[s.privacy] >= rank[suggested.privacy]) delete suggested.privacy
-  if (suggested.budget === s.budget) delete suggested.budget
-  const optOuts = optOutsOf(s)
-  function toggle(key: 'accessIds' | 'trainingOptOutIds', id: string, name: string) {
-    const ids = s[key],
-      remove = ids.includes(id)
-    update(
-      { [key]: remove ? ids.filter((x) => x !== id) : [...ids, id] },
-      (remove ? 'Removed ' : 'Enabled ') + name,
-    )
-  }
+
+function StackPanel({ s, update, query, search }: ConfigProps & Pick<PanelProps, 'query' | 'search'>) {
   const providers = PROVIDERS.map((p) => ({
     ...p,
     accesses: p.accesses.filter((a) =>
       [p.label, a.label, a.kind, ...a.models.flatMap((m) => [m.modelId, MODEL_BY_ID.get(m.modelId)?.label])]
         .join(' ')
         .toLowerCase()
-        .includes(q.toLowerCase()),
+        .includes(query.toLowerCase()),
     ),
   })).filter((p) => p.accesses.length)
   return (
-    <aside
-      className="config"
-      aria-label="Configure"
-      role={modal ? 'dialog' : undefined}
-      aria-modal={modal || undefined}
-    >
-      <div className="row">
-        <h2>Configure</h2>
-        <Presets update={update} />
-        <button className="compact" aria-label="Close configuration" onClick={close}>
-          <X />
-        </button>
+    <section>
+      <p>Tick what you own. No API keys needed, and nothing here connects to your accounts.</p>
+      <div className="search">
+        <Search />
+        <input
+          type="search"
+          placeholder="Find providers or models"
+          aria-label="Search stack"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
       </div>
-      <section>
-        <h3>
-          <i>01 /</i> Goal
-        </h3>
-        <select
-          aria-label="Goal"
-          value={s.goal}
-          onChange={(e) =>
-            update({ goal: e.target.value as UserSelection['goal'] }, e.target.selectedOptions[0].text)
-          }
-        >
-          {GOALS.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.label}
-            </option>
-          ))}
-        </select>
-        <p>{goal.description}</p>
-        {Object.keys(suggested).length > 0 && (
-          <button className="soft" onClick={() => update(suggested, 'Applied suggested constraints')}>
-            Apply suggested constraints · {Object.values(suggested).join(', ')}
-          </button>
-        )}
-      </section>
-      <section>
-        <h3>
-          <i>02 /</i> Agent harness
-        </h3>
-        <select
-          aria-label="Agent harness"
-          value={s.harness}
-          onChange={(e) =>
-            update({ harness: e.target.value as UserSelection['harness'] }, e.target.selectedOptions[0].text)
-          }
-        >
-          {HARNESSES.map((h) => (
-            <option key={h.id} value={h.id}>
-              {h.label}
-            </option>
-          ))}
-        </select>
-        <p>{HARNESS_BY_ID[s.harness].description}</p>
-      </section>
-      <section>
-        <h3>
-          <i>03 /</i> Your stack <small>{s.accessIds.length + s.customModels.length} selected</small>
-        </h3>
-        <div className="search">
-          <Search />
-          <input
-            type="search"
-            placeholder="Find providers or models"
-            aria-label="Search stack"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-        </div>
-        {providers.length === 0 && <p>No matching access.</p>}
-        {providers.map((p) => {
-          const selected = p.accesses.filter((a) => s.accessIds.includes(a.id))
-          return (
-            <details key={p.id + Boolean(q)} open={!!q}>
-              <summary>
-                <ChevronRight />
-                {p.label}
-                <small>{selected.map((a) => a.label).join(', ')}</small>
-              </summary>
-              {p.accesses.map((a) => (
-                <label key={a.id}>
-                  <input
-                    type="checkbox"
-                    checked={s.accessIds.includes(a.id)}
-                    onChange={() => toggle('accessIds', a.id, a.label)}
-                  />
-                  <span>
-                    {a.label}
-                    <small>
-                      {
-                        {
-                          subscription: 'Subscription',
-                          api: 'I have API access',
-                          free: 'Free tier',
-                          local: 'Local model',
-                        }[a.kind]
-                      }{' '}
-                      · {a.price} · {DISPATCH_LABEL[dispatchRule(s.harness, a.id).dispatch]}
-                    </small>
-                  </span>
-                </label>
-              ))}
-            </details>
-          )
-        })}
-        {s.customModels.map((m) => (
-          <button
-            className="custom-model"
-            key={m.id}
-            aria-label={'Remove ' + m.id}
-            onClick={() =>
-              update(
-                {
-                  customModels: s.customModels.filter((x) => x !== m),
-                  trainingOptOutIds: s.trainingOptOutIds.filter((id) => id !== customKey(m.id)),
-                },
-                'Removed ' + m.id,
-              )
-            }
-          >
-            {m.id}
-            <X />
-          </button>
-        ))}
-        <Custom s={s} update={update} />
-      </section>
-      <section>
-        <h3>
-          <i>04 /</i> Constraints
-        </h3>
-        <label>
-          Privacy
-          <select
-            value={s.privacy}
-            onChange={(e) =>
-              update({ privacy: e.target.value as UserSelection['privacy'] }, 'Privacy updated')
-            }
-          >
-            <option value="standard">Standard</option>
-            <option value="no-training">No training</option>
-            <option value="local-only">Local only</option>
-          </select>
-        </label>
-        {s.privacy !== 'local-only' && optOuts.length > 0 && (
-          <div id="opt-outs" tabIndex={-1}>
-            <h4>Confirm training opt-out</h4>
-            {optOuts.map((a) => (
+      {providers.length === 0 && <p>No matching access.</p>}
+      {providers.map((p) => {
+        const selected = p.accesses.filter((a) => s.accessIds.includes(a.id))
+        return (
+          <details key={p.id + Boolean(query)} open={!!query}>
+            <summary>
+              <ChevronRight />
+              {p.label}
+              <small>{selected.map((a) => a.label).join(', ')}</small>
+            </summary>
+            {p.accesses.map((a) => (
               <label key={a.id}>
                 <input
                   type="checkbox"
-                  checked={s.trainingOptOutIds.includes(a.id)}
-                  onChange={() => toggle('trainingOptOutIds', a.id, 'opt-out confirmation')}
+                  checked={s.accessIds.includes(a.id)}
+                  onChange={() => toggleId({ s, update }, 'accessIds', a.id, a.label)}
                 />
-                I opted out of training for {a.label}
+                <span>
+                  {a.label}
+                  <small>
+                    {
+                      {
+                        subscription: 'Subscription',
+                        api: 'I have API access',
+                        free: 'Free tier',
+                        local: 'Local model',
+                      }[a.kind]
+                    }{' '}
+                    · {a.price} · {DISPATCH_LABEL[dispatchRule(s.harness, a.id).dispatch]}
+                  </small>
+                </span>
               </label>
             ))}
-          </div>
-        )}
-        <label>
-          Budget
-          <select
-            value={s.budget}
-            onChange={(e) => update({ budget: e.target.value as UserSelection['budget'] }, 'Budget updated')}
-          >
-            <option value="free-only">Free only</option>
-            <option value="balanced">Balanced</option>
-            <option value="performance">Performance</option>
-          </select>
+          </details>
+        )
+      })}
+      {s.customModels.map((m) => (
+        <button
+          className="custom-model"
+          key={m.id}
+          aria-label={'Remove ' + m.id}
+          onClick={() =>
+            update(
+              {
+                customModels: s.customModels.filter((x) => x !== m),
+                trainingOptOutIds: s.trainingOptOutIds.filter((id) => id !== customKey(m.id)),
+              },
+              'Removed ' + m.id,
+            )
+          }
+        >
+          {m.id}
+          <X />
+        </button>
+      ))}
+      <Custom s={s} update={update} />
+    </section>
+  )
+}
+
+function LimitsPanel({ s, update }: ConfigProps) {
+  const optOuts = optOutsOf(s)
+  return (
+    <section>
+      <p>Sluice never uses a route that breaks a limit.</p>
+      <label>
+        Privacy
+        <select
+          value={s.privacy}
+          onChange={(e) =>
+            update({ privacy: e.target.value as UserSelection['privacy'] }, 'Privacy updated')
+          }
+        >
+          <option value="standard">Standard</option>
+          <option value="no-training">No training</option>
+          <option value="local-only">Local only</option>
+        </select>
+      </label>
+      {s.privacy !== 'local-only' && optOuts.length > 0 && (
+        <div id="opt-outs" tabIndex={-1}>
+          <h4>Confirm training opt-out</h4>
+          {optOuts.map((a) => (
+            <label key={a.id}>
+              <input
+                type="checkbox"
+                checked={s.trainingOptOutIds.includes(a.id)}
+                onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
+              />
+              I opted out of training for {a.label}
+            </label>
+          ))}
+        </div>
+      )}
+      <label>
+        Budget
+        <select
+          value={s.budget}
+          onChange={(e) => update({ budget: e.target.value as UserSelection['budget'] }, 'Budget updated')}
+        >
+          <option value="free-only">Free only</option>
+          <option value="balanced">Balanced</option>
+          <option value="performance">Performance</option>
+        </select>
+      </label>
+      {(['requireIndependentReview', 'allowPaidFallback'] as const).map((k, index) => (
+        <label key={k}>
+          <input
+            type="checkbox"
+            checked={s[k]}
+            onChange={() => update({ [k]: !s[k] }, 'Routing policy updated')}
+          />
+          {index ? 'Allow paid API fallback' : 'Require independent review'}
         </label>
-        {(['requireIndependentReview', 'allowPaidFallback'] as const).map((k, index) => (
-          <label key={k}>
-            <input
-              type="checkbox"
-              checked={s[k]}
-              onChange={() => update({ [k]: !s[k] }, 'Routing policy updated')}
-            />
-            {index ? 'Allow paid API fallback' : 'Require independent review'}
-          </label>
-        ))}
-        <label>
-          Max concurrent agents
-          <select
-            value={s.maxConcurrentAgents}
-            onChange={(e) => update({ maxConcurrentAgents: +e.target.value }, 'Concurrency updated')}
-          >
-            {Array.from({ length: 20 }, (_, i) => (
-              <option key={i}>{i + 1}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Local context length
-          <select
-            value={s.localContextTokens}
-            onChange={(e) =>
-              update(
-                { localContextTokens: +e.target.value as UserSelection['localContextTokens'] },
-                'Local context updated',
-              )
-            }
-          >
-            {[32, 64, 128, 256].map((n) => (
-              <option key={n} value={n * 1024}>
-                {n}K
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
-    </aside>
+      ))}
+      <label>
+        Max concurrent agents
+        <select
+          value={s.maxConcurrentAgents}
+          onChange={(e) => update({ maxConcurrentAgents: +e.target.value }, 'Concurrency updated')}
+        >
+          {Array.from({ length: 20 }, (_, i) => (
+            <option key={i}>{i + 1}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Local context length
+        <select
+          value={s.localContextTokens}
+          onChange={(e) =>
+            update(
+              { localContextTokens: +e.target.value as UserSelection['localContextTokens'] },
+              'Local context updated',
+            )
+          }
+        >
+          {[32, 64, 128, 256].map((n) => (
+            <option key={n} value={n * 1024}>
+              {n}K
+            </option>
+          ))}
+        </select>
+      </label>
+    </section>
   )
 }

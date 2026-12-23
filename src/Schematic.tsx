@@ -1,129 +1,100 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
-import {
-  Plug,
-  Terminal,
-  Hand,
-  Pin,
-  TriangleAlert,
-  Minus,
-  Plus,
-  Maximize,
-  List,
-  Network,
-  Table2,
-  SlidersHorizontal,
-  GitBranch,
-  Play,
-  Pause,
-  StepForward,
-  RotateCcw,
-  ChevronUp,
-  ChevronDown,
-  FlaskConical,
-} from 'lucide-react'
-import { layoutGraph, laneLabel, ORCHESTRATOR_NODE, workNode } from './graph'
-import { accessLabel, modelLabel, DISPATCH_LABEL, routeLabel } from './engine'
-import { simulate, classifyTask, NO_SCENARIO, SAMPLE_TASKS } from './simulator'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Hand, Pin, Plug, Terminal, TriangleAlert } from 'lucide-react'
+import { fallbackNode, laneLabel, ORCHESTRATOR_NODE, workNode, type layoutGraph } from './graph'
+import { accessLabel, DISPATCH_LABEL, familyLabel, modelLabel, routeLabel } from './engine'
+import { classifyTask, NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
 import { FamilyMark } from './FamilyMark'
 import { ReviewMatrix } from './ReviewMatrix'
+import { TaskBar } from './TaskBar'
 import { isCustomTask, primaryOutage, taskFor, type Playback } from './playback'
 import { HydraulicCanvas } from './hydraulic/HydraulicCanvas'
-import { SupplyRail } from './hydraulic/SupplyRail'
-import { laneFor, layoutMap, mapHeight, minMapWidth, pourMap, svgPath, TABLE_ORDER } from './hydraulic/geometry'
+import { basinFamily, layoutTable, pourTable, reviewBasin, svgPath, TABLE_ORDER, tableFamilies, viewId, type Basin } from './hydraulic/geometry'
 import { useSize } from './hydraulic/useSize'
 import type { Light } from './hydraulic/lighting'
-import type { AuthorRoleId, GraphNode, OrchestrationPlan, Dispatch, SimulationScenario } from './types'
+import type { AuthorRoleId, Effort, GraphNode, OrchestrationPlan, Route } from './types'
 
-export type SchematicMode = 'diagram' | 'list' | 'matrix'
+export type SchematicMode = 'routes' | 'reviews'
 
-export function Glyph({ type }: { type: Dispatch }) {
-  const Icon = { native: Plug, 'external-cli': Terminal, manual: Hand }[type]
-  return <Icon role="img" aria-label={DISPATCH_LABEL[type]} />
-}
-
-const LIST_ORDER: AuthorRoleId[] = ['orchestrator', ...TABLE_ORDER.filter((r) => r !== 'orchestrator')]
-const SCENARIOS: [keyof SimulationScenario, string][] = [
-  ['primaryUnavailable', 'Primary unavailable'],
-  ['quotaExhausted', 'Quota exhausted'],
-  ['sensitiveInput', 'Sensitive input'],
-]
+const DISPATCH_ICON = { native: Plug, 'external-cli': Terminal, manual: Hand }
+const ROLES: AuthorRoleId[] = ['orchestrator', ...TABLE_ORDER]
 const EMPTY: Partial<Record<GraphNode['state'], string>> = {
   uncovered: 'No route',
   blocked: 'Blocked by your limits',
   none: 'None available',
 }
-const VIEWS = [
-  ['diagram', 'Diagram view', Network],
-  ['list', 'List view', List],
-  ['matrix', 'Review Matrix', Table2],
-] as const
+const roleName = (role: AuthorRoleId) => (role === 'orchestrator' ? 'Direct work' : laneLabel(role))
+const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
+
+/** Caption heights with the real font, so the canals can keep clear of every line. */
+function useCaptionHeights(table: RefObject<HTMLElement | null>) {
+  const [heights, setHeights] = useState<Record<string, number>>({})
+  const measure = useCallback(() => {
+    const next: Record<string, number> = {}
+    for (const el of table.current?.querySelectorAll<HTMLElement>('[data-caption]') ?? []) {
+      if (el.offsetHeight) next[el.dataset.caption!] = el.offsetHeight
+    }
+    const ids = Object.keys(next)
+    // oxlint-disable-next-line react/set-state-in-effect -- Only the laid out DOM knows the heights.
+    setHeights((old) => (!ids.length || (ids.length === Object.keys(old).length && ids.every((id) => old[id] === next[id])) ? old : next))
+  }, [table])
+  // After every render: any setting can change a line of text. Equal heights stop the loop.
+  useLayoutEffect(measure)
+  useEffect(() => {
+    document.fonts?.addEventListener('loadingdone', measure)
+    return () => document.fonts?.removeEventListener('loadingdone', measure)
+  }, [measure])
+  return heights
+}
 
 type Props = {
-  mobile: boolean
   light: Light
   mode: SchematicMode
   setMode: (mode: SchematicMode) => void
   graph: ReturnType<typeof layoutGraph>
   hidden: boolean
-  playback?: Playback
+  playback?: Playback | undefined
   setPlayback: (next?: Playback | ((old?: Playback) => Playback | undefined)) => void
   plan: OrchestrationPlan
-  inspect: (n: GraphNode) => void
-  selected?: string
+  inspect: (id: string) => void
+  selected?: string | undefined
+  /** Whether every backup loop shows. */
   show: boolean
-  toggle: () => void
-  configure: () => void
+  simulating: boolean
+  setSimulating: (open: boolean) => void
+  gauges: ReactNode
 }
-export function Schematic({
-  mobile,
-  light,
-  mode,
-  setMode,
-  graph,
-  hidden,
-  playback,
-  setPlayback,
-  plan,
-  inspect,
-  selected,
-  show,
-  toggle,
-  configure,
-}: Props) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({}),
-    [zoom, setZoom] = useState<number>()
-  const [open, expand] = useState(false),
-    [task, setTask] = useState(SAMPLE_TASKS[0].text),
-    [scenario, setScenario] = useState(NO_SCENARIO),
-    [note, setNote] = useState('')
+export function Schematic({ light, mode, setMode, graph, hidden, playback, setPlayback, plan, inspect, selected, show, simulating, setSimulating, gauges }: Props) {
+  const [task, setTask] = useState(SAMPLE_TASKS[0].text)
+  const [scenario, setScenario] = useState(NO_SCENARIO)
+  const [note, setNote] = useState('')
   const viewport = useRef<HTMLDivElement>(null)
-  const log = useRef<HTMLOListElement>(null)
-  const rows = useRef<HTMLDivElement>(null)
+  const table = useRef<HTMLDivElement>(null)
   const size = useSize(viewport, { width: 1100, height: 640 })
+  const heights = useCaptionHeights(table)
   const run = playback?.result
   const index = playback?.index ?? 0
   const playing = playback?.playing ?? false
-  const current = run?.steps[index],
-    last = !!run && index + 1 >= run.steps.length
-  const list = mode === 'list'
-  const activeId = list && current?.nodeId === workNode('orchestrator') ? ORCHESTRATOR_NODE : current?.nodeId
+  const current = run?.steps[index]
+  const last = !!run && index + 1 >= run.steps.length
+  const activeId = current?.nodeId ? viewId(current.nodeId, plan, run) : undefined
   const outage = run ? primaryOutage(run, plan) : null
   const simulated = run?.classification.role
   const flowing = playing && !last && !hidden
 
-  const visible = show || !!run?.usedFallback
-  const lane = laneFor(size.height)
-  const minWidth = minMapWidth(visible)
-  const fit = Math.min(1, size.height / mapHeight(lane), size.width / minWidth)
-  const scale = zoom === 0 ? fit : (zoom ?? Math.max(0.8, Math.min(1, size.width / minWidth)))
-  const width = Math.round(Math.min(1720, Math.max(minWidth, zoom ? size.width : size.width / scale)))
-  const efforts = plan.assignments.map((a) => a.role + ':' + a.effort).join()
   const map = useMemo(() => {
-    const byRole = new Map(efforts.split(',').map((e) => e.split(':') as [AuthorRoleId, 'low']))
-    return layoutMap({ width, lane, fallbacks: visible }, (role) => byRole.get(role))
-  }, [width, lane, visible, efforts])
+    const assigned = new Map(plan.assignments.map((a) => [a.role, a]))
+    return layoutTable({
+      ...size,
+      families: tableFamilies(plan, run),
+      authorOf: (role) => assigned.get(role)?.primary.family,
+      effortOf: (role) => assigned.get(role)?.effort,
+      backup: (role) => (show && !!assigned.get(role)?.fallbacks.length) || (!!run?.usedFallback && role === run.classification.role),
+      heights,
+      trace: run && { role: run.classification.role, family: run.author?.family, fallback: run.usedFallback },
+    })
+  }, [plan, run, size, show, heights])
   const scene = useMemo(
-    () => ({ width: map.width, height: map.height, k: map.k, shapes: map.shapes, inks: pourMap(map, plan, run, index) }),
+    () => ({ width: map.width, height: map.height, k: map.k, shapes: map.shapes, inks: pourTable(map, plan, run, index) }),
     [map, plan, run, index],
   )
 
@@ -136,21 +107,15 @@ export function Schematic({
     if (viewport.current) viewport.current.scrollTop = 0
   }, [mode])
   useEffect(() => {
-    if (!hidden && activeId)
-      document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [hidden, activeId, mode, mobile, run, scale, size])
-  useEffect(() => {
-    if (hidden || !open || !current || !log.current) return
-    log.current.scrollTop = log.current.scrollHeight
-    log.current.lastElementChild?.scrollIntoView?.({ block: 'nearest' })
-  }, [hidden, open, current])
+    if (!hidden && activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [hidden, activeId, mode, run, map])
 
   function reset() {
     setPlayback(undefined)
     setNote('')
   }
   function start(nextTask = task, nextScenario = scenario) {
-    if (mode === 'matrix') setMode(mobile ? 'list' : 'diagram')
+    setMode('routes')
     setPlayback({ plan, result: simulate(plan, nextTask, nextScenario), index: 0, playing: true })
   }
   function turnGate(role: AuthorRoleId, reopen: boolean) {
@@ -160,93 +125,158 @@ export function Schematic({
     const nextTask = taskFor(role, task)
     const routed = classifyTask(nextTask).role
     setTask(nextTask)
-    expand(true)
+    setSimulating(true)
     setNote(
       routed !== role && isCustomTask(nextTask)
-        ? `Your task goes to ${routed === 'orchestrator' ? 'Direct work' : laneLabel(routed)}, so that gate closes. Pick a sample task to test ${role === 'orchestrator' ? 'Direct work' : laneLabel(role)}.`
+        ? `Your task goes to ${roleName(routed)}, so that gate closes. Pick a sample task to test ${roleName(role)}.`
         : '',
     )
     start(nextTask, nextScenario)
   }
 
-  function node(n: GraphNode) {
-    // The junction has no route of its own: direct work runs on the orchestrator's.
-    const assignment = plan.assignments.find((a) => a.role === n.role)
-    const route = n.kind === 'junction' ? (assignment?.primary ?? null) : n.route
-    const effort = n.kind === 'junction' ? (assignment?.effort ?? null) : n.effort
-    const replaced = n.role === simulated && n.kind !== 'reviewer' && n.kind !== 'fallback' && (n.kind !== 'orchestrator' || list)
-    const replacing = n.kind === 'fallback' && n.active && !!run?.usedFallback
-    const title =
-      n.kind === 'junction'
-        ? 'Direct work'
-        : n.kind === 'reviewer'
-          ? n.state === 'same-family'
-            ? 'Same-family review'
-            : 'Review'
-          : n.kind === 'fallback'
-            ? 'Fallback'
-            : list && n.kind === 'orchestrator'
-              ? laneLabel(n.role) + ' · Direct work'
-              : laneLabel(n.role)
-    const pinWarning = plan.diagnostics.warnings.some(
-      (w) =>
-        w.roles.includes(n.role) &&
-        w.code.startsWith('PIN_') &&
-        n.kind !== 'reviewer' &&
-        n.kind !== 'fallback',
+  /** Follows the basin's outline, so that its water is a target too. */
+  function ring(id: string, caption: { x: number; y: number }) {
+    const basin: Basin | undefined = map.basins[id]
+    if (!basin) return null
+    const pad = basin.r + (basin.r < 14 ? 3 : 5)
+    const style = {
+      left: basin.x0 - pad - caption.x,
+      top: basin.y - pad - caption.y,
+      width: basin.x1 - basin.x0 + 2 * pad,
+      height: 2 * pad,
+    }
+    return <i className="ring" style={style} />
+  }
+  function caption(id: string, children: ReactNode) {
+    const at = map.captions[id]
+    if (!at) return null
+    return (
+      <div key={id} data-caption={id} className="caption" style={{ left: at.x, top: at.y, width: at.width, textAlign: at.align }}>
+        {children}
+      </div>
     )
+  }
+  function facts(route: Route, effort: Effort | null | undefined, badge: ReactNode, brief = false) {
+    const Icon = DISPATCH_ICON[route.dispatch]
+    const how = DISPATCH_LABEL[route.dispatch]
+    return (
+      <>
+        <span>
+          <FamilyMark family={route.family} /> {accessLabel(route)}
+        </span>
+        {badge || (
+          <span className="how">
+            <Icon aria-hidden="true" />
+            {effort ? `${effort[0].toUpperCase() + effort.slice(1)}${brief ? '' : ' effort'}, ${how[0].toLowerCase() + how.slice(1)}` : how}
+          </span>
+        )}
+      </>
+    )
+  }
+  const asksFor = (id: string, route?: Route | null) =>
+    run?.steps.some((s) => s.askFirst && s.route?.id === route?.id && s.nodeId === id) && <em className="badge ask">Asks first</em>
+
+  /** The orchestrator, its own direct work, or a specialist. */
+  function author(n: GraphNode) {
+    const direct = n.kind === 'junction'
     const blocked = activeId === n.id && current?.kind === 'blocked'
-    const warn = blocked || pinWarning || !['assigned', 'direct-work', 'none'].includes(n.state)
-    const box = map.boxes[n.id]
-    const asks = run?.steps.some((s) => s.askFirst && s.route?.id === route?.id && (s.nodeId === n.id || replacing))
+    const pinWarning = !direct && plan.diagnostics.warnings.some((w) => w.roles.includes(n.role) && w.code.startsWith('PIN_'))
+    const warn = blocked || pinWarning || !['assigned', 'direct-work'].includes(n.state)
+    const badge =
+      n.role === simulated && n.kind !== 'orchestrator' && outage ? (
+        <em className="badge out">{outage}</em>
+      ) : blocked ? (
+        <em className="badge out">Blocked</em>
+      ) : (
+        asksFor(n.id, n.route)
+      )
     return (
       <button
         id={n.id}
-        key={n.id}
-        aria-description={list && mobile ? laneLabel(n.role) : undefined}
-        className={[
-          'node',
-          n.kind,
-          replacing ? 'replacing' : '',
-          route ? '' : 'empty',
-          warn ? 'warn' : '',
-          run && !n.active ? 'idle' : '',
-          activeId === n.id ? 'active' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        className={classes('node', n.kind, !n.route && !direct && 'empty', warn && 'warn', run && !n.active && 'idle', activeId === n.id && 'active')}
         aria-pressed={selected === n.id}
-        title={laneLabel(n.role) + ' · ' + title + ' · ' + (route ? routeLabel(route) : (EMPTY[n.state] ?? n.state))}
-        onClick={() => inspect(n)}
-        style={list || !box ? undefined : { left: box.x, top: box.y, width: box.width, height: box.height }}
+        title={`${direct ? roleName(n.role) : laneLabel(n.role)} · ${n.route ? routeLabel(n.route) : direct ? 'Runs on the orchestrator' : EMPTY[n.state]}`}
+        onClick={() => inspect(n.id)}
       >
+        {ring(n.id, map.captions[n.id])}
         <span className="role">
-          <span>
-            {list && !mobile && !replacing && (n.kind === 'reviewer' || n.kind === 'fallback') ? laneLabel(n.role) + ' / ' : ''}
-            {replacing ? <em className="badge on">Active fallback</em> : title}
-            {!replacing && n.extraCount > 0 && ' +' + n.extraCount}
-          </span>
+          {direct ? 'Direct work' : laneLabel(n.role)}
           {n.pinned && <Pin aria-label="Pinned" />}
-          {warn && (
-            <TriangleAlert role="img" aria-label={blocked ? 'Blocked' : pinWarning ? 'Ineligible pin' : n.state} />
-          )}
-          {route && (
-            <small className="dispatch">
-              <Glyph type={route.dispatch} />
-              <span className="dispatch-name" aria-hidden="true">
-                {route.dispatch === 'external-cli' ? 'CLI' : DISPATCH_LABEL[route.dispatch]}
-              </span>
-              {effort && <b title={effort + ' effort'}>{effort}</b>}
-            </small>
-          )}
+          {warn && <TriangleAlert role="img" aria-label={blocked ? 'Blocked' : pinWarning ? 'Ineligible pin' : n.state} />}
         </span>
-        <span className="model">
-          {route && <FamilyMark family={route.family} />}
-          <strong>{route ? modelLabel(route) : (EMPTY[n.state] ?? n.state)}</strong>
-          {replaced && outage && <em className="badge out">{outage}</em>}
-          {asks && <em className="badge ask">Asks first</em>}
-          {route && !(replaced && outage) && !asks && <small className="access">{accessLabel(route)}</small>}
+        {direct ? (
+          badge
+        ) : (
+          <>
+            <strong>{n.route ? modelLabel(n.route) : (EMPTY[n.state] ?? n.state)}</strong>
+            {n.route && facts(n.route, n.effort, badge, map.wide && n.kind === 'specialist')}
+          </>
+        )}
+      </button>
+    )
+  }
+  function backup(n: GraphNode) {
+    const replacing = n.active && !!run?.usedFallback
+    if (!show && !replacing) return null
+    const quiet = n.role === 'orchestrator' && !replacing
+    return (
+      <button
+        id={n.id}
+        className={classes('node fallback', replacing && 'replacing', !n.route && 'empty', run && !n.active && 'idle', activeId === n.id && 'active')}
+        aria-pressed={selected === n.id}
+        aria-label={quiet ? `Backup for Direct work: ${n.route ? modelLabel(n.route) : 'none'}` : undefined}
+        title={`${roleName(n.role)} · Backup · ${n.route ? routeLabel(n.route) : 'None available'}`}
+        onClick={() => inspect(n.id)}
+      >
+        {ring(n.id, map.captions[workNode(n.role)])}
+        {!quiet && (
+          <span className="line">
+            {n.route ? <FamilyMark family={n.route.family} /> : null}{' '}
+            {replacing ? (
+              <>
+                <em className="badge on">Active fallback</em> {n.role !== 'orchestrator' && <b>{n.route && modelLabel(n.route)}</b>}{' '}
+                {asksFor(workNode(n.role), n.route)}
+              </>
+            ) : n.route ? (
+              `Backup ${modelLabel(n.route)}`
+            ) : (
+              'No backup'
+            )}
+          </span>
+        )}
+      </button>
+    )
+  }
+  function reviewer(id: string) {
+    const family = basinFamily(id)!
+    const view = reviewBasin(family)
+    const entry = plan.review.find((r) => r.authorFamily === family)
+    const step = run?.author?.family === family ? run.steps.find((s) => s.nodeId?.startsWith('reviewer:')) : undefined
+    const route = step ? step.route : entry?.reviewers[0]
+    const same = route?.family === family
+    const reviewing = !!step && id === view
+    const state = step ? 'blocked' : (entry?.status ?? 'none')
+    const blocked = step?.kind === 'blocked'
+    return (
+      <button
+        id={id}
+        className={classes('node reviewer', !route && 'empty', (!route || same) && 'warn', run && !reviewing && 'idle', activeId === id && 'active')}
+        aria-pressed={selected === view}
+        title={`Review of ${familyLabel(family)} work · ${route ? routeLabel(route) : 'No reviewer'}`}
+        onClick={() => inspect(view)}
+      >
+        {ring(id, map.captions[id])}
+        <span className="role">
+          {familyLabel(family)} work, reviewed by
+          {(!route || same) && <TriangleAlert role="img" aria-label={blocked ? 'Blocked' : same ? 'Same family' : state} />}
         </span>
+        <strong>{route ? modelLabel(route) : blocked ? 'Nobody available' : state === 'blocked' ? 'Blocked by your limits' : 'No reviewer'}</strong>
+        {route &&
+          facts(
+            route,
+            entry?.effort,
+            same ? <em className="badge out">Same family</em> : step?.askFirst && <em className="badge ask">Asks first</em>,
+          )}
       </button>
     )
   }
@@ -258,14 +288,12 @@ export function Schematic({
     const closed = role === simulated && !!run?.scenario.primaryUnavailable
     const stopped = role === simulated ? outage : null
     const shut = closed || !!stopped
-    const label = role === 'orchestrator' ? 'Direct work' : laneLabel(role)
+    const label = roleName(role)
     return (
       <button
         key={'gate:' + role}
-        className={'gate' + (shut || !covered ? ' shut' : '') + (list || at.vertical ? '' : ' across')}
-        aria-label={
-          `Close ${label} gate to simulate unavailability` + (stopped && !closed ? ` (already stopped: ${stopped})` : '')
-        }
+        className={classes('gate', (shut || !covered) && 'shut', !at.vertical && 'across')}
+        aria-label={`Close ${label} gate to simulate unavailability` + (stopped && !closed ? ` (already stopped: ${stopped})` : '')}
         aria-pressed={closed}
         title={
           !covered
@@ -278,277 +306,88 @@ export function Schematic({
         }
         disabled={!covered}
         onClick={() => turnGate(role, closed)}
-        style={list ? undefined : { left: at.x, top: at.y }}
+        style={{ left: at.x, top: at.y }}
       >
         <i className="leaf" />
       </button>
     )
   }
-  const nodes = graph.nodes.filter((n) => show || n.active || n.kind !== 'fallback')
-  const lanes = LIST_ORDER.map((role) => {
-    const assigned = plan.assignments.find((a) => a.role === role)
-    const running = role === simulated && run?.usedFallback ? run.author : assigned?.primary
-    return { role, family: running?.family, wet: !!assigned && (!run || role === simulated || role === 'orchestrator') }
-  })
+
+  const nodeOf = new Map(graph.nodes.map((n) => [n.id, n]))
+  const cells = (role: AuthorRoleId) => {
+    const [work, fallback] = [nodeOf.get(workNode(role)), nodeOf.get(fallbackNode(role))]
+    return [
+      gate(role),
+      caption(
+        workNode(role),
+        <>
+          {work && author(work)}
+          {fallback && backup(fallback)}
+        </>,
+      ),
+    ]
+  }
   return (
     <main>
-      <div className="toolbar">
-        <button className="compact" onClick={configure}>
-          <SlidersHorizontal />
-          Configure
-        </button>
-        <div className="segments" role="group" aria-label="Schematic layout">
-          {VIEWS.map(([id, label, Icon]) => (
-            <button key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>
-              <Icon />
-              {label}
-            </button>
-          ))}
-        </div>
-        {mode !== 'matrix' && (
-          <button className="switch" aria-pressed={show} onClick={toggle}>
-            <GitBranch />
-            Show fallbacks
-          </button>
-        )}
-        {mode === 'diagram' && (
-          <div className="group">
-            <button aria-label="Zoom out" onClick={() => setZoom(Math.max(0.3, scale - 0.1))}>
-              <Minus />
-            </button>
-            <button title="Fit schematic" aria-label="Fit schematic" onClick={() => setZoom(0)}>
-              <Maximize />
-              {Math.round(scale * 100)}%
-            </button>
-            <button aria-label="Zoom in" onClick={() => setZoom(Math.min(2, scale + 0.1))}>
-              <Plus />
-            </button>
-          </div>
-        )}
-      </div>
       <div className="viewport" ref={viewport}>
-        {mode === 'matrix' && <ReviewMatrix plan={plan} />}
-        {list && (
-          <div className={'list' + (run ? ' tracing' : '')} ref={rows}>
-            <SupplyRail
-              list={rows}
-              lanes={lanes}
-              host={(run ? run.orchestrator : plan.assignments.find((a) => a.role === 'orchestrator')?.primary)?.family}
-              light={light}
-              live={flowing}
-              paused={hidden}
-            />
-            {LIST_ORDER.map((role) => {
-              const [primary, ...routes] = nodes.filter((n) => n.role === role && n.kind !== 'junction')
-              const row = (children: React.ReactNode) => (
-                <div className="lane" key={role} data-lane={role}>
-                  {children}
-                </div>
-              )
-              if (!primary) return null
-              if (!mobile || !routes.length) {
-                return row(
-                  <>
-                    {node(primary)}
-                    {gate(role)}
-                    {routes.map(node)}
-                  </>,
-                )
-              }
-              const following = routes.some((n) => n.id === activeId)
-              const revealed = following || !!expanded[role]
-              return row(
-                <>
-                  {node(primary)}
-                  {gate(role)}
-                  <button
-                    className="disclosure"
-                    aria-label={laneLabel(role) + ' routes'}
-                    aria-expanded={revealed}
-                    disabled={following}
-                    onClick={() => setExpanded({ ...expanded, [role]: !revealed })}
-                  >
-                    <ChevronDown />
-                  </button>
-                  {revealed && routes.map(node)}
-                </>,
-              )
-            })}
+        {mode === 'reviews' ? (
+          <div className="matrixView">
+            {gauges}
+            <ReviewMatrix plan={plan} />
           </div>
-        )}
-        {mode === 'diagram' && (
-          <div className="frame" style={{ width: map.width * scale, height: map.height * scale }}>
+        ) : (
+          <>
+            {!map.wide && gauges}
             <div
-              className={'sheet' + (run ? ' tracing' : '')}
-              style={{ width: map.width, height: map.height, transform: scale === 1 ? undefined : 'scale(' + scale + ')' }}
+              ref={table}
+              className={classes('table', map.wide ? 'wide' : 'tall', map.wide && map.width > 1300 && 'roomy')}
+              style={{ height: map.height }}
             >
               <HydraulicCanvas scene={scene} light={light} live={flowing} paused={hidden} />
-              {map.headers.map((c, i) => (
-                <h4 key={c.id} style={{ left: c.x, width: c.width }}>
-                  <i>0{i + 1}</i>
-                  {c.label}
-                </h4>
-              ))}
-              <svg
-                width={map.width}
-                height={map.height}
-                role="img"
-                aria-label="Routing connections between agents"
-              >
+              <svg width={map.width} height={map.height} role="img" aria-label="Routing connections between agents">
                 {graph.edges
-                  .filter(
-                    (e) => e.visibility === 'default' || e.active || (show && e.kind !== 'fallback-review'),
-                  )
+                  .filter((e) => map.edges[e.id] && (e.visibility === 'default' || e.active || (show && e.kind !== 'fallback-review')))
                   .filter((e) => !(run?.usedFallback && e.role === simulated && e.kind === 'review'))
                   .sort((a, b) => Number(current?.edgeId === a.id) - Number(current?.edgeId === b.id))
                   .map((e) => (
                     <path
                       key={e.id}
-                      className={e.kind + (current?.edgeId === e.id ? (flowing ? ' trace flowing' : ' trace') : '')}
+                      className={classes(e.kind, current?.edgeId === e.id && 'trace', current?.edgeId === e.id && flowing && 'flowing')}
                       d={svgPath(map.edges[e.id])}
                       fill="none"
                     />
                   ))}
               </svg>
-              {nodes.filter((n) => n.kind === 'orchestrator').map(node)}
-              {TABLE_ORDER.map((role) => [
-                gate(role),
-                ...nodes.filter((n) => n.role === role && n.kind !== 'orchestrator').map(node),
-              ])}
+              {map.wide && gauges}
+              {caption(ORCHESTRATOR_NODE, author(nodeOf.get(ORCHESTRATOR_NODE)!))}
+              {ROLES.map(cells)}
+              {Object.keys(map.basins)
+                .filter(basinFamily)
+                .map((id) => caption(id, reviewer(id)))}
             </div>
-          </div>
+          </>
         )}
       </div>
-      <div className="legend">
-        {mode !== 'matrix' && <span className="hint">Select a basin to inspect · Close a gate to simulate failure</span>}
-        <span className="key">
-          <Glyph type="native" />
-          Native <Glyph type="external-cli" />
-          External CLI <Glyph type="manual" />
-          Manual <b />
-          Dyed canal: active route <b className="dry" />
-          Dry canal: fallback
-        </span>
-      </div>
-      <div className="tray">
-        <button className="trayTitle" aria-expanded={open} onClick={() => expand(!open)}>
-          <FlaskConical />
-          Task simulator <small>Routing preview — no model calls or credits used</small>
-          <ChevronUp />
-        </button>
-        {open && (
-          <div className="simulation">
-            <div>
-              <div className="chips">
-                {SAMPLE_TASKS.map((t) => (
-                  <button
-                    key={t.id}
-                    aria-pressed={task === t.text}
-                    onClick={() => {
-                      reset()
-                      setTask(t.text)
-                    }}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-              <form
-                className="task"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  start()
-                }}
-              >
-                <input
-                  aria-label="Task"
-                  placeholder="Describe a task"
-                  value={task}
-                  onChange={(e) => {
-                    reset()
-                    setTask(e.target.value)
-                  }}
-                />
-                <button className="primary" disabled={!task.trim()}>
-                  <Play />
-                  Simulate
-                </button>
-              </form>
-              <div className="chips scenario">
-                {SCENARIOS.map(([k, label]) => (
-                  <label key={k}>
-                    <input
-                      type="checkbox"
-                      checked={scenario[k]}
-                      onChange={() => {
-                        reset()
-                        setScenario({ ...scenario, [k]: !scenario[k] })
-                      }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              {note && (
-                <p className="note" role="status">
-                  {note}
-                </p>
-              )}
-            </div>
-            {run && playback && (
-              <div className="playback">
-                <div className="chips">
-                  <button disabled={last} onClick={() => setPlayback({ ...playback, playing: !playing })}>
-                    {playing && !last ? (
-                      <>
-                        <Pause />
-                        Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play />
-                        Play
-                      </>
-                    )}
-                  </button>
-                  <button
-                    disabled={last}
-                    onClick={() =>
-                      setPlayback({ ...playback, playing: false, index: Math.min(index + 1, run.steps.length - 1) })
-                    }
-                  >
-                    <StepForward />
-                    Step
-                  </button>
-                  <button onClick={() => start()}>
-                    <RotateCcw />
-                    Replay
-                  </button>
-                  <small className="progress">
-                    {index + 1} of {run.steps.length}
-                  </small>
-                </div>
-                <Log log={log}>
-                  {run.steps.slice(0, index + 1).map((t) => (
-                    <li key={t.index} className={t.kind} aria-current={t === current ? 'step' : undefined}>
-                      <strong>{t.title}</strong>{' '}
-                      {t.askFirst && <b className="badge ask">Payment approval required</b>} <span>{t.detail}</span>
-                    </li>
-                  ))}
-                </Log>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      {simulating && (
+        <TaskBar
+          hidden={hidden}
+          task={task}
+          setTask={(next) => {
+            reset()
+            setTask(next)
+          }}
+          scenario={scenario}
+          setScenario={(next) => {
+            reset()
+            setScenario(next)
+          }}
+          note={note}
+          playback={playback}
+          setPlayback={setPlayback}
+          start={() => start()}
+          close={() => setSimulating(false)}
+        />
+      )}
     </main>
-  )
-}
-
-function Log({ log, children }: { log: Ref<HTMLOListElement>; children: React.ReactNode }) {
-  return (
-    <ol ref={log} className="log" aria-live="polite" aria-label="Simulation trace" tabIndex={0}>
-      {children}
-    </ol>
   )
 }

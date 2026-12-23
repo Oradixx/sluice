@@ -1,0 +1,325 @@
+/**
+ * Opens the built site in headless Chrome and measures every line of text.
+ *   npm run build && node scripts/check-overlaps.mjs [screenshot directory]
+ *   node scripts/check-overlaps.mjs /tmp/shots 'simulation'   (only the views that match)
+ * Fails on text over text, text over a canal, basin or gate, horizontal overflow, console
+ * errors, or any request that leaves the page's origin. CHROME overrides the browser path.
+ */
+import { spawn } from 'node:child_process'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../dist')
+const shots = process.argv[2]
+const only = process.argv[3]
+if (shots) mkdirSync(shots, { recursive: true })
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' }
+const server = createServer((request, response) => {
+  const path = join(root, decodeURI(new URL(request.url, 'http://x').pathname))
+  const file = path.endsWith('/') ? path + 'index.html' : path
+  if (!file.startsWith(root) || !existsSync(file)) return response.writeHead(404).end()
+  response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' })
+  createReadStream(file).pipe(response)
+})
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+const origin = `http://127.0.0.1:${server.address().port}`
+
+/** Headless Chrome on macOS can exit by itself, with code 0, some 30 seconds after it starts, even idle. Replace it before. */
+const LIFETIME = 20000
+const TIMEOUT = 15000
+const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+const within = (promise, what) => {
+  let timer
+  return Promise.race([promise, new Promise((_, fail) => (timer = setTimeout(() => fail(new Error(`${what} timed out`)), TIMEOUT)))]).finally(() => clearTimeout(timer))
+}
+let problems = []
+async function openBrowser() {
+  const born = Date.now()
+  const profile = mkdtempSync(join(tmpdir(), 'sluice-chrome-'))
+  const chrome = spawn(
+    process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    ['--headless=new', '--enable-unsafe-swiftshader', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--hide-scrollbars', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  )
+  let log = ''
+  chrome.stderr.on('data', (chunk) => (log += chunk))
+  const gone = new Promise((done) => chrome.once('exit', (code, signal) => done(signal ?? `code ${code}`)).once('error', done))
+  const waiting = new Map()
+  let closed = false
+  const exited = async () => {
+    const reason = await Promise.race([gone, wait(1000).then(() => 'connection lost')])
+    return new Error(`Chrome exited: ${reason}${process.env.DEBUG ? '\n' + log.slice(-2000) : ''}`)
+  }
+  const fail = async () => {
+    closed = true
+    const error = await exited()
+    for (const { reject } of waiting.values()) reject(error)
+    waiting.clear()
+  }
+  gone.then(fail)
+  let socket
+  const close = async () => {
+    socket?.close()
+    chrome.kill()
+    const forced = setTimeout(() => chrome.kill('SIGKILL'), 3000)
+    await gone
+    clearTimeout(forced)
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+  try {
+    const port = await within(
+      new Promise((done, reject) => {
+        gone.then(() => reject(new Error('Chrome did not start')))
+        chrome.stderr.on('data', () => {
+          const match = log.match(/DevTools listening on ws:\/\/[^:]+:(\d+)/)
+          if (match) done(match[1])
+        })
+      }),
+      'Chrome start',
+    )
+    const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page')
+    socket = new WebSocket(target.webSocketDebuggerUrl)
+    await within(new Promise((done) => socket.addEventListener('open', done)), 'DevTools connection')
+    socket.addEventListener('close', fail)
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data)
+      if (message.id) {
+        waiting.get(message.id)?.resolve(message)
+        return waiting.delete(message.id)
+      }
+      const { method, params } = message
+      if (method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(params.type)) problems.push('console: ' + params.args.map((a) => a.value ?? a.description).join(' '))
+      if (method === 'Runtime.exceptionThrown') problems.push('exception: ' + params.exceptionDetails.text)
+      if (method === 'Log.entryAdded' && params.entry.level === 'error') problems.push('log: ' + params.entry.text)
+      if (method === 'Network.requestWillBeSent' && !/^(data|blob|about):/.test(params.request.url) && !params.request.url.startsWith(origin)) problems.push('request: ' + params.request.url)
+    })
+    let id = 0
+    const send = (method, params = {}) =>
+      within(
+        new Promise((resolve, reject) => {
+          if (closed) return void exited().then(reject)
+          waiting.set(++id, { resolve, reject })
+          socket.send(JSON.stringify({ id, method, params }))
+        }),
+        method,
+      )
+    const js = async (expression) => {
+      const { result } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+      return result.result.value
+    }
+    for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await send(domain + '.enable')
+    return { send, js, close, born }
+  } catch (error) {
+    await close()
+    throw error
+  }
+}
+
+/** Runs in the page. */
+function measure() {
+  const name = (el) => el.closest('[data-caption]')?.dataset.caption ?? (el.closest('button,label,h1,h2,h3,p,small')?.textContent ?? el.textContent).trim().slice(0, 32)
+  const table = document.querySelector('.table')
+  const lines = []
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement
+    // A closed <details> hides its bare text, but still counts as visible itself.
+    if (!node.data.trim() || el.matches('details:not([open])') || el.closest('option,select,script,style,.relief') || !el.checkVisibility({ visibilityProperty: true })) continue
+    const inside = !!table?.contains(el)
+    // The table is measured whole, scrolled or not. Everything else, as the user sees it.
+    let clip = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }
+    for (let up = el; up && up !== document.body && !(inside && up === table); up = up.parentElement) {
+      if (getComputedStyle(up).overflow === 'visible') continue
+      const box = up.getBoundingClientRect()
+      clip = { left: Math.max(clip.left, box.left), top: Math.max(clip.top, box.top), right: Math.min(clip.right, box.right), bottom: Math.min(clip.bottom, box.bottom) }
+    }
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const layer = el.closest('.popover,.inspector,dialog,output,header nav') ?? document.body
+    for (const r of range.getClientRects()) {
+      const box = { left: Math.max(r.left, clip.left), top: Math.max(r.top, clip.top) + 2, right: Math.min(r.right, clip.right), bottom: Math.min(r.bottom, clip.bottom) - 2 }
+      if (box.right - box.left > 2 && box.bottom - box.top > 3) lines.push({ ...box, node, el, layer, inside })
+    }
+  }
+  const text = new Set()
+  const canal = new Set()
+  const overflow = new Set()
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom && b.top < a.bottom
+  lines.forEach((a, i) => {
+    for (const b of lines.slice(i + 1)) if (a.node !== b.node && a.layer === b.layer && a.inside === b.inside && hit(a, b)) text.add(`${name(a.el)} ~ ${name(b.el)}`)
+    if (a.left < -1 || a.right > innerWidth + 1) overflow.add('text ' + name(a.el))
+  })
+  for (const el of document.querySelectorAll('html,body,#root,header,.strip,.stage,.viewport,.start-scroll,.studio,.popover,.inspector,.simulator,.simulator *,.strip button')) {
+    if (el.checkVisibility() && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') overflow.add(`${el.className || el.tagName} ${el.scrollWidth}>${el.clientWidth}`)
+  }
+  // A squeezed control lets its label run over its own drawing.
+  for (const el of document.querySelectorAll('button')) {
+    if (!el.checkVisibility() || el.closest('.table')) continue
+    const box = el.getBoundingClientRect()
+    for (const l of lines) if (el.contains(l.el) && (l.left < box.left - 1 || l.right > box.right + 1)) overflow.add('label out of its button ' + name(l.el))
+    for (const mark of el.querySelectorAll('i,svg')) {
+      const style = getComputedStyle(mark)
+      if (mark.checkVisibility() && style.flexShrink !== '0' && mark.scrollWidth > mark.clientWidth + 1) overflow.add('squeezed control ' + name(el))
+    }
+  }
+  let canals = 0
+  if (table?.checkVisibility()) {
+    const box = table.getBoundingClientRect()
+    const own = lines.filter((l) => l.inside)
+    const near = (l, x, y, r) => x > l.left - r && x < l.right + r && y > l.top - r && y < l.bottom + r
+    for (const path of table.querySelectorAll('svg > path')) {
+      if (path.closest('button')) continue
+      canals++
+      const r = (path.classList.contains('fallback') ? 4.6 : 6.5) + 2
+      for (let at = 0, length = path.getTotalLength(); at <= length; at += 3) {
+        const p = path.getPointAtLength(at)
+        for (const l of own) if (near(l, p.x + box.left, p.y + box.top, r)) canal.add(`${name(l.el)} × ${path.classList[0]}`)
+      }
+    }
+    for (const el of table.querySelectorAll('.ring,.gate')) {
+      const b = el.getBoundingClientRect()
+      for (const l of own) if (hit(l, b)) canal.add(`${name(l.el)} × ${el.className} of ${name(el)}`)
+    }
+    // Every caption line must also stay on the table.
+    for (const l of own) if (l.bottom > box.bottom || l.left < box.left + 2 || l.right > box.right - 2) overflow.add('table edge ' + name(l.el))
+  }
+  const viewport = document.querySelector('.viewport')
+  return {
+    lines: lines.length,
+    canals,
+    text: [...text],
+    canal: [...canal],
+    overflow: [...overflow],
+    font: document.fonts.check('600 16px "Mona Sans Variable"'),
+    table: table?.checkVisibility() ? `${table.className} ${table.offsetWidth}x${table.offsetHeight}/${viewport.clientHeight}` : '',
+  }
+}
+
+const base = {
+  v: 1, goal: 'all-round', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro'], trainingOptOutIds: [], customModels: [], harness: 'claude-code',
+  privacy: 'standard', budget: 'balanced', pinnedRoutes: {}, localContextTokens: 65536, requireIndependentReview: true, maxConcurrentAgents: 3, allowPaidFallback: false,
+}
+const rated = (n) => ({ reasoning: n, coding: n, agentic: n, design: n, writing: n, research: n, speed: n })
+const long = (family, n) => ({ id: `acme-corporation/${family}-super-long-custom-model-identifier-with-eighty-characters:v${n}`.slice(0, 80), family, kind: 'api', contextTokens: 200000, capabilities: rated(5), trainsOnData: 'unknown' })
+const LONG = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'local-muse-glimmer'], customModels: [long('other', 1), long('qwen', 2)] }
+const MANY = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'mistral-api', 'deepseek-api', 'local-muse-glimmer', 'local-qwen4'], pinnedRoutes: { writing: 'mistral-api/mistral-large-4-0', mechanical: 'deepseek-api/deepseek-flash', research: 'google-ai-pro/gemini-4-carbon' } }
+const DRAFT = { ...base, privacy: 'no-training' }
+const EMPTY = { ...base, accessIds: [] }
+
+const press = (label) => `(()=>{const all=[...document.querySelectorAll('button')].filter(b=>b.checkVisibility());const b=all.find(b=>(b.getAttribute('aria-label')??b.textContent).trim()===${JSON.stringify(label)})??all.find(b=>(b.getAttribute('aria-label')??b.textContent).trim().startsWith(${JSON.stringify(label)}));if(!b)throw Error('No button '+${JSON.stringify(label)});b.click()})()`
+const click = (selector) => `document.querySelector(${JSON.stringify(selector)}).click()`
+const gate = (role) => press(`Close ${role} gate`)
+const steps = (n) => [press('Pause'), ...Array.from({ length: n }, () => press('Step'))]
+const START = null
+const cases = [
+  ['1440x900', 'start-day', START, []],
+  ['1440x900', 'start-uv', START, [], 'uv'],
+  ['1440x900', 'start-owned', START, ['chatgpt-plus', 'claude-pro', 'copilot-pro-plus'].map((a) => click(`[aria-describedby="models-${a}"]`))],
+  ['1440x900', 'workspace-day', base, []],
+  ['1440x900', 'workspace-uv', base, [], 'uv'],
+  ['1440x900', 'workspace-no-backups', base, [press('Backups')]],
+  ['1440x900', 'inspector', base, [click('[id="role:complex"]')]],
+  ['1440x900', 'review-inspector', base, [click('[id="rev:openai"]')]],
+  ['1440x900', 'simulation-inspector', { ...base, harness: 't3-code' }, [gate('Complex coding'), ...steps(3), click('[id="role:complex"]')]],
+  ['1440x900', 'simulation-uv', { ...base, harness: 't3-code' }, [gate('Writing'), ...steps(3)], 'uv'],
+  ['1440x900', 'simulation-direct', base, [press('Simulate a task'), `(()=>{const s=document.querySelector('[aria-label="Sample task"]');s.value=[...s.options].at(-1).value;s.dispatchEvent(new Event('change',{bubbles:true}))})()`, press('Simulate'), ...steps(2)]],
+  ['1440x900', 'simulation-direct-blocked', base, [gate('Direct work')]],
+  ['1440x900', 'simulation-direct-fallback', { ...base, harness: 't3-code' }, [gate('Direct work'), ...steps(3)]],
+  ...['preset', 'goal', 'harness', 'stack', 'limits'].map((p) => ['1440x900', 'panel-' + p, base, [click('#chip-' + p)]]),
+  ['1440x900', 'matrix', base, [press('Reviews')]],
+  ['1440x900', 'matrix-uv', base, [press('Reviews')], 'uv'],
+  ['1440x900', 'export-ready', base, [press('Export')]],
+  ['1440x900', 'export-draft', DRAFT, [press('Export')]],
+  ['1440x900', 'long-names', LONG, []],
+  ['1440x900', 'long-names-simulation', LONG, [gate('Complex coding'), ...steps(3)]],
+  ['1440x900', 'many-families', MANY, []],
+  ['1440x900', 'empty', EMPTY, []],
+  ['1280x800', 'start', START, []],
+  ['1280x800', 'workspace', base, []],
+  ['1280x800', 'inspector-overlay', base, [click('[id="role:research"]')]],
+  ['1280x800', 'panel-stack', base, [click('#chip-stack')]],
+  ['1280x800', 'simulation', base, [gate('Research'), ...steps(3)]],
+  ['1280x800', 'long-names', LONG, []],
+  ['1024x768', 'start', START, []],
+  ['1024x768', 'workspace', base, []],
+  ['1024x768', 'long-names', LONG, []],
+  ['1024x768', 'many-families', MANY, []],
+  ['1024x768', 'simulation', base, [gate('Design & UI'), ...steps(3)]],
+  ['1024x768', 'export-draft', DRAFT, [press('Export')]],
+  ['960x700', 'workspace', base, []],
+  ['834x1112', 'workspace', base, []],
+  ...['390x844', '360x800'].flatMap((size) => [
+    [size, 'start', START, []],
+    [size, 'start-uv', START, [], 'uv'],
+    [size, 'workspace', base, []],
+    [size, 'workspace-uv', base, [], 'uv'],
+    [size, 'panel-limits', base, [click('#chip-limits')]],
+    [size, 'inspector', base, [click('[id="role:coding"]')]],
+    [size, 'simulation', { ...base, harness: 't3-code' }, [gate('Complex coding'), ...steps(3)]],
+    [size, 'simulation-direct', { ...base, harness: 't3-code' }, [gate('Direct work'), ...steps(3)]],
+    [size, 'long-names', LONG, []],
+    [size, 'many-families', MANY, []],
+    [size, 'matrix', base, [press('Reviews')]],
+    [size, 'export-ready', base, [press('Export')]],
+    [size, 'export-draft', DRAFT, [press('Export')]],
+  ]),
+]
+
+const selected = cases.filter(([size, label]) => !only || `${size}-${label}`.match(only))
+async function check({ send, js }, [size, label, selection, actions, light]) {
+  const [width, height] = size.split('x').map(Number)
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 })
+  await send('Page.navigate', { url: origin + '/favicon.svg' })
+  await wait(80)
+  await js(`localStorage.clear();${selection ? `localStorage.setItem('sluice:selection:v1',${JSON.stringify(JSON.stringify(selection))})` : ''}`)
+  problems = []
+  await send('Page.navigate', { url: `${origin}/${light ? '?light=' + light : ''}` })
+  await wait(500)
+  await js('document.fonts.ready.then(()=>1)')
+  for (const action of actions) {
+    await js(action)
+    await wait(60)
+  }
+  await wait(shots ? 1000 : 350)
+  const result = await js(`(${measure})()`)
+  if (shots) writeFileSync(join(shots, `${size}-${label}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+  return result
+}
+
+let failed = 0
+let browser
+try {
+  for (const view of selected) {
+    const title = `${view[0].padEnd(9)} ${view[1].padEnd(27)}`
+    try {
+      if (browser && Date.now() - browser.born > LIFETIME) {
+        await browser?.close()
+        browser = undefined
+      }
+      browser ??= await openBrowser()
+      const result = await check(browser, view)
+      const issues = [...result.text.map((t) => 'text: ' + t), ...result.canal.map((t) => 'canal: ' + t), ...result.overflow.map((t) => 'overflow: ' + t), ...problems]
+      if (!result.font) issues.push('Mona Sans did not load')
+      failed += issues.length ? 1 : 0
+      console.log(
+        `${issues.length ? 'FAIL' : 'ok  '} ${title} lines ${String(result.lines).padStart(3)} · canals ${String(result.canals).padStart(2)} · text ${result.text.length} · canal ${result.canal.length} · overflow ${result.overflow.length} · console/network ${problems.length} ${result.table}`,
+      )
+      for (const issue of issues.slice(0, 12)) console.log('       ' + issue)
+    } catch (error) {
+      // A view that could not be measured is a failure, and the next one gets a new browser.
+      failed++
+      console.log(`FAIL ${title} ${error.message}`)
+      await browser?.close()
+      browser = undefined
+    }
+  }
+} finally {
+  await browser?.close()
+  server.close()
+}
+if (!selected.length) console.log('No view matches')
+console.log(failed ? `${failed} of ${selected.length} view(s) failed` : `${selected.length}/${selected.length} views passed`)
+process.exitCode = failed || !selected.length ? 1 : 0

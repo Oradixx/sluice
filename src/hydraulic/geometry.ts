@@ -1,5 +1,5 @@
 import type { AuthorRoleId, Effort, Family, OrchestrationPlan, SimulationResult } from '../types'
-import { ORCHESTRATOR_NODE, delegationEdge, fallbackEdge, fallbackNode, fallbackReviewEdge, reviewEdge, reviewerNode, workNode } from '../graph'
+import { ORCHESTRATOR_NODE, delegationEdge, fallbackEdge, fallbackNode, fallbackReviewEdge, reviewEdge, workNode } from '../graph'
 import { CLEAR, dyeOf } from './dyes'
 
 export type Point = [x: number, y: number]
@@ -45,163 +45,375 @@ export function polyline(...commands: Command[]): Point[] {
 const round = (n: number) => Math.round(n * 10) / 10
 export const svgPath = (pts: Point[]): string => pts.map(([x, y], i) => `${i ? 'L' : 'M'} ${round(x)} ${round(y)}`).join(' ')
 
-// ----------------------------------------------------------------------- map
+// --------------------------------------------------------------- river table
 
 /**
- * Every role keeps its place on the table whatever model it runs, so a setting changes
- * the dye and never the map. Direct work comes last: it sits beneath the orchestrator.
+ * Specialists from left to right. Every role keeps its place on the table whatever model
+ * it runs, so a setting changes the dye and never the map.
  */
-export const TABLE_ORDER: AuthorRoleId[] = [
-  'research',
-  'coding',
-  'complex',
-  'architecture',
-  'design',
-  'writing',
-  'mechanical',
-  'orchestrator',
-]
+export const TABLE_ORDER: AuthorRoleId[] = ['design', 'coding', 'complex', 'architecture', 'writing', 'research', 'mechanical']
+/** Below this table width, the two tiers become one river that runs down the left edge. */
+export const WIDE = 960
 
-const EFFORT_LENGTH: Record<Effort, number> = { low: 0.2, medium: 0.34, high: 0.5, max: 0.66 }
-const HEADER = 34
-export const MIN_LANE = 74
-const MAX_LANE = 104
-export const minMapWidth = (fallbacks: boolean) => (fallbacks ? 1000 : 740)
+const EFFORT_LENGTH: Record<Effort, number> = { low: 12, medium: 34, high: 58, max: 84 }
+/** Until a caption has been measured. */
+const GUESS = 96
 
-export type Box = { x: number; y: number; width: number; height: number }
-export type MapGeometry = {
+export type Caption = { x: number; y: number; width: number; align?: 'right' | 'center' }
+export type Trace = {
+  role: AuthorRoleId
+  /** Who really wrote the work. Missing when nobody could. */
+  family?: Family | undefined
+  fallback: boolean
+}
+export type TableInput = {
+  width: number
+  height: number
+  /** One review basin each, from left to right. */
+  families: Family[]
+  authorOf: (role: AuthorRoleId) => Family | undefined
+  effortOf: (role: AuthorRoleId) => Effort | undefined
+  /** Whether the role shows its backup loop. */
+  backup: (role: AuthorRoleId) => boolean
+  /** Measured caption heights by basin ID, so that text never meets a canal. */
+  heights: Record<string, number>
+  trace?: Trace | undefined
+}
+export type TableGeometry = {
+  wide: boolean
   width: number
   height: number
   k: number
   shapes: Shape[]
-  boxes: Record<string, Box>
+  basins: Record<string, Basin>
+  captions: Record<string, Caption>
   gates: Record<AuthorRoleId, { x: number; y: number; vertical: boolean }>
   /** Canonical connections, by graph edge ID. */
   edges: Record<string, Point[]>
-  /** The part of each delegation canal that stays wet when its gate shuts. */
+  /** The last stretch of a delegation, where the dye turns into the author's. */
+  feeds: Record<AuthorRoleId, Point[]>
+  /** What stays wet when the gate shuts. */
   upstream: Record<AuthorRoleId, Point[]>
-  basins: Record<string, Basin>
-  headers: { id: string; label: string; x: number; width: number }[]
+  /** The main channel that the narrow table shares between roles. */
+  trunk?: Point[]
   radius: { canal: number; bypass: number }
 }
 
-export const mapHeight = (laneHeight: number) => HEADER + laneHeight * TABLE_ORDER.length + 6
-export const laneFor = (viewportHeight: number) =>
-  Math.max(MIN_LANE, Math.min(MAX_LANE, Math.floor((viewportHeight - HEADER - 6) / TABLE_ORDER.length)))
+export const reviewBasin = (family: Family): string => `rev:${family}`
+/** The narrow table repeats a family's basin below each group of its authors: `rev:openai:2`. */
+export const basinFamily = (id: string): Family | undefined => (id.startsWith('rev:') ? (id.split(':')[1] as Family) : undefined)
 
-export function layoutMap(
-  { width, lane, fallbacks }: { width: number; lane: number; fallbacks: boolean },
-  effortOf: (role: AuthorRoleId) => Effort | undefined,
-): MapGeometry {
-  const f = Math.min(1.3, lane / 75)
-  const r = 4.9 * f
-  const bypassR = 3.8 * f
-  const basinR = 10.6 * f
-  const margin = 28
-  const fan = fallbacks ? 134 : 160
-  const gap = fallbacks ? 40 : 64
-  const room = width - margin - 20 - fan - gap - (fallbacks ? gap + 8 : 0)
-  const [w1, w2, w3, w4] = (fallbacks ? [0.195, 0.28, 0.255, 0.27] : [0.25, 0.4, 0.35, 0]).map((s) => s * room)
-  const x1 = margin
-  const x2 = x1 + w1 + fan
-  const x3 = x2 + w2 + gap
-  const x4 = x3 + w3 + gap + 8
+const authorFamily = (plan: OrchestrationPlan, role: AuthorRoleId, run?: SimulationResult): Family | undefined =>
+  (run?.classification.role === role ? run.author?.family : undefined) ?? plan.assignments.find((a) => a.role === role)?.primary.family
 
-  const shapes: Shape[] = []
-  const boxes: MapGeometry['boxes'] = {}
-  const basins: MapGeometry['basins'] = {}
-  const edges: MapGeometry['edges'] = {}
-  const gates = {} as MapGeometry['gates']
-  const upstream = {} as MapGeometry['upstream']
-  const canal = (id: string, pts: Point[], radius = r) => {
-    edges[id] = pts
-    shapes.push({ kind: 'canal', id, pts, r: radius })
-  }
-  const basin = (id: string, x: number, y: number, length: number, radius = basinR) => {
-    const b: Basin = { kind: 'basin', id, x0: x + radius, x1: x + radius + length, y, r: radius }
-    basins[id] = b
-    shapes.push(b)
-  }
-  const top = (i: number) => HEADER + i * lane
-  const water = (i: number) => top(i) + lane * 0.665
-  const bypass = (i: number) => top(i) + lane * 0.915
-  const box = (id: string, x: number, i: number, w: number) => {
-    boxes[id] = { x, y: top(i) - 2, width: w, height: lane * 0.665 + basinR + 5 }
-  }
+/** The table has one review basin per author family, where the graph has one reviewer per role. */
+export function viewId(nodeId: string, plan: OrchestrationPlan, run?: SimulationResult): string {
+  if (!nodeId.startsWith('reviewer:')) return nodeId
+  const family = authorFamily(plan, nodeId.slice('reviewer:'.length) as AuthorRoleId, run)
+  return family ? reviewBasin(family) : nodeId
+}
 
-  // The orchestrator faces its fan of specialists and keeps direct work close beneath it.
-  const oy = water(4) + 6
-  const or = 23 * f
-  basin(ORCHESTRATOR_NODE, x1, oy, Math.min(84, w1 * 0.6), or)
-  boxes[ORCHESTRATOR_NODE] = { x: x1 - 6, y: oy - or - 63, width: 172, height: 2 * or + 69 }
-  const source = basins[ORCHESTRATOR_NODE]
+/** Families whose work is reviewed, placed under their authors so that canals cross as little as possible. */
+export function tableFamilies(plan: OrchestrationPlan, run?: SimulationResult): Family[] {
+  const place = (family: Family): number => {
+    const primary = TABLE_ORDER.filter((r) => authorFamily(plan, r) === family)
+    const reached = plan.review.find((r) => r.authorFamily === family)?.roles ?? []
+    const roles = primary.length ? primary : TABLE_ORDER.filter((r) => reached.includes(r))
+    return roles.length ? roles.reduce((sum, r) => sum + TABLE_ORDER.indexOf(r), 0) / roles.length : TABLE_ORDER.length
+  }
+  const families = new Set(plan.review.map((r) => r.authorFamily))
+  // Sensitive input may call a writer that the plan does not list.
+  if (run?.author) families.add(run.author.family)
+  return [...families].map((f) => ({ f, at: place(f) })).sort((a, b) => a.at - b.at).map(({ f }) => f)
+}
+
+export type CaptionWidths = { role: number; orchestrator: number; reviewer: number; direct: number; lane?: number }
+/** Known before measuring: they only depend on the table width and on the number of families. */
+export function captionWidths(width: number, families: number): CaptionWidths {
+  if (width < WIDE) return { role: width - 190, orchestrator: width - 130, reviewer: Math.min(230, width - 180), direct: width - 190 }
+  const lane = (width - 104) / 7
+  const cell = width / Math.max(1, families)
+  return {
+    lane,
+    role: Math.floor(lane - 27),
+    orchestrator: Math.min(250, Math.floor(width * 0.24)),
+    direct: 90,
+    reviewer: Math.floor(families <= 4 ? Math.min(210, cell - 118, cell / 2 + Math.min(100, cell / 2 - 60) - 74) : cell - 16),
+  }
+}
+
+/** Left end of the Direct work inscription on the wide table. Panels stop before it. */
+export const directEdge = (width: number): number => 90 + ((width - 104) / 7) * 3 - 4 - 174 - 90
+
+export function layoutTable(input: TableInput): TableGeometry {
+  return (input.width < WIDE ? layoutTall : layoutWide)(input, captionWidths(input.width, input.families.length))
+}
+
+function carving(width: number, wide: boolean, radius: TableGeometry['radius']) {
+  const g: TableGeometry = {
+    wide,
+    width,
+    height: 0,
+    k: wide ? 1 : 0.8,
+    shapes: [],
+    basins: {},
+    captions: {},
+    gates: {} as TableGeometry['gates'],
+    edges: {},
+    feeds: {} as TableGeometry['feeds'],
+    upstream: {} as TableGeometry['upstream'],
+    radius,
+  }
+  const basin = (id: string, x: number, y: number, r: number, length = 0) => {
+    const b: Basin = { kind: 'basin', id, x0: x, x1: x + length, y, r }
+    g.basins[id] = b
+    g.shapes.push(b)
+  }
+  /** `carved` differs from the connection where several of them share a channel. */
+  const canal = (id: string, pts: Point[], { r = radius.canal, solo = false, carved = pts } = {}) => {
+    g.edges[id] = pts
+    g.shapes.push({ kind: 'canal', id, pts: carved, r, ...(solo ? { solo } : {}) })
+  }
+  return { g, basin, canal }
+}
+
+function layoutWide({ width, height, families, authorOf, effortOf, backup, heights, trace }: TableInput, widths: CaptionWidths): TableGeometry {
+  const { g, basin, canal } = carving(width, true, { canal: 6.5, bypass: 4.6 })
+  const lane = widths.lane!
+  const xOf = (i: number) => 90 + lane * i
+  const cx = xOf(3) - 4
+  const beside = families.length <= 4
+  const tallest = (ids: string[]) => Math.max(0, ...ids.map((id) => heights[id] ?? GUESS))
+  const upper = tallest(TABLE_ORDER.filter((_, i) => i % 2 === 0).map(workNode))
+  const lower = tallest(TABLE_ORDER.filter((_, i) => i % 2 === 1).map(workNode))
+  const review = tallest(families.map(reviewBasin))
+
+  // The least height the text needs, from top to bottom. The open bands share what is left.
+  const top = 44
+  const drop = Math.max(0, (heights[ORCHESTRATOR_NODE] ?? 60) - 60)
+  // Captions beside a basin are centered on it until they would reach the canals that join above.
+  const rise = (tall: number) => Math.min(50, tall / 2)
+  const foot = beside ? Math.max(30, review - rise(review)) + 8 : 42 + review
+  const need = top + 10 + drop + 74 + 58 + 27 + upper + 58 + 27 + lower + 10 + 74 + 46 + foot
+  const spare = Math.max(0, height - need)
+  const upperY = top + 10 + drop + 74 + 58 + spare * 0.3
+  const lowerY = upperY + 27 + upper + 58 + spare * 0.3
+  const bendY = lowerY + 27 + lower + 10 + spare * 0.1
+  const reviewY = bendY + 120 + spare * 0.3
+  const mouth = reviewY - 46
+  const yOf = (i: number) => (i % 2 ? lowerY : upperY)
+
+  basin(ORCHESTRATOR_NODE, cx - 34, top, 25, 68)
+  g.captions[ORCHESTRATOR_NODE] = { x: cx + 74, y: top - 32, width: widths.orchestrator }
+
+  const cell = width / Math.max(1, families.length)
+  const drainX = {} as Record<Family, number>
+  families.forEach((f, j) => {
+    const x = cell * (j + 0.5) - (beside ? Math.min(100, cell / 2 - 60) : 0)
+    drainX[f] = x
+    basin(reviewBasin(f), x - 26, reviewY, 22, 52)
+    g.captions[reviewBasin(f)] = beside
+      ? { x: x + 62, y: reviewY - rise(heights[reviewBasin(f)] ?? GUESS), width: widths.reviewer }
+      : { x: x - widths.reviewer / 2, y: reviewY + 32, width: widths.reviewer, align: 'center' }
+  })
+  const drain = (x: number, target: number): Command[] => [
+    ['L', x, bendY],
+    ['C', x, bendY + (mouth - bendY) * 0.62, target, mouth - (mouth - bendY) * 0.62, target, mouth],
+    ['L', target, reviewY - 6],
+  ]
+
+  // Direct work: a spillway on the free side of the orchestrator, with its own gate and backup.
+  const direct = 'orchestrator'
+  const dx = cx - 152
+  basin(workNode(direct), dx, top, 12, 10)
+  const feed: Point[] = [[cx - 34, top], [cx - 142, top]]
+  canal(delegationEdge(direct), feed, { r: 5 })
+  g.feeds[direct] = feed
+  g.upstream[direct] = [[cx - 34, top], [cx - 88, top]]
+  g.gates[direct] = { x: cx - 88, y: top, vertical: false }
+  const label = heights[workNode(direct)] ?? 18
+  const labelY = Math.max(0, Math.min(top - 9, top + 12 - label))
+  g.captions[workNode(direct)] = {
+    x: dx - 22 - widths.direct,
+    y: labelY,
+    width: widths.direct,
+    align: 'right',
+  }
+  if (backup(direct)) {
+    canal(
+      fallbackEdge(direct),
+      polyline(['M', cx - 70, top], ['C', cx - 72, top - 18, cx - 84, top - 28, cx - 100, top - 28], ['C', cx - 118, top - 28, cx - 126, top - 16, cx - 130, top]),
+      { r: 3.4 },
+    )
+    basin(fallbackNode(direct), cx - 100, top - 28, 8)
+  }
+  // Its review passes below the inscription, which grows during a run, then down the empty left edge.
+  if (trace?.role === direct && trace.family && drainX[trace.family] !== undefined) {
+    const from = trace.fallback ? cx - 130 : dx
+    const y = Math.max(top + 24, labelY + label + 10)
+    canal(
+      trace.fallback ? fallbackReviewEdge(direct) : reviewEdge(direct),
+      polyline(['M', from, top], ['C', from, y, from - 8, y, from - 30, y], ['L', 44, y], ['C', 20, y, 16, y + 8, 16, y + 30], ...drain(16, drainX[trace.family])),
+      { r: 4.6, solo: true },
+    )
+  }
 
   TABLE_ORDER.forEach((role, i) => {
-    const y = water(i)
-    const direct = role === 'orchestrator'
-    const length = EFFORT_LENGTH[effortOf(role) ?? 'low']
-    let split: Point
-    if (direct) {
-      const x = x1 + 8
-      const start = x1 + 34
-      const w = w1 + fan - 60
-      basin(workNode(role), start, y, Math.min(w1, 200) * length)
-      box(workNode(role), start - 2, i, w)
-      split = [x, top(i) - 26]
-      const gateY = top(i) + 2
-      gates[role] = { x, y: gateY, vertical: true }
-      upstream[role] = [[x, oy], [x, gateY]]
-      canal(delegationEdge(role), polyline(['M', x, oy], ['L', x, y - 20], ['C', x, y - 6, x + 6, y, x + 20, y], ['L', start + basinR, y]))
-    } else {
-      const spread = (i - 3) * 3.4
-      const [sx, sy] = [source.x1, oy + spread]
-      const end = x2 - 46
-      const reach = end - (source.x1 + or)
-      const feed = polyline(
-        ['M', sx, sy],
-        ['L', source.x1 + or - 4, sy],
-        ['C', source.x1 + or + reach * 0.8, sy, end - reach * 0.62, y, end, y],
-      )
-      split = [end - 2, y]
-      gates[role] = { x: x2 - 18, y, vertical: false }
-      upstream[role] = [...feed, [x2 - 18, y]]
-      basin(workNode(role), x2, y, w2 * length)
-      box(workNode(role), x2 - 2, i, w2 + gap - 6)
-      canal(delegationEdge(role), [...feed, [x2 + basinR, y]])
-    }
-
-    basin(reviewerNode(role), x3, y, w3 * 0.26)
-    box(reviewerNode(role), x3 - 2, i, w3 + gap - 6)
-    canal(reviewEdge(role), [[basins[workNode(role)].x1, y], [x3 + basinR, y]])
-
-    if (!fallbacks) return
-    const by = bypass(i)
-    basin(fallbackNode(role), x4, y, w4 * 0.22)
-    box(fallbackNode(role), x4 - 2, i, w4 + 14)
-    const target = basins[fallbackNode(role)]
-    const [bx, bsy] = split
-    const leave: Command[] = direct
-      ? [['M', bx, bsy], ['C', bx, bsy + 16, bx - 18, bsy + 10, bx - 18, bsy + 34], ['L', bx - 18, by - 18], ['C', bx - 18, by - 4, bx - 12, by, bx + 2, by]]
-      : [['M', bx, bsy], ['C', bx + 10, bsy, bx + 6, by, bx + 24, by]]
+    const [x, y] = [xOf(i), yOf(i)]
+    const source = cx + (i - 3) * 9
+    const start = top + 10 + drop
+    const end = upperY - 58
+    const reach = end - start
+    const above: Point[] = polyline(
+      ['M', source, top + 8],
+      ['L', source, start],
+      ['C', source, start + reach * 0.95, x, end - reach * 0.72, x, end],
+      ['L', x, y - 50],
+    )
+    const work: Point[] = [...above, [x, y]]
+    canal(delegationEdge(role), work)
+    g.feeds[role] = work
+    g.upstream[role] = [...above, [x, y - 40]]
+    basin(workNode(role), x, y, 20, Math.min(EFFORT_LENGTH[effortOf(role) ?? 'low'], lane - 100))
+    g.gates[role] = { x, y: y - 37, vertical: true }
+    g.captions[workNode(role)] = { x: x + 15, y: y + 27, width: widths.role }
+    if (!backup(role)) return
     canal(
       fallbackEdge(role),
-      polyline(...leave, ['L', target.x0 - 12, by], ['C', target.x0 - 2, by, target.x0 + 2, by - 2, target.x0 + 4, y]),
-      bypassR,
+      polyline(['M', x, y - 50], ['C', x, y - 34, x - 40, y - 42, x - 40, y - 8], ['L', x - 40, y + 8], ['C', x - 40, y + 52, x, y + 40, x, y + 76]),
+      { r: g.radius.bypass },
     )
-    canal(fallbackReviewEdge(role), [[target.x0, y], [basins[reviewerNode(role)].x1, y]], bypassR)
+    basin(fallbackNode(role), x - 40, y, 12)
   })
+  for (const family of families) {
+    const authors = TABLE_ORDER.filter((r) => authorOf(r) === family)
+    authors.forEach((role, n) => {
+      const i = TABLE_ORDER.indexOf(role)
+      const target = drainX[family] + (n - (authors.length - 1) / 2) * Math.min(11, 60 / authors.length)
+      canal(reviewEdge(role), polyline(['M', xOf(i), yOf(i)], ...drain(xOf(i), target)))
+    })
+  }
+  if (trace?.fallback && trace.role !== direct && trace.family) {
+    const i = TABLE_ORDER.indexOf(trace.role)
+    const from: Point = [xOf(i), yOf(i) + 76]
+    // The replacement's family may drain into another basin than the planned author's.
+    if (trace.family === authorOf(trace.role)) g.edges[fallbackReviewEdge(trace.role)] = [from, ...g.edges[reviewEdge(trace.role)].slice(1)]
+    else if (drainX[trace.family] !== undefined)
+      canal(fallbackReviewEdge(trace.role), polyline(['M', ...from], ...drain(from[0], drainX[trace.family])), { solo: true })
+  }
+  g.height = Math.ceil(Math.max(height, reviewY + foot))
+  return g
+}
 
-  const headers = [
-    { id: 'orchestration', label: 'Orchestration', x: x1 - 6, width: w1 },
-    { id: 'specialists', label: 'Specialists', x: x2 - 2, width: w2 },
-    { id: 'review', label: 'Independent review', x: x3 - 2, width: w3 },
-    ...(fallbacks ? [{ id: 'fallbacks', label: 'Fallbacks', x: x4 - 2, width: w4 }] : []),
-  ]
-  return { width, height: mapHeight(lane), k: Math.min(1, 0.78 * f), shapes, boxes, gates, edges, upstream, basins, headers, radius: { canal: r, bypass: bypassR } }
+function layoutTall({ width, families, authorOf, effortOf, backup, heights, trace }: TableInput, widths: CaptionWidths): TableGeometry {
+  const { g, basin, canal } = carving(width, false, { canal: 5.6, bypass: 3.8 })
+  const [trunkX, workX, railX] = [30, 84, width - 24]
+  const top = 38
+  const heightOf = (id: string) => heights[id] ?? GUESS
+  basin(ORCHESTRATOR_NODE, 38, top, 21, 34)
+  g.captions[ORCHESTRATOR_NODE] = { x: 114, y: top - 26, width: widths.orchestrator }
+  let y = top + Math.max(62, heightOf(ORCHESTRATOR_NODE) - 26 + 40)
+  let last = y
+
+  // Neighbours of one family share a basin right below them.
+  const groups: { family: Family | undefined; roles: AuthorRoleId[] }[] = []
+  for (const role of TABLE_ORDER) {
+    const family = authorOf(role)
+    const group = groups.at(-1)
+    if (family && group?.family === family) group.roles.push(role)
+    else groups.push({ family, roles: [role] })
+  }
+  const drains = {} as Record<AuthorRoleId, number>
+  const reviewer = (family: Family, id = reviewBasin(family)) => {
+    const tall = heights[id] ?? heights[reviewBasin(family)] ?? GUESS
+    const at = y + tall / 2
+    basin(id, railX - 46, at, 19, 30)
+    g.captions[id] = { x: railX - 79 - widths.reviewer, y, width: widths.reviewer, align: 'right' }
+    y += tall + 46
+    return at
+  }
+  const row = (role: AuthorRoleId) => {
+    const direct = role === 'orchestrator'
+    const id = workNode(role)
+    const at = y
+    const drop = direct ? Math.max(66, heightOf(id) + 6) : Math.max(76, heightOf(id) - 10)
+    basin(id, workX - 2, at, 16, 8 + EFFORT_LENGTH[effortOf(role) ?? 'low'] * 0.52)
+    g.gates[role] = { x: workX - 38, y: at, vertical: false }
+    g.captions[id] = { x: 152, y: at - (direct ? 10 : 28), width: widths.role }
+    const branch = polyline(['M', trunkX, at - 30], ['L', trunkX, at - 26], ['C', trunkX, at - 4, trunkX + 12, at, trunkX + 28, at], ['L', workX, at])
+    canal(delegationEdge(role), [[trunkX, top + 6], ...branch], { carved: branch })
+    g.feeds[role] = branch
+    g.upstream[role] = [[trunkX, top + 6], ...branch.slice(0, 17)]
+    if (backup(role)) {
+      const joins = !direct || trace?.role === role
+      canal(
+        fallbackEdge(role),
+        polyline(
+          ['M', trunkX, at - 26],
+          ['L', trunkX, at + 18],
+          ['C', trunkX, at + 42, trunkX + 12, at + 42, trunkX + 31, at + 42],
+          ...(joins ? ([['C', trunkX + 44, at + drop, trunkX + 50, at + drop, workX + 30, at + drop]] as Command[]) : []),
+        ),
+        { r: g.radius.bypass },
+      )
+      basin(fallbackNode(role), trunkX + 31, at + 42, 10)
+    }
+    drains[role] = at + drop
+    last = at
+    y = at + drop + (direct ? 44 : 50)
+  }
+
+  row('orchestrator')
+  // The plain ID goes to the basin that a trace runs to, or else to the family's first one.
+  const mainGroup = (family: Family) =>
+    groups.find((x) => x.family === family && !!trace && trace.family === family && x.roles.includes(trace.role)) ??
+    groups.find((x) => x.family === family)
+  groups.forEach((group, n) => {
+    const { family, roles } = group
+    roles.forEach(row)
+    if (!family) return
+    y = drains[roles.at(-1)!] + 20
+    const at = reviewer(family, group === mainGroup(family) ? undefined : `${reviewBasin(family)}:${n}`)
+    for (const role of roles) {
+      const [from, down] = [g.gates[role].y, drains[role]]
+      const along = polyline(
+        ['M', workX + 30, down],
+        ['L', railX - 14, down],
+        ['C', railX - 2, down, railX, down + 2, railX, down + 14],
+        ['L', railX, at - 14],
+        ['C', railX, at, railX - 8, at, railX - 18, at],
+      )
+      canal(reviewEdge(role), [...polyline(['M', workX + 16, from], ['L', workX + 16, down - 14], ['C', workX + 16, down, workX + 20, down, workX + 30, down]), ...along])
+      if (trace?.fallback && trace.role === role && trace.family === family) g.edges[fallbackReviewEdge(role)] = along
+    }
+  })
+  // Families that only write as a backup still have a reviewer.
+  for (const family of families) if (!groups.some((x) => x.family === family)) reviewer(family)
+
+  // Work that leaves its group takes the outer edge to its basin.
+  if (trace?.family && (trace.role === 'orchestrator' || (trace.fallback && trace.family !== authorOf(trace.role)))) {
+    const goal = g.basins[reviewBasin(trace.family)]
+    if (goal) {
+      const [down, edge] = [drains[trace.role], width - 10]
+      const turn = goal.y < down ? -12 : 12
+      const start: Command[] = trace.fallback
+        ? [['M', workX + 30, down]]
+        : [['M', workX + 8, g.gates[trace.role].y], ['L', workX + 8, down - 14], ['C', workX + 8, down, workX + 12, down, workX + 24, down]]
+      canal(
+        trace.fallback ? fallbackReviewEdge(trace.role) : reviewEdge(trace.role),
+        polyline(...start, ['L', edge - 12, down], ['C', edge, down, edge, down, edge, down + turn], ['L', edge, goal.y - turn], ['C', edge, goal.y, edge - 4, goal.y, goal.x1 + 6, goal.y]),
+        { r: g.radius.bypass, solo: true },
+      )
+    }
+  }
+  g.trunk = [[trunkX, top + 6], [trunkX, last - 26]]
+  g.shapes.push({ kind: 'canal', id: 'trunk', pts: g.trunk, r: g.radius.canal })
+  g.height = Math.ceil(y)
+  return g
 }
 
 /** Where the dye goes. A simulation drains every canal that the traced task does not use. */
-export function pourMap(g: MapGeometry, plan: OrchestrationPlan, run?: SimulationResult, index = 0): Ink[] {
+export function pourTable(g: TableGeometry, plan: OrchestrationPlan, run?: SimulationResult, index = 0): Ink[] {
   const inks: Ink[] = []
   const pool = (id: string, family: Family | undefined, grow?: number) => {
     const basin = g.basins[id]
@@ -214,18 +426,21 @@ export function pourMap(g: MapGeometry, plan: OrchestrationPlan, run?: Simulatio
     const [a, b] = [dyeOf(from), dyeOf(to ?? from)]
     return [[0, a], [start, a], [end, b], [1, b]]
   }
+  const [turn, turned] = g.wide ? [0.22, 0.72] : [0.35, 0.9]
 
   if (!run) {
     const host = plan.assignments.find((a) => a.role === 'orchestrator')?.primary.family
-    for (const a of plan.assignments) {
-      const { role } = a
-      const author = a.primary.family
-      const reviewer = plan.review.find((r) => r.authorFamily === author)?.reviewers[0]?.family
-      if (host) flow(delegationEdge(role), g.edges[delegationEdge(role)], between(host, author, 0.3, 0.86))
-      flow(reviewEdge(role), g.edges[reviewEdge(role)], between(author, reviewer, 0.6, 0.98))
-      pool(workNode(role), author)
-      pool(reviewerNode(role), reviewer)
-      pool(fallbackNode(role), a.fallbacks[0]?.route.family)
+    const reviewerOf = (family: Family) => plan.review.find((r) => r.authorFamily === family)?.reviewers[0]?.family
+    for (const { role, primary } of plan.assignments) flow(reviewEdge(role), g.edges[reviewEdge(role)], between(primary.family, reviewerOf(primary.family), 0.8, 1))
+    if (host && g.trunk) flow('trunk', g.trunk, between(host, host, 0.5, 1))
+    for (const { role, primary, fallbacks } of plan.assignments) {
+      if (host) flow(delegationEdge(role), g.feeds[role], between(host, primary.family, turn, turned))
+      pool(workNode(role), primary.family)
+      pool(fallbackNode(role), fallbacks[0]?.route.family)
+    }
+    for (const id of Object.keys(g.basins)) {
+      const family = basinFamily(id)
+      if (family) pool(id, reviewerOf(family))
     }
     pool(ORCHESTRATOR_NODE, host)
     return inks
@@ -240,16 +455,18 @@ export function pourMap(g: MapGeometry, plan: OrchestrationPlan, run?: Simulatio
       flow(`upstream:${role}`, g.upstream[role], between(host, host, 0.5, 0.9), g.radius.canal, 0)
     } else if (step.kind === 'execute' && author) {
       if (run.usedFallback) {
-        flow(fallbackEdge(role), g.edges[fallbackEdge(role)], between(host, author, 0.2, 0.7), g.radius.bypass, 0)
-        pool(fallbackNode(role), author, 0.8)
+        flow(fallbackEdge(role), g.edges[fallbackEdge(role)], between(host, author, 0.1, 0.36), g.radius.bypass, 0)
+        pool(fallbackNode(role), author, 0.4)
       } else {
-        flow(delegationEdge(role), g.edges[delegationEdge(role)], between(host, author, 0.3, 0.86), g.radius.canal, 0)
+        // The narrow table fills its shared trunk first, up to this branch.
+        if (g.trunk) flow(`upstream:${role}`, g.upstream[role], between(host, host, 0.5, 0.9), g.radius.canal, 0)
+        flow(delegationEdge(role), g.feeds[role], between(host, author, turn, turned), g.radius.canal, g.trunk ? 0.6 : 0)
         pool(workNode(role), author, 0.7)
       }
     } else if (step.kind === 'review' && author) {
       const id = run.usedFallback ? fallbackReviewEdge(role) : reviewEdge(role)
-      flow(id, g.edges[id], between(author, step.route?.family, 0.5, 0.95), run.usedFallback ? g.radius.bypass : g.radius.canal, 0)
-      pool(reviewerNode(role), step.route?.family, 0.6)
+      flow(id, g.edges[id], between(author, step.route?.family, 0.8, 1), g.radius.canal, 0)
+      pool(reviewBasin(author), step.route?.family, 0.7)
     }
   }
   pool(ORCHESTRATOR_NODE, host)
@@ -302,30 +519,4 @@ export function layoutOutlet(width: number, height: number, r: number, gateX: nu
     shapes: [{ kind: 'canal', id: 'outlet', pts: [[-40, y], [width + 40, y]], r }],
     inks: [{ kind: 'strata', id: `outlet:${open}`, x0: -40, x1: open ? width + 40 : gateX, y, r, colors: colors.length ? colors : [CLEAR] }],
   }
-}
-
-// --------------------------------------------------------------- supply rail
-
-export type RailLane = { role: AuthorRoleId; y: number; family?: Family | undefined; wet: boolean }
-
-/** The vertical channel that feeds the role list. */
-export function layoutRail(width: number, height: number, lanes: RailLane[], host: Family | undefined): Scene {
-  const x = 17
-  const shapes: Shape[] = []
-  const inks: Ink[] = []
-  const last = lanes.at(-1)
-  if (last) {
-    const trunk: Point[] = [[x, -20], [x, last.y - 16]]
-    shapes.push({ kind: 'canal', id: 'trunk', pts: trunk, r: 4.6 })
-    if (host && lanes.some((l) => l.wet)) inks.push({ kind: 'canal', id: 'trunk', pts: trunk, r: 4.6, stops: [[0, dyeOf(host)], [1, dyeOf(host)]] })
-  }
-  for (const { role, y, family, wet } of lanes) {
-    const pts = polyline(['M', x, y - 18], ['C', x, y - 4, x + 3, y, x + 14, y], ['L', width - 12, y])
-    const basin: Basin = { kind: 'basin', id: role, x0: width - 13, x1: width - 13, y, r: 8 }
-    shapes.push({ kind: 'canal', id: `branch:${role}`, pts, r: 4 }, basin)
-    if (!host || !family || !wet) continue
-    inks.push({ kind: 'canal', id: `branch:${role}`, pts, r: 4, stops: [[0, dyeOf(host)], [0.3, dyeOf(host)], [1, dyeOf(family)]] })
-    inks.push({ kind: 'basin', id: role, basin, color: dyeOf(family) })
-  }
-  return { width, height, k: 0.72, shapes, inks }
 }

@@ -355,6 +355,9 @@ label:hover > input:is([type='checkbox'], [type='radio']) {
 }
 
 /* Custom model IDs run to 80 characters without a space. */
+.chips.remedies + .chips {
+  margin-top: 7px;
+}
 .chips.remedies button,
 .remedy button,
 button.custom-model {
@@ -364,7 +367,7 @@ button.custom-model {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.config label,
+.popover label,
 .blocking p,
 .remedy p,
 .start-scroll p,
@@ -407,8 +410,7 @@ header nav {
   transform: translateX(-50%);
 }
 header nav,
-.segments,
-.tabs {
+.segments {
   display: flex;
   gap: 2px;
   padding: 4px;
@@ -417,8 +419,7 @@ header nav,
   box-shadow: var(--well-shadow);
 }
 header nav button,
-.segments button,
-.tabs button {
+.segments button {
   color: var(--ink2);
 }
 header nav button {
@@ -430,8 +431,7 @@ header nav small {
   color: inherit;
 }
 header nav button[aria-pressed='true'],
-.segments button[aria-pressed='true'],
-.tabs button[aria-pressed='true'] {
+.segments button[aria-pressed='true'] {
   background: var(--raise);
   color: var(--ink);
   box-shadow: var(--lift);
@@ -458,64 +458,11 @@ header nav button[aria-pressed='true'],
 .actions[hidden] + .lamp {
   margin-left: auto;
 }
-.actions select {
-  width: 104px;
-  border-color: transparent;
-  background: none;
-  font-weight: 540;
-  font-size: 13px;
-}
 .lamp[aria-pressed='true'] {
   background: var(--raise);
   box-shadow: 0 0 0 1px var(--edge);
 }
 
-/* Five engraved gauges. Counts always keep their denominator. */
-.metrics {
-  flex: none;
-  display: flex;
-  justify-content: center;
-  gap: 6px clamp(8px, 2.4vw, 44px);
-  padding: 0 16px 6px;
-}
-.metrics button {
-  position: relative;
-  min-height: 40px;
-  padding: 0 10px 7px;
-  gap: 6px;
-  border-radius: 10px;
-  color: var(--ink2);
-}
-.metrics button:hover {
-  color: var(--ink);
-}
-.metrics b {
-  font-size: 19px;
-  font-weight: 620;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-}
-.metrics .warning,
-.metrics .warning > span {
-  color: var(--alert);
-  font-weight: 620;
-}
-.gauge {
-  position: absolute;
-  inset: auto 10px 3px;
-  height: 5px;
-  border-radius: 9px;
-  background: var(--well);
-  box-shadow: var(--well-shadow);
-  overflow: hidden;
-}
-.gauge i {
-  display: block;
-  height: 100%;
-  border-radius: 9px;
-  background: var(--ink2);
-  transition: width 0.6s;
-}
 .shared {
   flex: none;
   margin: 0 16px;
@@ -564,8 +511,106 @@ footer .warning {
   display: none;
 }
 
-/* ----------------------------------------------------------- raised stone */
+/* --------------------------------------------------------------- workspace */
 .work {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.strip {
+  position: relative;
+  z-index: 26;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 24px 6px;
+}
+.chipRail,
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.modes {
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+}
+.chip {
+  flex: none;
+  min-height: 36px;
+  gap: 6px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink2);
+}
+.chip b {
+  color: var(--ink);
+  font-weight: 580;
+}
+.chip svg {
+  width: 13px;
+}
+.chip.preset > span {
+  display: none;
+}
+.chip.limits {
+  flex: 0 1 auto;
+}
+.chip.limits b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chip:hover:not(:disabled),
+.chip[aria-expanded='true'] {
+  background: var(--raise);
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+.segments button {
+  min-height: 30px;
+}
+.switch {
+  gap: 9px;
+  padding: 0 6px;
+}
+.switch i {
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 21px;
+  border-radius: 99px;
+  background: var(--well);
+  box-shadow:
+    inset 0 0 0 1px var(--edge),
+    var(--well-shadow);
+}
+.switch i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--raise);
+  box-shadow: 0 0 0 1px var(--edge);
+  transition: transform 0.25s;
+}
+.switch[aria-checked='true'] i {
+  background: var(--ink);
+}
+.switch[aria-checked='true'] i::after {
+  background: var(--base);
+  transform: translateX(15px);
+}
+.stage {
+  position: relative;
   flex: 1;
   display: flex;
   min-height: 0;
@@ -578,15 +623,64 @@ main {
   min-width: 0;
   min-height: 0;
 }
+
+/* ----------------------------------------------------------- raised stone */
 aside {
-  flex: none;
-  width: 304px;
-  margin: 4px 0 6px 14px;
   border-radius: 18px;
   background: var(--panel);
   box-shadow: var(--shadow);
   overflow: auto;
   overscroll-behavior: contain;
+}
+.popover {
+  position: absolute;
+  z-index: 25;
+  top: 4px;
+  max-height: calc(100% - 10px);
+}
+.popover.docked {
+  position: static;
+  flex: none;
+  width: 380px;
+  max-height: none;
+  margin: 4px 0 6px 24px;
+}
+.pick {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 11px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  text-align: left;
+  white-space: normal;
+}
+button.pick {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+.pick b {
+  font-size: 14.5px;
+  font-weight: 580;
+}
+.pick small {
+  font-size: 12.5px;
+  font-weight: 420;
+}
+.pick:hover {
+  background: var(--line2);
+}
+button.pick[aria-current] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.iconButton {
+  flex: none;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
 }
 .row {
   display: flex;
@@ -594,7 +688,7 @@ aside {
   justify-content: space-between;
   gap: 8px;
 }
-aside.config > .row,
+aside.popover > .row,
 dialog > .row {
   position: sticky;
   top: 0;
@@ -602,26 +696,22 @@ dialog > .row {
   padding: 12px 18px 10px;
   background: var(--panel);
 }
-aside .row select {
-  width: 104px;
-  height: 32px;
-  margin-left: auto;
-}
 aside section {
   padding: 14px 18px;
   border-top: 1px solid var(--line);
+}
+.popover section {
+  padding-top: 0;
+  border: 0;
+}
+.popover section > p:first-child {
+  margin: 0 0 8px;
 }
 section h3 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 9px;
-}
-.config h3 > i,
-.start h2 > i,
-h4 i {
-  font: 500 12px var(--mono);
-  color: var(--ink2);
 }
 aside p {
   margin-top: 7px;
@@ -670,8 +760,7 @@ summary {
 summary::-webkit-details-marker {
   display: none;
 }
-summary small,
-.config h3 small {
+summary small {
   margin-left: auto;
   max-width: 55%;
   overflow: hidden;
@@ -699,15 +788,28 @@ details[open] > summary .lucide-chevron-right {
   background: var(--alert-soft);
   color: var(--ink);
 }
-.compact,
 .scrim {
-  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: var(--scrim);
+}
+.scrim:hover:not(:disabled) {
+  background: var(--scrim);
+}
+.scrim.clear,
+.scrim.clear:hover:not(:disabled) {
+  background: none;
 }
 
 /* --------------------------------------------------------------- inspector */
 .inspector {
-  width: 356px;
-  margin: 4px 14px 6px 0;
+  flex: none;
+  width: 376px;
+  margin: 4px 16px 6px 0;
   overflow-wrap: anywhere;
 }
 .inspector-head {
@@ -730,9 +832,7 @@ details[open] > summary .lucide-chevron-right {
   letter-spacing: 0;
 }
 .inspector-head .row button {
-  width: 34px;
-  padding: 0;
-  margin: -4px -8px -4px 0;
+  margin: -6px -10px -6px 0;
 }
 .inspector-head :focus-visible {
   outline-color: currentColor;
@@ -820,50 +920,17 @@ details[open] > summary .lucide-chevron-right {
   margin-top: 4px;
 }
 
-/* --------------------------------------------------------------- schematic */
-.toolbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 4px 14px 6px;
-}
-.segments button {
-  min-height: 30px;
-}
-.compact,
-.switch,
-.group {
-  box-shadow: 0 0 0 1px var(--edge);
-}
-.switch[aria-pressed='true'] {
-  background: var(--ink);
-  color: var(--on);
-  box-shadow: none;
-}
-.group {
-  display: flex;
-  border-radius: 99px;
-}
+/* ------------------------------------------------------------- river table */
 .viewport {
   position: relative;
   flex: 1;
-  display: flex;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden auto;
+  container-type: inline-size;
 }
-.frame {
+.table {
   position: relative;
-  flex: none;
-  margin: auto;
   overflow: clip;
-}
-.sheet {
-  position: absolute;
-  inset: 0 auto auto 0;
-  transform-origin: top left;
 }
 .relief {
   position: absolute;
@@ -886,43 +953,23 @@ details[open] > summary .lucide-chevron-right {
 .relief-bed {
   color: var(--well);
 }
-.sheet h4 {
-  position: absolute;
-  top: 5px;
-  padding-bottom: 5px;
-  border-bottom: 1.5px solid var(--line);
-  box-shadow: 0 1px 0 var(--groove);
-  font-size: 13.5px;
-  font-weight: 620;
-  text-shadow: 0 1px 0 var(--groove);
-}
-h4 i {
-  margin-right: 8px;
-}
-.sheet > svg {
+.table > svg {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.sheet path[class] {
+.table path[class] {
   stroke: transparent;
   stroke-width: 1.5;
   stroke-linejoin: round;
 }
-.sheet path.fallback,
-.sheet path.fallback-review {
-  stroke: var(--edge);
-  stroke-width: 1.25;
-  stroke-dasharray: 2 6;
-  stroke-linecap: round;
-}
-.sheet path.trace {
+.table path.trace {
   stroke: #fff;
   stroke-width: 2.5;
   stroke-dasharray: 9 9;
   stroke-linecap: round;
 }
-.sheet path.trace.flowing {
+.table path.trace.flowing {
   animation: flow 0.9s linear infinite;
 }
 @keyframes flow {
@@ -930,156 +977,211 @@ h4 i {
     stroke-dashoffset: -18;
   }
 }
-.node {
-  scroll-margin: 12px;
-  position: absolute;
+
+/* Diagnostics flank the orchestrator. Counts always keep their denominator. */
+.gauges,
+.gauges > div {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 1px;
-  padding: 2px 6px;
-  border-radius: 12px;
-  text-align: left;
+  gap: 4px;
 }
-.node .role,
-.node .model {
+.gauges {
+  justify-content: space-between;
+  padding: 8px 18px 0;
+}
+.table > .gauges {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  pointer-events: none;
+}
+.gauges button {
+  display: block;
+  min-height: 44px;
+  padding: 3px 8px;
+  border-radius: 10px;
+  text-align: left;
+  pointer-events: auto;
+}
+.gauges b {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  /* A quiet halo keeps the inscription crisp beside water and glow. */
-  text-shadow:
-    0 0 3px var(--base),
-    0 0 6px var(--base),
-    0 1px 0 var(--groove);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
 }
-.node .role {
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 17px;
+.gauges b span {
+  margin-left: -4px;
+  color: var(--ink2);
+  font-weight: 420;
 }
-.node .role > svg {
-  width: 13px;
-  height: 13px;
-}
-.node .dispatch {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  margin-left: 4px;
+.gauges small {
   font-size: 12px;
+  font-stretch: 92%;
+  line-height: 1.3;
+  font-weight: 420;
 }
-.node .dispatch-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.node .role > span,
-.node .dispatch b {
-  flex: none;
-  white-space: nowrap;
-}
-.node .dispatch svg {
-  width: 12px;
-  height: 12px;
-}
-.node .dispatch b {
-  padding: 0 6px;
-  border-radius: 5px;
-  background: var(--well);
-  color: var(--ink);
-  font-size: 11.5px;
-  font-weight: 560;
-  line-height: 15px;
-  text-shadow: none;
-}
-.node .dispatch b::first-letter {
+.gauges small::first-letter {
   text-transform: uppercase;
 }
-.node strong {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 15.5px;
-  font-weight: 640;
-  font-stretch: 92%;
-  letter-spacing: -0.01em;
-  line-height: 20px;
+.gauges .warning b {
+  color: var(--alert);
 }
-/* The access gives way first, then the model name. Both stay in the tooltip and the inspector. */
-.node .access {
-  flex-shrink: 1000;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.gauges button:hover small {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Inscriptions. Their measured height places the canals, never the reverse. */
+.caption {
+  position: absolute;
+  z-index: 1;
+}
+.node {
+  scroll-margin: 100px 0 24px;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--ink2);
   font-size: 12px;
+  font-weight: 440;
+  font-stretch: 86%;
+  line-height: 1.36;
+  text-align: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.node:hover:not(:disabled) {
+  background: none;
+}
+.node > span,
+.node > strong {
+  display: block;
+}
+.node .role {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 480;
+}
+.node .role svg {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-left: 5px;
+  vertical-align: -2px;
+}
+.node strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 1px 0 2px;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 650;
+  font-stretch: 84%;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.node .mark {
+  width: 20px;
+  height: 14px;
+  margin-right: 2px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-stretch: 100%;
+  vertical-align: 1px;
+}
+.node .how svg {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -1.5px;
+}
+.node .badge {
+  padding: 0 7px;
+  font-size: 11.5px;
+  line-height: 17px;
+  font-stretch: 92%;
+  white-space: normal;
+}
+.node .line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.node .line b {
+  color: var(--ink);
+  font-weight: 640;
+}
+.roomy .node,
+.tall .node {
+  font-size: 13px;
   font-stretch: 92%;
 }
-.node.orchestrator strong {
-  font-size: 16px;
+:is(.roomy, .tall) .node .role {
+  font-size: 13.5px;
 }
-/* Three short lines: the canals fan out right beside this label. */
-.sheet .orchestrator .role {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-.sheet .orchestrator .dispatch {
-  flex-basis: 100%;
-  margin: 0;
-}
-.sheet .orchestrator .access {
-  display: none;
+:is(.roomy, .tall) .node strong {
+  font-size: 17px;
+  font-stretch: 91%;
 }
 .node.empty strong {
   font-weight: 560;
   color: var(--ink2);
 }
-.node.warn .role > svg {
+.node.warn .role svg {
   color: var(--alert);
 }
 /* Inactive lanes lose their water, not their contrast. */
-.node.idle strong {
+.node.idle :is(.role, strong) {
   color: var(--ink2);
 }
-.node:hover:not(:disabled) {
-  background: none;
-  box-shadow: 0 0 0 1.5px var(--edge);
+.ring {
+  position: absolute;
+  border-radius: 99px;
 }
-.node[aria-pressed='true'] {
+.node:hover .ring {
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+.node.active .ring {
   box-shadow: 0 0 0 2.5px var(--ink);
 }
-.node.active {
-  outline: 2.5px solid var(--ink);
-  outline-offset: 1px;
+.node.warn.active .ring {
+  box-shadow: 0 0 0 2.5px var(--alert);
 }
-.node.warn.active {
-  outline-color: var(--alert);
+.node[aria-pressed='true'] .ring {
+  box-shadow: 0 0 0 3px var(--ink);
 }
-/* Keyboard focus stays visible outside the selected and active rings. */
-.node:focus-visible,
-.node.active:focus-visible,
-.node.warn.active:focus-visible {
+.node:focus-visible {
+  outline: none;
+}
+.node:focus-visible .ring {
   outline: 3px solid var(--ink);
   outline-offset: 4px;
-}
-/* The badge needs the room. The glyph keeps the dispatch name accessible. */
-.node.replacing .dispatch-name {
-  display: none;
-}
-.node .badge {
-  padding-inline: 6px;
 }
 
 /* Mitre gates: two leaves hinged on the banks. */
 .gate {
   position: absolute;
-  width: 30px;
+  z-index: 2;
+  width: 40px;
   min-height: 0;
-  height: 38px;
+  height: 26px;
   padding: 0;
   translate: -50% -50%;
-  border-radius: 10px;
+  border-radius: 9px;
+}
+.gate.across {
+  width: 26px;
+  height: 40px;
 }
 .gate:hover:not(:disabled) {
   background: none;
@@ -1088,12 +1190,16 @@ h4 i {
 .leaf {
   position: absolute;
   inset: 0;
-  --l: 12px;
-  --h: 4px;
-  --w: 10px;
+  --l: 14px;
+  --h: 4.5px;
+  --w: 13px;
   pointer-events: none;
 }
 .across .leaf {
+  inset: 50% auto auto 50%;
+  width: 40px;
+  height: 26px;
+  translate: -50% -50%;
   rotate: -90deg;
 }
 .leaf::before,
@@ -1125,99 +1231,45 @@ h4 i {
   transform: rotate(58deg);
 }
 .shut .leaf::before,
-.gate.shut:hover .leaf::before {
+.gate.shut:hover:not(:disabled) .leaf::before {
   transform: rotate(-28deg);
 }
 .shut .leaf::after,
-.gate.shut:hover .leaf::after {
+.gate.shut:hover:not(:disabled) .leaf::after {
   transform: rotate(28deg);
 }
-
-.legend {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 20px;
-  padding: 5px 18px;
-  font-size: 12px;
-  color: var(--ink2);
+/* The words that only wide tables have room for. */
+@container (max-width: 1239px) {
+  .gauges small span {
+    display: none;
+  }
 }
-.legend .hint {
-  color: var(--ink);
+@container (max-width: 959px) {
+  .gauges {
+    padding: 4px 10px 8px;
+  }
 }
-.legend .key {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.legend svg {
-  width: 13px;
-  height: 13px;
-  margin-left: 6px;
-}
-.legend b {
-  width: 22px;
-  height: 7px;
-  margin-left: 10px;
-  border-radius: 9px;
-  background: linear-gradient(90deg, #f0287d, #16bf5c, #2463f2);
-  box-shadow: 0 0 0 1px var(--edge);
-}
-.legend b.dry {
-  background: var(--well);
-}
-
-/* -------------------------------------------------------------------- list */
-.list {
-  position: relative;
-  width: 100%;
-  max-width: 1180px;
-  height: max-content;
-  margin: 0 auto;
-  padding: 6px 14px 10px 62px;
-}
-.relief.rail {
-  inset: 0 auto 0 8px;
-  width: 52px;
-}
-.lane {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) 44px minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 4px 8px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--line);
-}
-.lane:last-child {
-  border: 0;
-}
-.list .node {
-  position: relative;
-  min-height: 48px;
-  justify-content: center;
-}
-.list .node:not(:first-child) {
-  background: var(--line2);
-}
-.list .gate {
-  position: relative;
-  translate: none;
-  width: 44px;
-  height: 44px;
-}
-.list .leaf {
-  --l: 15px;
-  --w: 13px;
+@container (max-width: 599px) {
+  .gauges {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .gauges > div {
+    display: contents;
+  }
+  .gauges button {
+    white-space: normal;
+  }
+  .gauges small span {
+    display: inline;
+  }
 }
 
 /* ------------------------------------------------------------------ matrix */
 .matrix {
   width: min(1060px, 100%);
-  height: max-content;
   margin: 0 auto;
-  padding: 10px 18px 20px;
+  padding: 6px 18px 20px;
 }
 .matrix article {
   display: grid;
@@ -1288,82 +1340,152 @@ h4 i {
 }
 
 /* --------------------------------------------------------------- simulator */
-.tray {
+.simulator {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  max-height: 50%;
-  margin: 0 14px 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.15fr) minmax(0, 1fr);
+  height: 226px;
+  margin: 4px 16px;
   border-radius: 18px;
   background: var(--panel);
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.trayTitle {
-  flex: none;
-  justify-content: flex-start;
-  min-height: 42px;
-  padding: 0 18px;
-  border-radius: 18px;
-  font-size: 15px;
-  font-weight: 620;
-}
-.trayTitle:focus-visible {
-  outline-offset: -3px;
-}
-.trayTitle small {
-  font-weight: 450;
-}
-.trayTitle svg:last-child {
-  margin-left: auto;
-}
-.trayTitle[aria-expanded='true'] svg:last-child {
-  transform: rotate(180deg);
-}
-.simulation {
-  display: flex;
-  gap: 22px;
-  min-height: 0;
-  padding: 2px 18px 12px;
-  overflow: auto;
-}
-.simulation > div {
-  flex: 1;
-  min-width: 0;
-}
-.simulation > div:first-child {
-  flex: 1.25;
-}
-.task {
-  display: flex;
-  gap: 8px;
-  margin: 10px 0;
-}
-.scenario {
-  gap: 8px 18px;
-}
-.scenario label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-.note {
-  margin-top: 8px;
-  color: var(--ink);
-}
-.playback {
+.simulator > * {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 13px 16px;
 }
-.playback .progress {
+.simulator > * + * {
+  border-left: 1px solid var(--line2);
+}
+.simulator h2 {
+  flex: none;
+  font-size: 15.5px;
+}
+.setup {
+  gap: 6px;
+  overflow: auto;
+}
+.setup p {
+  font-size: 12px;
+}
+.setup select {
+  flex: none;
+  height: 32px;
+  font-size: 13px;
+}
+textarea {
+  flex: 1 0 44px;
+  width: 100%;
+  padding: 6px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--raise);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  resize: none;
+}
+textarea::placeholder {
+  color: var(--ink2);
+}
+.flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.flags label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px 0 6px;
+  border-radius: 99px;
+  box-shadow: 0 0 0 1px var(--edge);
+  font-size: 12px;
+  font-stretch: 90%;
+  white-space: nowrap;
+}
+.flags input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+}
+.now {
+  position: relative;
+}
+.now > .iconButton {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  right: 8px;
+}
+.steps {
+  flex: none;
+  display: flex;
+  gap: 5px;
+  min-height: 24px;
+  margin-right: 34px;
+}
+.steps button {
+  position: relative;
+  flex: 1;
+  min-height: 24px;
+  padding: 0;
+}
+.steps button:hover:not(:disabled) {
+  background: none;
+}
+.steps button::before {
+  content: '';
+  position: absolute;
+  inset: 8px 0;
+  border-radius: 9px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.steps button.on::before {
+  background: var(--dye);
+}
+.steps button[aria-current]::before {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.moment {
+  flex: 1;
+  min-height: 0;
+  margin: 8px 0;
+  overflow: auto;
+}
+.moment h3 {
+  margin-bottom: 3px;
+  font-size: 17px;
+}
+.moment.blocked h3 {
+  color: var(--alert);
+}
+.moment .note {
+  margin-top: 6px;
+  color: var(--ink);
+}
+.controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.controls .progress {
   margin-left: auto;
+  white-space: nowrap;
 }
 .log {
-  max-height: 178px;
-  margin: 0;
-  padding: 3px 14px 3px 4px;
+  flex: 1;
+  min-height: 0;
+  margin: 6px 0 0;
+  padding: 3px 4px;
   overflow: auto;
   list-style: none;
   counter-reset: step;
@@ -1393,7 +1515,16 @@ h4 i {
   color: var(--on);
 }
 .log li > span {
+  display: block;
   color: var(--ink2);
+  font-size: 12.5px;
+}
+.log .empty {
+  padding-left: 0;
+  color: var(--ink2);
+}
+.log .empty::before {
+  display: none;
 }
 .log .blocked strong {
   color: var(--alert);
@@ -1616,10 +1747,6 @@ dialog {
 dialog::backdrop {
   background: var(--scrim);
 }
-dialog > .row button {
-  width: 34px;
-  padding: 0;
-}
 dialog > p,
 dialog > .issue {
   margin: 8px 18px;
@@ -1636,52 +1763,28 @@ dialog > .issue {
 }
 
 /* -------------------------------------------------------------- responsive */
-@media (max-width: 1615px) {
-  .inspecting .config {
-    display: none;
-  }
-}
-@media (max-width: 1279px) {
-  .config {
-    display: none;
-  }
-  .compact {
-    display: inline-flex;
-  }
-  .configuring .config {
-    display: block;
-  }
-  aside {
+/* The inspector docks beside the table from 1400px and slides over it below. */
+@media (max-width: 1399px) {
+  .inspector {
     position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 25;
-    width: 340px;
+    inset: 0 0 0 auto;
+    z-index: 27;
     max-width: 94vw;
     margin: 10px;
   }
-  aside.inspector {
-    inset: 0 0 0 auto;
-    margin: 10px;
-  }
-  .scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 24;
-    width: 100%;
-    height: 100%;
-    border-radius: 0;
-    background: var(--scrim);
-  }
-  .scrim:hover:not(:disabled) {
-    background: var(--scrim);
-  }
-  header nav {
-    position: static;
-    transform: none;
-  }
-  .actions span {
+  .chip.limits b {
     display: none;
+  }
+}
+@media (max-width: 1239px) {
+  /* Names only: the values stay in the panels and the tooltips. */
+  .chip b {
+    display: none;
+  }
+  .chip,
+  .chip.preset > span {
+    display: flex;
+    color: var(--ink);
   }
   .documents {
     grid-template-columns: 210px minmax(0, 1fr);
@@ -1691,30 +1794,32 @@ dialog > .issue {
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 1080px) {
-  .actions select,
-  .legend .key {
-    display: none;
-  }
-  .metrics button > svg,
-  .metrics small {
-    display: none;
-  }
-}
 @media (max-width: 900px) {
-  .brand span {
+  .brand span,
+  footer .hint {
     display: none;
   }
-  .simulation {
-    flex-direction: column;
-    gap: 12px;
+  header nav {
+    position: static;
+    transform: none;
+    margin: 0 auto;
   }
-  .simulation > div {
-    flex: none;
+  .simulator {
+    height: auto;
+    max-height: 46%;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
   }
-  .log {
-    max-height: none;
+  .simulator > * {
+    min-height: auto;
     overflow: visible;
+  }
+  .simulator > * + * {
+    border: 0;
+    border-top: 1px solid var(--line2);
+  }
+  .simulator .now {
+    order: -1;
   }
 }
 @media (max-width: 767px) {
@@ -1725,34 +1830,42 @@ dialog > .issue {
   summary,
   select,
   aside label,
-  .scenario label,
+  .flags label,
   .chips button,
+  .iconButton,
+  .segments button,
+  .setup select,
   input:not([type='checkbox'], [type='radio']) {
     min-height: 44px;
   }
+  .node,
+  .gate {
+    min-height: 0;
+  }
   input:not([type='checkbox'], [type='radio']),
-  select {
+  textarea,
+  select,
+  .setup select {
     font-size: 16px;
   }
   header {
     height: 52px;
-    padding: 0 8px 0 14px;
-    gap: 2px;
+    padding: 0 6px 0 16px;
+    gap: 0;
   }
   .example {
-    margin-left: 6px;
-  }
-  .actions button {
-    width: 42px;
-    padding: 0;
+    margin-left: 10px;
   }
   .lamp {
-    padding: 0 10px;
+    padding: 0 12px;
+  }
+  .lamp span {
+    display: none;
   }
   header nav {
     position: fixed;
     inset: auto 0 0;
-    z-index: 20;
+    z-index: 30;
     height: calc(54px + env(safe-area-inset-bottom));
     padding: 5px 10px calc(5px + env(safe-area-inset-bottom));
     border-radius: 0;
@@ -1765,119 +1878,63 @@ dialog > .issue {
   header nav button[aria-pressed='true'] {
     box-shadow: 0 0 0 1px var(--edge);
   }
-  .metrics {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
-    padding: 0 8px 4px;
+  .strip {
+    padding: 2px 12px 8px;
   }
-  .metrics button {
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: 0;
-    min-height: 58px;
-    padding: 2px 2px 9px;
-    white-space: normal;
-    text-align: center;
-    font-size: 11.5px;
-    line-height: 1.2;
-  }
-  .metrics b {
-    font-size: 17px;
-  }
-  .metrics .warning {
-    justify-content: center;
-    font-size: 13px;
-  }
-  .gauge {
-    inset-inline: 8px;
-  }
-  .toolbar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .chipRail,
+  .modes {
+    flex: 1 1 100%;
     gap: 6px;
-    padding: 2px 10px 6px;
+  }
+  .chip {
+    flex: 1 1 auto;
+    padding: 0 6px;
+  }
+  .chip svg {
+    display: none;
+  }
+  .modes {
+    justify-content: space-between;
   }
   .segments {
-    grid-column: 1 / -1;
-    order: 3;
-    padding: 2px;
-  }
-  .segments button {
-    flex: 1;
-    min-height: 44px;
-    padding: 0 4px;
-    gap: 5px;
-    font-size: 12.5px;
-  }
-  .toolbar .group {
-    grid-column: 1 / -1;
-    justify-content: center;
-    order: 4;
-  }
-  .legend {
-    margin-bottom: 4px;
-    border-top: 1px solid var(--line);
-    padding: 10px 14px 4px;
-    justify-content: center;
-    text-align: center;
-  }
-  .list {
-    padding: 2px 8px 8px 54px;
-  }
-  .relief.rail {
-    left: 0;
-  }
-  .lane {
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
-    gap: 6px 2px;
-  }
-  .list .node:first-child:has(+ .gate:last-child) {
-    grid-column: span 2;
-  }
-  .list .disclosure ~ .node {
-    grid-column: 1 / -1;
-  }
-  .disclosure {
     padding: 0;
   }
-  .disclosure[aria-expanded='true'] svg {
-    transform: rotate(180deg);
+  .segments button,
+  .modes > button {
+    padding: 0 9px;
+    font-size: 13px;
+    font-stretch: 88%;
   }
-  .node .dispatch-name {
-    display: none;
+  .modes > .switch {
+    gap: 6px;
+    padding: 0;
   }
-  .tray {
-    margin: 0 8px 4px;
-    max-height: 48%;
+  .scrim.clear,
+  .scrim.clear:hover:not(:disabled) {
+    background: var(--scrim);
   }
-  .trayTitle small {
-    display: none;
-  }
-  .simulation {
-    padding-inline: 12px;
-  }
-  .simulation > div:first-child > .chips:first-child {
-    flex-wrap: nowrap;
-    padding: 2px;
-    overflow: auto;
-  }
-  .simulation > div:first-child > .chips:first-child button {
-    flex: none;
-  }
-  aside.inspector {
-    inset: auto 0 0;
-    width: auto;
+  .popover,
+  .inspector {
+    position: fixed;
+    inset: auto 0 0 !important;
+    z-index: 40;
+    width: auto !important;
     max-width: none;
     max-height: 80dvh;
     margin: 0;
     border-radius: 18px 18px 0 0;
   }
+  .scrim {
+    z-index: 39;
+  }
+  .simulator {
+    margin: 4px 8px;
+  }
   footer {
-    height: 30px;
+    height: 34px;
   }
   footer button {
-    min-height: 30px;
+    min-height: 32px;
   }
   footer > span {
     display: none;
@@ -1927,7 +1984,7 @@ dialog > .issue {
   }
 }
 @media (forced-colors: active) {
-  .sheet path[class] {
+  .table path[class] {
     stroke: CanvasText;
   }
   .mark {

@@ -2,14 +2,28 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../src/App'
-import { DEFAULT_SELECTION } from '../src/catalog'
+import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
 import { optimize } from '../src/engine'
-import { layoutGraph } from '../src/graph'
+import { layoutGraph, workNode } from '../src/graph'
 import { DYES } from '../src/hydraulic/dyes'
-import { layoutMap, pourMap, TABLE_ORDER, type Scene } from '../src/hydraulic/geometry'
+import {
+  basinFamily,
+  captionWidths,
+  layoutTable,
+  pourTable,
+  reviewBasin,
+  tableFamilies,
+  TABLE_ORDER,
+  viewId,
+  WIDE,
+  type Scene,
+  type TableGeometry,
+  type TableInput,
+} from '../src/hydraulic/geometry'
 import { createRelief } from '../src/hydraulic/relief'
 import { SAMPLE_TASKS, simulate } from '../src/simulator'
 import { loadSelection, saveSelection } from '../src/state'
+import type { AuthorRoleId, OrchestrationPlan, SimulationResult } from '../src/types'
 import { custom } from './helpers'
 
 afterEach(() => {
@@ -35,6 +49,8 @@ function renderExample() {
 const lamp = () => screen.getByRole('button', { name: 'UV light' })
 const gate = (role: string) => screen.getByLabelText(`Close ${role} gate to simulate unavailability`)
 const task = () => screen.getByLabelText('Task') as HTMLInputElement
+const openPanel = (id: string) => fireEvent.click(document.getElementById('chip-' + id)!)
+const trace = () => within(screen.getByLabelText('Simulation trace'))
 const checked = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).checked
 
 describe('lighting', () => {
@@ -121,7 +137,7 @@ describe('sluice gates', () => {
 
   test('a quota outage does not pretend that a click reopens the gate', () => {
     renderFailover()
-    fireEvent.click(screen.getByText('Task simulator'))
+    fireEvent.click(screen.getByText('Simulate a task'))
     fireEvent.click(screen.getByLabelText('Quota exhausted'))
     fireEvent.click(screen.getByText('Simulate'))
     const stopped = screen.getByRole('button', { name: /^Close Complex coding gate .*already stopped: Quota empty/ })
@@ -129,14 +145,23 @@ describe('sluice gates', () => {
     expect(stopped.title).toContain('also mark its primary unavailable')
   })
 
-  test('schematic rendering never repeats a React key', () => {
+  test('no view, panel or simulation step makes React complain', () => {
     const error = vi.spyOn(console, 'error')
+    const warn = vi.spyOn(console, 'warn')
     renderExample()
-    fireEvent.click(gate('Complex coding'))
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByText('Step'))
-    fireEvent.click(screen.getByText('List view'))
-    fireEvent.click(screen.getByText('Review Matrix'))
-    expect(error.mock.calls.filter((call) => /same key|unique "key"/.test(String(call[0])))).toEqual([])
+    for (const id of ['preset', 'goal', 'harness', 'stack', 'limits']) openPanel(id)
+    for (const role of ['Complex coding', 'Direct work']) {
+      fireEvent.click(gate(role))
+      for (let i = 0; i < 4; i++) fireEvent.click(screen.getByText('Step'))
+      fireEvent.click(document.getElementById('role:complex')!)
+      fireEvent.click(document.querySelector('.node.reviewer')!)
+    }
+    fireEvent.click(screen.getByText('Reviews'))
+    fireEvent.click(lamp())
+    fireEvent.click(screen.getByText('Export'))
+    fireEvent.click(screen.getByText('Start'))
+    expect(document.querySelector('.relief')?.getAttribute('data-renderer')).toBe('svg')
+    expect([...error.mock.calls, ...warn.mock.calls]).toEqual([])
   })
 
   test('the trace flows only while it plays', () => {
@@ -153,7 +178,7 @@ describe('sluice gates', () => {
 
   test('a gate keeps the custom task and the other scenario flags', () => {
     renderExample()
-    fireEvent.click(screen.getByText('Task simulator'))
+    fireEvent.click(screen.getByText('Simulate a task'))
     fireEvent.change(task(), { target: { value: 'Implement a new API endpoint for refunds' } })
     fireEvent.click(screen.getByLabelText('Quota exhausted'))
     fireEvent.click(screen.getByLabelText('Sensitive input'))
@@ -166,7 +191,7 @@ describe('sluice gates', () => {
   test('the direct work gate shuts and reopens even when nobody can take over', () => {
     renderExample()
     fireEvent.click(gate('Direct work'))
-    expect(screen.getByText(/No orchestrator is available/)).toBeTruthy()
+    expect(trace().getByText(/No orchestrator is available/)).toBeTruthy()
     expect(gate('Direct work').getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(gate('Direct work'))
     expect(checked('Primary unavailable')).toBe(false)
@@ -177,7 +202,7 @@ describe('sluice gates', () => {
     render(<App />)
     expect((gate('Research') as HTMLButtonElement).disabled).toBe(true)
     expect(document.getElementById('role:research')?.textContent).toContain('No route')
-    expect(screen.getByText('families to review').parentElement?.textContent).toMatch(/^0/)
+    expect(screen.getByRole('button', { name: '0 families to review' }).textContent).toMatch(/^0/)
   })
 })
 
@@ -190,6 +215,7 @@ describe('simulation state', () => {
     expect(screen.queryByText('Step')).toBeNull()
     fireEvent.click(screen.getByText('Simulate'))
     expect(screen.getByText(/^1 of/)).toBeTruthy()
+    openPanel('limits')
     fireEvent.change(screen.getByLabelText('Budget'), { target: { value: 'performance' } })
     expect(screen.queryByText('Step')).toBeNull()
     expect(document.querySelector('.node.active')).toBeNull()
@@ -220,7 +246,7 @@ describe('simulation state', () => {
       allowPaidFallback: true,
     })
     render(<App />)
-    fireEvent.click(screen.getByText('Task simulator'))
+    fireEvent.click(screen.getByText('Simulate a task'))
     fireEvent.click(screen.getByLabelText('Quota exhausted'))
     fireEvent.click(screen.getByText('Simulate'))
     fireEvent.click(document.getElementById('role:complex')!)
@@ -256,12 +282,13 @@ describe('simulation state', () => {
 describe('views and remedies', () => {
   test('the review matrix lists every entry of the plan', () => {
     renderExample()
-    fireEvent.click(screen.getByText(/families reviewed/))
+    fireEvent.click(screen.getByRole('button', { name: /families reviewed/ }))
     const matrix = screen.getByLabelText('Review Matrix')
     expect(matrix.querySelectorAll('article')).toHaveLength(optimize(DEFAULT_SELECTION).review.length)
-    fireEvent.click(screen.getByText('List view'))
-    expect(document.querySelectorAll('.lane')).toHaveLength(8)
-    fireEvent.click(screen.getByText('Diagram view'))
+    expect(screen.getByText('Reviews').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByText('Routes'))
+    expect(screen.queryByLabelText('Review Matrix')).toBeNull()
+    expect(document.querySelectorAll('.node.specialist')).toHaveLength(7)
     expect(document.querySelectorAll('path.delegation')).toHaveLength(8)
   })
 
@@ -297,20 +324,23 @@ describe('views and remedies', () => {
   test('the automatic gauge counts assigned routes only', () => {
     saveSelection({ ...DEFAULT_SELECTION, accessIds: [] })
     render(<App />)
-    expect(screen.getByText('No assigned routes').parentElement?.textContent).toMatch(/^0\/0/)
+    expect(screen.getByRole('button', { name: /No assigned routes/ }).textContent).toMatch(/^0\/0/)
   })
 
   test('the matrix drops the controls that only act on the map', () => {
     renderExample()
-    fireEvent.click(screen.getByText('Review Matrix'))
-    expect(screen.queryByText('Show fallbacks')).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Backups' })).toBeTruthy()
+    expect(screen.getByText(/Select a basin to inspect/)).toBeTruthy()
+    fireEvent.click(screen.getByText('Reviews'))
+    expect(screen.queryByRole('switch', { name: 'Backups' })).toBeNull()
     expect(screen.queryByText(/Select a basin to inspect/)).toBeNull()
   })
 
-  test('category tabs narrow Start without losing selections', () => {
+  test('the access filter narrows Start without losing selections', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Local models' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter access' }), { target: { value: 'local' } })
+    expect(screen.getByRole('group', { name: 'Local models' })).toBeTruthy()
     expect(screen.queryByRole('checkbox', { name: 'Claude Pro' })).toBeNull()
     expect(screen.getByText('5 models · 1 family')).toBeTruthy()
     expect(document.querySelector<HTMLElement>('.wordmark')?.dataset.families).toBe('anthropic')
@@ -318,27 +348,147 @@ describe('views and remedies', () => {
 })
 
 describe('table geometry', () => {
+  type Options = Partial<Pick<TableInput, 'width' | 'height' | 'effortOf'>> & { run?: SimulationResult; tall?: number; show?: boolean }
+  /** Lays a plan out as the app does, with every caption `tall` pixels high unless it is Direct work. */
+  function lay(plan: OrchestrationPlan, { run, tall = 100, show = true, ...rest }: Options = {}) {
+    const families = tableFamilies(plan, run)
+    const assigned = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)
+    const heights = Object.fromEntries(['orchestrator', ...TABLE_ORDER.map(workNode), ...families.map(reviewBasin)].map((id) => [id, tall]))
+    heights[workNode('orchestrator')] = run?.classification.role === 'orchestrator' ? tall : 18
+    const map = layoutTable({
+      width: 1440,
+      height: 760,
+      families,
+      authorOf: (role) => assigned(role)?.primary.family,
+      effortOf: (role) => assigned(role)?.effort,
+      backup: (role) => (show && !!assigned(role)?.fallbacks.length) || (!!run?.usedFallback && role === run.classification.role),
+      heights,
+      trace: run && { role: run.classification.role, family: run.author?.family, fallback: run.usedFallback },
+      ...rest,
+    })
+    return { map, heights }
+  }
+  /** Captions that touch a canal, a basin, another caption or the edge of the table. */
+  function collisions({ map, heights }: { map: TableGeometry; heights: Record<string, number> }) {
+    const heightOf = (id: string) => heights[id] ?? heights[reviewBasin(basinFamily(id)!)]
+    const boxes = Object.entries(map.captions).map(([id, c]) => ({ id, left: c.x, top: c.y, right: c.x + c.width, bottom: c.y + heightOf(id) }))
+    const found = new Set<string>()
+    for (const box of boxes) {
+      const near = (x: number, y: number, r: number) => x > box.left - r && x < box.right + r && y > box.top - r && y < box.bottom + r
+      if (box.left < 0 || box.right > map.width || box.top < 0 || box.bottom > map.height) found.add(`${box.id} × edge`)
+      for (const other of boxes) {
+        if (other.id !== box.id && box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom) found.add(`${box.id} × ${other.id}`)
+      }
+      for (const shape of map.shapes) {
+        const points = shape.kind === 'canal' ? shape.pts : [[shape.x0, shape.y], [shape.x1, shape.y]]
+        points.slice(1).forEach(([x, y], i) => {
+          const [fromX, fromY] = points[i]
+          const steps = Math.ceil(Math.hypot(x - fromX, y - fromY) / 3)
+          for (let n = 0; n <= steps; n++) {
+            const t = steps && n / steps
+            if (near(fromX + (x - fromX) * t, fromY + (y - fromY) * t, shape.r)) found.add(`${box.id} × ${shape.kind}:${shape.id}`)
+          }
+        })
+      }
+    }
+    return [...found]
+  }
+  const direct = SAMPLE_TASKS.find((t) => t.id === 'vague-request')!.text
+  const WIDTHS = [1440, 1280, 1048, 1024, WIDE, 834, 390, 360]
+
   test('roles keep their place whatever the plan assigns', () => {
-    const size = { width: 1100, lane: 80, fallbacks: true }
-    const a = layoutMap(size, () => 'low')
-    const b = layoutMap(size, () => 'max')
-    expect(b.boxes).toEqual(a.boxes)
-    expect(b.gates).toEqual(a.gates)
+    const plan = optimize(DEFAULT_SELECTION)
+    for (const width of [1440, 390]) {
+      const a = lay(plan, { width, effortOf: () => 'low' }).map
+      const b = lay(plan, { width, effortOf: () => 'max' }).map
+      expect(b.captions).toEqual(a.captions)
+      expect(b.gates).toEqual(a.gates)
+    }
+  })
+
+  test('every preset lays the specialists out in the same order and at the same place', () => {
+    expect(TABLE_ORDER).toEqual(['design', 'coding', 'complex', 'architecture', 'writing', 'research', 'mechanical'])
+    const places = PRESETS.map(({ selection }) => {
+      const { map } = lay(optimize({ ...DEFAULT_SELECTION, ...selection }))
+      return TABLE_ORDER.map((role) => map.gates[role].x)
+    })
+    for (const xs of places) {
+      expect(xs).toEqual(places[0])
+      expect(xs).toEqual([...xs].sort((a, b) => a - b))
+    }
+    for (const { selection } of PRESETS) {
+      const { map } = lay(optimize({ ...DEFAULT_SELECTION, ...selection }), { width: 390 })
+      const ys = TABLE_ORDER.map((role) => map.gates[role].y)
+      expect(ys).toEqual([...ys].sort((a, b) => a - b))
+    }
   })
 
   test('every canonical node and edge has a place, and a run drains the other lanes', () => {
     const plan = optimize(failover)
-    const map = layoutMap({ width: 1100, lane: 80, fallbacks: true }, () => 'medium')
-    const graph = layoutGraph(plan)
-    for (const n of graph.nodes) expect(map.boxes[n.id], n.id).toBeTruthy()
-    for (const e of graph.edges) expect(map.edges[e.id]?.length, e.id).toBeGreaterThan(1)
-    expect(Object.keys(map.gates)).toHaveLength(TABLE_ORDER.length)
     const run = simulate(plan, SAMPLE_TASKS[0].text, { primaryUnavailable: true })
-    const wet = pourMap(map, plan, run, run.steps.length - 1).map((i) => i.id)
-    expect(wet).toContain('fallback:complex')
-    expect(wet).toContain('fallback-review:complex')
-    expect(wet).not.toContain('role:complex')
-    expect(wet.some((id) => id.endsWith(':research'))).toBe(false)
+    for (const width of [1440, 390]) {
+      const { map } = lay(plan, { width, run })
+      const graph = layoutGraph(plan, run)
+      for (const n of graph.nodes) expect(map.basins[viewId(n.id, plan, run)], n.id).toBeTruthy()
+      for (const e of graph.edges) {
+        // Alternative reviews are only carved for the task that takes them.
+        const onDemand = e.id === 'review:orchestrator' || (e.kind === 'fallback-review' && e.role !== 'complex')
+        if (onDemand) expect(map.edges[e.id], e.id).toBeUndefined()
+        else expect(map.edges[e.id]?.length, e.id).toBeGreaterThan(1)
+      }
+      expect(Object.keys(map.gates)).toHaveLength(TABLE_ORDER.length + 1)
+      const wet = pourTable(map, plan, run, run.steps.length - 1).map((i) => i.id)
+      expect(wet).toContain('fallback:complex')
+      expect(wet).toContain('fallback-review:complex')
+      expect(wet).toContain(reviewBasin(run.author!.family))
+      expect(wet).not.toContain('role:complex')
+      expect(wet.some((id) => id.endsWith(':research'))).toBe(false)
+    }
+  })
+
+  test('captions keep clear of the water at every width and measured height', () => {
+    for (const { id, selection } of PRESETS) {
+      const plan = optimize({ ...DEFAULT_SELECTION, ...selection })
+      for (const width of WIDTHS) {
+        for (const tall of [60, 100, 190]) expect(collisions(lay(plan, { width, tall })), `${id} ${width} ${tall}`).toEqual([])
+      }
+    }
+  })
+
+  test('taller captions push the next tier down instead of meeting it', () => {
+    const plan = optimize(DEFAULT_SELECTION)
+    for (const width of [1440, 390]) {
+      const [short, long] = [60, 240].map((tall) => lay(plan, { width, height: 0, tall }).map)
+      expect(long.height).toBeGreaterThan(short.height)
+      expect(long.gates.coding.y - long.gates.design.y).toBeGreaterThan(short.gates.coding.y - short.gates.design.y)
+    }
+    expect(captionWidths(1440, 3).role).toBeLessThan(captionWidths(1440, 3).lane!)
+  })
+
+  test('direct work is a spillway beside the orchestrator, and its review clears every caption', () => {
+    const plan = optimize(failover)
+    const { map } = lay(plan)
+    const [spill, source] = [map.basins[workNode('orchestrator')], map.basins.orchestrator]
+    expect(spill.y).toBe(source.y)
+    expect(spill.x1).toBeLessThan(map.gates.orchestrator.x)
+    expect(map.gates.orchestrator.x).toBeLessThan(source.x0)
+    expect(map.edges['review:orchestrator']).toBeUndefined()
+    for (const [scenario, edge] of [
+      [{}, 'review:orchestrator'],
+      [{ primaryUnavailable: true }, 'fallback-review:orchestrator'],
+    ] as const) {
+      const run = simulate(plan, direct, scenario)
+      expect(run.classification.role).toBe('orchestrator')
+      expect(run.usedFallback).toBe(edge === 'fallback-review:orchestrator')
+      for (const width of WIDTHS) {
+        // The label grows with "Unavailable", "Active fallback" and "Asks first".
+        for (const tall of [18, 56, 72, 90]) {
+          const table = lay(plan, { width, tall, run })
+          expect(table.map.edges[edge]?.length, `${edge} ${width}`).toBeGreaterThan(1)
+          expect(collisions(table).filter((c) => c.includes('orchestrator')), `${edge} ${width} ${tall}`).toEqual([])
+        }
+      }
+    }
   })
 })
 
@@ -374,11 +524,12 @@ describe('renderers', () => {
 
   test('without a canvas, the SVG layer carries the whole diagram', () => {
     renderExample()
-    const relief = document.querySelector<HTMLElement>('.sheet .relief')!
+    const relief = document.querySelector<HTMLElement>('.table .relief')!
     expect(relief.dataset.renderer).toBe('svg')
     expect(relief.getAttribute('aria-hidden')).toBe('true')
     expect(relief.querySelectorAll('.relief-bed path').length).toBeGreaterThan(24)
-    expect(document.querySelectorAll('path.review')).toHaveLength(8)
+    expect(document.querySelectorAll('path.delegation')).toHaveLength(8)
+    expect(document.querySelectorAll('path.review')).toHaveLength(7)
   })
 
   test('without WebGL2, Canvas2D draws, settles, then sleeps', () => {

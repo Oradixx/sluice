@@ -1,16 +1,16 @@
 # Sluice
 ## Hydraulic plaster and dye
 
-Sluice is a cast plaster table with canals carved into it. Each model family is a tracer dye. Water leaves the orchestrator, passes a gate, fills an author basin, then drains into a reviewer from another family. A dry canal is a route that exists but does not run. The table carries the state, and engraved text always says the same thing in words.
+Sluice is a cast plaster table with canals carved into it. Each model family is a tracer dye. Water leaves the orchestrator at the top, runs down through a gate into an author basin, then drains into a reviewer from another family at the bottom. A dry canal is a route that exists but does not run. The table carries the state, and engraved text always says the same thing in words.
 
 ## Materials
 
 | Material | Used for | How |
 | --- | --- | --- |
 | Table | Page ground | `--base` with a static, low-contrast plaster grain |
-| Carving | Canals, basins, wells, tabs, search | `--well` with `--well-shadow`, or the relief renderer |
-| Raised stone | Configure, inspector, simulator, Export panes, dialogs | `--panel` with `--shadow` |
-| Engraving | Stage headers and node text | Ink with a one-pixel `--groove` |
+| Carving | Canals, basins, wells, view and mode switches, search | `--well` with `--well-shadow`, or the relief renderer |
+| Raised stone | Setting chips and their panels, inspector, simulator, Export panes, dialogs | `--panel` with `--shadow` |
+| Engraving | Captions beside basins, gauges | Ink with a one-pixel `--groove` |
 | Dye | Family of the model at that point | `src/hydraulic/dyes.ts` |
 
 Two lamps light the same table. **Daylight** is the default. **UV light** turns the table dark and makes the dyes glow. The choice is stored under `sluice:light`, and `?light=uv` overrides it until the user switches.
@@ -39,28 +39,39 @@ Two lamps light the same table. **Daylight** is the default. **UV light** turns 
 
 ## Typography
 
-Self-hosted Mona Sans (variable weight and width) for everything, and Spline Sans Mono for files, identifiers and stage numbers. Model names are 15.5px semibold, role labels 12.5px, body 13–14px. Use tabular numerals and sentence case.
+Self-hosted Mona Sans (variable weight and width) for everything, and Spline Sans Mono for files and identifiers. Captions tighten the width axis on narrow tables before they wrap. Long model IDs wrap, then end in an ellipsis after three lines, with the full name in the tooltip and the inspector. Use tabular numerals and sentence case.
 
 ## Layout
 
-The header holds identity, views, global actions and the lamp. Below it, five gauges report counts with their denominators. Each opens the decision behind it. Never aggregate them into a score.
+The header holds identity, views, global actions and the lamp. One strip of controls sits below it and the table takes everything else.
 
-Configure is docked left from 1280px and slides over below. The inspector replaces it at 1280–1615px, and both fit from 1616px. Below 768px, use bottom navigation, the role list with its vertical supply channel, and a bottom sheet for details. Toolbars wrap and never scroll sideways.
+- **Setting chips**: Preset, Goal, Runs in, Stack and Limits. Each states its current value and opens one panel under itself. The panel stops before Direct work, so the orchestrator stays in sight. Stack docks and moves the table aside when at least 960px remain for it. Below 1240px, chips show names only.
+- **Mode controls**: Routes or Reviews, Backups, and Simulate a task.
+- **Gauges**: five counts with their denominators, engraved in the free corners beside the orchestrator. Each opens the decision behind it. Never aggregate them into a score.
+- **Inspector**: docks beside the table from 1400px and slides over it below.
+- **Task simulator**: a bar under the table with setup, the current step and the trace. It keeps its own height, so it never covers the table. The table scrolls to the active basin.
 
-## The map
+Below 768px, views move to the bottom, and panels and the inspector become bottom sheets. Controls wrap and never scroll sideways.
 
-Four engraved stages run left to right: orchestration, specialists, independent review, fallbacks. **Roles never move.** Changing a setting changes the dye, the gate and the reviewer, so two plans compare at a glance. Direct work sits beneath the orchestrator as the eighth author lane. Basin length follows effort.
+## The table
 
+The river runs from top to bottom: the orchestrator, seven specialists on two staggered tiers, then one review basin per author family. **Specialists never move.** Their order is always Design & UI, Standard coding, Complex coding, Architecture, Writing, Research, Mechanical. Changing a setting changes the dye, the gate and the reviewer, so two plans compare at a glance. Review basins sit under their authors, so canals cross as little as possible. Basin length follows effort.
+
+- **Direct work** is a spillway on the left of the orchestrator, with its own gate and backup. Its review canal only appears while a simulation uses it: it passes below the Direct work label, then runs down the empty left edge.
 - **Gates** stand at the entrance of each author basin. Closing one opens the simulator with Primary unavailable. It picks a matching sample unless the user typed a task, and keeps the other scenario flags.
-- **Bypass canals** leave upstream of the gate, run under the reviewer and stay dry until a fallback runs.
-- **A simulation** drains every canal outside the traced task. Text never fades: inactive names move from ink to ink2, which stays above 4.5:1. The drained primary says why, and the filled fallback says Active replacement.
+- **Backup loops** leave upstream of the gate, go around the author basin and rejoin below it. The loop stays dry around a small basin in the backup's dye until a fallback runs. The Backups switch hides every loop except the active one.
+- **A simulation** drains every canal outside the traced task. Text never fades: inactive names move from ink to ink2, which stays above 4.5:1. The drained primary says why, and the backup that takes over says Active fallback.
 - **Excluded roles** keep their carved, dry lane, with a shut gate and "No route".
 
-The review matrix shows each author family and the basins its work drains into, with its real status: independent, same-family, blocked or none. Reviewers cannot be pinned, so nothing there suggests it.
+Below 960px of table width, the two tiers become one **vertical river**. A trunk runs down the left edge and each author branches off it in the same order, Direct work first. Neighbors of one family drain into a shared review basin right below them, on the right. A family can therefore have several basins, which all open the same review.
+
+**Text never meets water.** `Schematic.tsx` measures the height of every caption with the real font, and the layout places tiers and canals around it. A longer name makes the table taller, never denser. `scripts/check-overlaps.mjs` checks this in Chrome.
+
+Reviews shows each author family and who checks its work, with its real status: independent, same-family, blocked or none. Reviewers cannot be pinned, so nothing there suggests it.
 
 ## Start and Export
 
-Start writes the product name as one canal. Each owned family adds its dye to the stream. Export ends in one outlet: open when the bundle is deployable, shut with water held back while a critical warning remains. A draft stays downloadable, with each remedy one click away above the files.
+Start writes the product name as one canal. Each owned family adds its dye to the stream. Export ends in one outlet: open when the bundle is deployable, shut with water held back while a critical warning remains. A draft stays downloadable, with each remedy one click away above the files. The instruction to turn training off in the provider's settings always comes before the buttons that confirm it.
 
 ## Rendering
 
@@ -68,10 +79,10 @@ Start writes the product name as one canal. Each owned family adds its dye to th
 
 | File | Role |
 | --- | --- |
-| `geometry.ts` | Shapes, node boxes and where the dye goes. Pure and tested |
+| `geometry.ts` | Wide and vertical table layouts, and where the dye goes. Pure and tested |
 | `relief.ts` | WebGL2 and Canvas2D renderers, animation loop, context loss |
 | `HydraulicCanvas.tsx` | React wrapper and SVG renderer |
-| `StartWordmark.tsx`, `ExportGate.tsx`, `SupplyRail.tsx` | The three other tables |
+| `StartWordmark.tsx`, `ExportGate.tsx` | The two other tables |
 
 Real buttons and SVG paths lie over the relief in the same coordinates. The relief is decorative and hidden from assistive technology.
 
@@ -81,5 +92,7 @@ Real buttons and SVG paths lie over the relief in the same coordinates. The reli
 - Reduced motion, including a change while the page is open, draws still frames without caustics, ripples or transitions.
 
 ## Interaction and trust
+
+Panels and the inspector take focus when they open, close on Escape and return focus to their chip or basin. While they cover the table, they also keep Tab inside.
 
 Show the example label until the first edit or dismissal. Keep undo available across presets and reset. During a simulation, the inspector separates the planned primary, the active author and the reviewing model. Explain routing choices, exclusions and editorial confidence in context. Confirm a training opt-out only after the user changed the provider setting. Ask for access type only, and keep credentials out of the interface. Identify simulations as local previews.

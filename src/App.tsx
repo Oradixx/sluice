@@ -1,13 +1,9 @@
-import { useCallback, useLayoutEffect, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
   BookOpen,
-  CheckCircle2,
-  GitBranch,
   Lamp,
   Link2,
-  Plug,
   RotateCcw,
-  ShieldCheck,
   TriangleAlert,
   Undo2,
   X,
@@ -16,13 +12,14 @@ import { ACCESSES, customKey, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS
 import { optimize, routeLabel, DISPATCH_LABEL } from './engine'
 import { layoutGraph } from './graph'
 import { clearSelection, initialSelection, saveSelection, encodeSelection } from './state'
-import { Configure, Presets } from './Configure'
-import { Inspector } from './Inspector'
+import { ConfigureChips, ConfigurePanel, type PanelId } from './Configure'
+import { Inspector, ReviewInspector } from './Inspector'
 import { optOutsOf, pendingOptOuts } from './optOuts'
 import type { Playback } from './playback'
 import { Schematic, type SchematicMode } from './Schematic'
 import { Start } from './Start'
 import { Studio } from './Studio'
+import { basinFamily, WIDE } from './hydraulic/geometry'
 import { useLight } from './hydraulic/lighting'
 import type { UserSelection, AuthorRoleId, DiagnosticWarning } from './types'
 
@@ -74,11 +71,18 @@ function landing(example: boolean): View {
 }
 export type Remedy = { label: string; run: () => void; optOut?: boolean }
 const invalidLink = 'Unable to open this link. Showing your saved or example setup.'
-function Gauge({ count, total }: { count: number; total: number }) {
+const DRAWER = 404
+/** One measured fact and its denominator. `extra` gives way first when the table is narrow. */
+function Gauge({ value, total, label, name, warn, onClick }: { value: number; total?: number; label: ReactNode; name: string; warn?: boolean; onClick: () => void }) {
   return (
-    <i className="gauge" aria-hidden="true">
-      <i style={{ width: total ? (100 * count) / total + '%' : 0 }} />
-    </i>
+    <button className={warn ? 'warning' : ''} aria-label={name} onClick={onClick}>
+      <b>
+        {value}
+        {total !== undefined && <span>/{total}</span>}
+        {warn && <TriangleAlert />}
+      </b>
+      <small>{label}</small>
+    </button>
   )
 }
 export default function App() {
@@ -89,18 +93,20 @@ export default function App() {
   const starting = view === 'start'
   const studio = view === 'export'
   const [show, toggle] = useState(true),
-    [drawer, configure] = useState(false),
+    [panel, configure] = useState<PanelId>(),
+    [query, search] = useState(''),
+    [simulating, setSimulating] = useState(false),
     [dismissed, dismiss] = useState(false)
   const [selected, inspect] = useState<string>(),
     [modal, setModal] = useState(''),
     [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
   const [width, setWidth] = useState(innerWidth)
   const [latest, setLatest] = useState<Playback>()
-  const [modeOverride, setMode] = useState<SchematicMode>()
+  const [mode, setMode] = useState<SchematicMode>('routes')
   const [light, toggleLight] = useLight()
-  const mobile = width < 768
-  const mode = modeOverride ?? (mobile ? 'list' : 'diagram')
-  const overlay = width < 1280
+  const overlay = width < 1400
+  // The stack is wide: it moves the table aside whenever two tiers still fit beside it.
+  const docked = panel === 'stack' && width - DRAWER >= WIDE
   const dialog = useRef<HTMLDialogElement>(null)
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const plan = useMemo(() => optimize(s, { today }), [s, today]),
@@ -121,7 +127,9 @@ export default function App() {
   )
   const graph = useMemo(() => layoutGraph(plan, run), [plan, run])
   const active = graph.nodes.find((n) => n.id === selected)
-  if (selected && !active) inspect(undefined)
+  const reviewed = selected ? basinFamily(selected) : undefined
+  const inspecting = !!active || (!!reviewed && plan.review.some((r) => r.authorFamily === reviewed))
+  if (selected && !inspecting) inspect(undefined)
   const manual = auto.byDispatch.manual
   useEffect(() => {
     function resize() {
@@ -157,32 +165,6 @@ export default function App() {
     if (modal) dialog.current?.showModal()
     else if (dialog.current?.open) dialog.current.close()
   }, [modal])
-  const panel = view !== 'schematic' ? null : active ? 'inspector' : drawer && overlay ? 'config' : null
-  useEffect(() => {
-    if (!panel) return
-    const previous = document.activeElement
-    const aside = document.querySelector<HTMLElement>('aside.' + panel)!
-    aside.querySelector('button')?.focus()
-    function trap(e: KeyboardEvent) {
-      if (dialog.current?.open || !overlay || e.key !== 'Tab') return
-      const controls = Array.from(
-        aside.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,summary,a[href]'),
-      ).filter((el) => el.getClientRects().length)
-      const target = e.shiftKey ? controls.at(-1) : controls[0]
-      if (
-        !aside.contains(document.activeElement) ||
-        document.activeElement === (e.shiftKey ? controls[0] : controls.at(-1))
-      ) {
-        e.preventDefault()
-        target?.focus()
-      }
-    }
-    window.addEventListener('keydown', trap)
-    return () => {
-      window.removeEventListener('keydown', trap)
-      if (previous instanceof HTMLElement) previous.focus()
-    }
-  }, [panel, overlay, selected])
   useEffect(() => {
     if (!label) return
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
@@ -207,36 +189,33 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [toast])
   function update(patch: Partial<UserSelection>, label: string) {
-    if (width < 1616 && !patch.pinnedRoutes && !patch.trainingOptOutIds) inspect(undefined)
     setDraft(undefined)
     dispatch({ patch, label })
   }
   function focusRole(role?: AuthorRoleId) {
     setView('schematic')
-    if (mode === 'matrix') setMode(undefined)
+    setMode('routes')
     setModal('')
     const n = graph.nodes.find((n) => n.role === role && ['specialist', 'orchestrator'].includes(n.kind))
     if (n) {
+      configure(undefined)
       inspect(n.id)
-    } else {
-      inspect(undefined)
-      configure(true)
-    }
+    } else openConfig('stack')
   }
-  function openConfig() {
+  function openConfig(id?: PanelId) {
     inspect(undefined)
-    configure(overlay)
+    configure(id)
   }
   function matrix() {
     setModal('')
     setView('schematic')
     leave()
-    setMode('matrix')
+    setMode('reviews')
   }
   function openOptOuts() {
     setModal('')
     setView('schematic')
-    openConfig()
+    openConfig('limits')
     requestAnimationFrame(() => {
       const section = document.getElementById('opt-outs')
       section?.focus()
@@ -263,24 +242,86 @@ export default function App() {
     }
     const role = w.roles.find((r) => r !== 'review')
     if (role) actions.push({ label: 'Open ' + ROLE_BY_ID[role].label, run: () => focusRole(role) })
+    const settings = byPrivacy || w.code === 'TRAINING_OPT_OUT_UNCONFIRMED' ? 'limits' : 'stack'
     actions.push({
-      label: 'Open Configure',
+      label: settings === 'limits' ? 'Open Limits' : 'Open Stack',
       run: () => {
         setView('schematic')
-        openConfig()
+        openConfig(settings)
       },
     })
     return actions
   }
   function flip() {
-    setView('schematic')
-    toggle(studio || !show)
-    if (!studio && show && active?.kind === 'fallback' && !active.active) inspect(undefined)
+    toggle(!show)
+    if (show && active?.kind === 'fallback' && !active.active) inspect(undefined)
+  }
+  function backups() {
+    if (mode === 'routes') return flip()
+    setMode('routes')
+    toggle(true)
+  }
+  /** Without its controls a run would leave the table drained for no visible reason. */
+  function simulator(open: boolean) {
+    setSimulating(open)
+    if (open) configure(undefined)
+    else setPlayback(undefined)
   }
   function leave() {
     inspect(undefined)
-    configure(false)
+    configure(undefined)
   }
+  const gauges = (
+    <div className="gauges" role="group" aria-label="Plan diagnostics">
+      <div>
+        <Gauge
+          value={coverage.count}
+          total={coverage.total}
+          name={`${coverage.count}/${coverage.total} roles covered`}
+          label={<>Roles<span> covered</span></>}
+          onClick={() => (coverage.missing.length ? focusRole(coverage.missing[0] as AuthorRoleId) : setModal('Role coverage'))}
+        />
+        <Gauge
+          value={review.count}
+          total={review.total}
+          name={review.total ? `${review.count}/${review.total} families reviewed` : '0 families to review'}
+          label={<><span>Families </span>{review.total ? 'reviewed' : 'to review'}</>}
+          onClick={matrix}
+        />
+        <Gauge
+          value={fallback.count}
+          total={fallback.total}
+          name={`${fallback.count}/${fallback.total} roles with backup`}
+          label={<><span>Roles with </span>backup</>}
+          onClick={backups}
+        />
+      </div>
+      <div>
+        <Gauge
+          value={auto.count}
+          total={auto.total}
+          name={auto.total ? `${auto.count}/${auto.total} automatic, ${manual} manual` : '0/0 No assigned routes'}
+          label={auto.total ? <>Automatic<span>, {manual} manual</span></> : 'No assigned routes'}
+          onClick={() => setModal('Dispatch')}
+        />
+        <Gauge
+          value={warnings.length}
+          warn={warnings.length > 0}
+          name={`${warnings.length} warning${warnings.length === 1 ? '' : 's'}${d.status === 'draft' ? ', blocks deployment' : ''}`}
+          label={
+            d.status === 'draft' ? (
+              <>Blocks<span> deployment</span></>
+            ) : warnings.length ? (
+              <>Warning{warnings.length > 1 && 's'}<span> to review</span></>
+            ) : (
+              'All clear'
+            )
+          }
+          onClick={() => setModal('Warnings')}
+        />
+      </div>
+    </div>
+  )
 
   function openSchematic() {
     setView('schematic')
@@ -328,8 +369,8 @@ export default function App() {
           </button>
         </nav>
         <div className="actions" hidden={starting}>
-          <Presets update={update} />
           <button
+            className="iconButton"
             aria-label="Share link"
             title="Copy link including custom model IDs"
             onClick={async () => {
@@ -342,9 +383,9 @@ export default function App() {
             }}
           >
             <Link2 />
-            <span>Share link</span>
           </button>
           <button
+            className="iconButton"
             aria-label="Undo"
             title="Undo"
             disabled={!past.length}
@@ -357,6 +398,7 @@ export default function App() {
             <Undo2 />
           </button>
           <button
+            className="iconButton"
             aria-label="Reset"
             title="Reset"
             onClick={() => update(DEFAULT_SELECTION, 'Example restored')}
@@ -371,7 +413,7 @@ export default function App() {
           onClick={toggleLight}
         >
           <Lamp />
-          UV light
+          <span>UV light</span>
         </button>
       </header>
       {starting && (
@@ -389,95 +431,97 @@ export default function App() {
           }}
         />
       )}
-      <div className="metrics" role="group" aria-label="Plan diagnostics" hidden={starting}>
-        <button
-          onClick={() =>
-            coverage.missing.length
-              ? focusRole(coverage.missing[0] as AuthorRoleId)
-              : setModal('Role coverage')
-          }
-        >
-          <CheckCircle2 />
-          <b>
-            {coverage.count}/{coverage.total}
-          </b>
-          <span>roles covered</span>
-          <Gauge count={coverage.count} total={coverage.total} />
-        </button>
-        <button onClick={matrix}>
-          <ShieldCheck />
-          <b>{review.total ? review.count + '/' + review.total : '0'}</b>
-          <span>{review.total ? 'families reviewed' : 'families to review'}</span>
-          <Gauge count={review.count} total={review.total} />
-        </button>
-        <button onClick={flip}>
-          <GitBranch />
-          <b>
-            {fallback.count}/{fallback.total}
-          </b>
-          <span>with fallbacks</span>
-          <Gauge count={fallback.count} total={fallback.total} />
-        </button>
-        <button onClick={() => setModal('Dispatch')}>
-          <Plug />
-          <b>
-            {auto.count}/{auto.total}
-          </b>
-          <span>{auto.total ? `automatic · ${manual} manual` : 'No assigned routes'}</span>
-          <Gauge count={auto.count} total={auto.total} />
-        </button>
-        <button className={warnings.length ? 'warning' : ''} onClick={() => setModal('Warnings')}>
-          <TriangleAlert />
-          <span>
-            {warnings.length} warning{warnings.length !== 1 ? 's' : ''}
-          </span>
-          <small>{d.status === 'draft' ? 'Blocks deployment' : warnings.length ? 'None blocking' : 'All clear'}</small>
-        </button>
-      </div>
       <div className="shared" role="status" hidden={starting}>
         {shared &&
           'Shared setup · Reconfirm training opt-outs and verify custom models before trusting them as local. Editing saves this setup. Undo restores yours.'}
         {draft && <div>Start changes are pending. Build in Start to apply them. Editing this plan discards them.</div>}
       </div>
       {studio && <Studio plan={plan} light={light} remedies={remedies} />}
-      <div
-        hidden={view !== 'schematic'}
-        className={'work' + (active ? ' inspecting' : '') + (drawer ? ' configuring' : '')}
-      >
-        {(drawer || active) && <button aria-label="Dismiss panel" className="scrim" onClick={leave} />}
-        <Configure modal={overlay && drawer} s={s} update={update} close={leave} />
-        <Schematic
-          mobile={mobile}
-          light={light}
-          mode={mode}
-          setMode={setMode}
-          graph={graph}
-          playback={playback}
-          setPlayback={setPlayback}
-          hidden={view !== 'schematic'}
-          plan={plan}
-          inspect={(n) => {
-            configure(false)
-            inspect(n.id)
-          }}
-          selected={active?.id}
-          show={show}
-          toggle={flip}
-          configure={openConfig}
-        />
-        {active && (
-          <Inspector
-            modal={overlay}
-            key={active.id}
-            n={active}
+      <div hidden={view !== 'schematic'} className="work">
+        <div className="strip">
+          <ConfigureChips s={s} panel={panel} open={openConfig} />
+          <div className="modes">
+            <div className="segments" role="group" aria-label="Schematic layout">
+              <button aria-pressed={mode === 'routes'} onClick={() => setMode('routes')}>
+                Routes
+              </button>
+              <button aria-pressed={mode === 'reviews'} onClick={() => setMode('reviews')}>
+                Reviews
+              </button>
+            </div>
+            {mode === 'routes' && (
+              <button className="switch" role="switch" aria-checked={show} onClick={flip}>
+                <i />
+                Backups
+              </button>
+            )}
+            <button className="primary" aria-expanded={simulating} onClick={() => simulator(!simulating)}>
+              {simulating ? 'Close simulator' : 'Simulate a task'}
+            </button>
+          </div>
+        </div>
+        <div className={'stage' + (docked ? ' shifted' : '')}>
+          {((panel && !docked) || (inspecting && overlay)) && (
+            <button aria-label="Dismiss panel" tabIndex={-1} className={'scrim' + (panel ? ' clear' : '')} onClick={leave} />
+          )}
+          {panel && view === 'schematic' && (
+            <ConfigurePanel
+              key={panel}
+              panel={panel}
+              width={width}
+              docked={docked}
+              close={leave}
+              query={query}
+              search={search}
+              s={s}
+              update={update}
+            />
+          )}
+          <Schematic
+            light={light}
+            mode={mode}
+            setMode={setMode}
+            graph={graph}
+            playback={playback}
+            setPlayback={setPlayback}
+            hidden={view !== 'schematic'}
             plan={plan}
-            run={run}
-            update={update}
-            confirmOptOut={confirmOptOut}
-            openCatalog={() => setModal('Catalog methodology & sources')}
-            close={leave}
+            inspect={(id) => {
+              configure(undefined)
+              inspect(id)
+            }}
+            selected={inspecting ? selected : undefined}
+            show={show}
+            simulating={simulating}
+            setSimulating={simulator}
+            gauges={gauges}
           />
-        )}
+          {view === 'schematic' && active && (
+            <Inspector
+              modal={overlay}
+              key={active.id}
+              n={active}
+              plan={plan}
+              run={run}
+              update={update}
+              confirmOptOut={confirmOptOut}
+              openCatalog={() => setModal('Catalog methodology & sources')}
+              close={leave}
+            />
+          )}
+          {view === 'schematic' && inspecting && reviewed && (
+            <ReviewInspector
+              key={selected}
+              family={reviewed}
+              modal={overlay}
+              plan={plan}
+              run={run}
+              inspect={focusRole}
+              openCatalog={() => setModal('Catalog methodology & sources')}
+              close={leave}
+            />
+          )}
+        </div>
       </div>
       <footer hidden={starting}>
         <button onClick={() => setModal('Catalog methodology & sources')}>
@@ -487,6 +531,7 @@ export default function App() {
             <span className="warning">May be outdated</span>
           )}
         </button>
+        {view === 'schematic' && mode === 'routes' && <span className="hint">Select a basin to inspect · Close a gate to simulate failure</span>}
         <span>Local routing preview · No model calls</span>
       </footer>
       <output aria-live="polite">{toast}</output>

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useRef, type CSSProperties, type ReactNode } from 'react'
 import { X, Pin, ShieldCheck } from 'lucide-react'
 import { ROLE_BY_ID, MODEL_BY_ID, dispatchRule, customModel } from './catalog'
 import {
@@ -15,10 +15,12 @@ import {
 import { FamilyMark } from './FamilyMark'
 import { ORCHESTRATOR_NODE } from './graph'
 import { DYES } from './hydraulic/dyes'
+import { reviewBasin } from './hydraulic/geometry'
 import { pendingOptOuts } from './optOuts'
 import { primaryOutage } from './playback'
+import { useFocusTrap } from './useFocusTrap'
 import type { ConfigProps } from './Configure'
-import type { GraphNode, OrchestrationPlan, Route, SimulationResult } from './types'
+import type { AuthorRoleId, Effort, Family, GraphNode, OrchestrationPlan, ReviewMatrixEntry, Route, SimulationResult } from './types'
 
 const KIND: Record<GraphNode['kind'], string> = {
   orchestrator: 'Orchestrator route',
@@ -26,6 +28,203 @@ const KIND: Record<GraphNode['kind'], string> = {
   specialist: 'Primary route',
   reviewer: 'Reviewer',
   fallback: 'Fallback route',
+}
+
+/** Raised stone with the family's dye on top. Closing it returns to the basin it describes. */
+function Panel({
+  basin,
+  modal,
+  title,
+  kind,
+  route,
+  effort,
+  close,
+  children,
+}: {
+  basin: string
+  modal: boolean
+  title: string
+  kind: string
+  route: Route | null | undefined
+  effort?: Effort | null | undefined
+  close: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLElement>(null)
+  useFocusTrap(ref, basin, modal)
+  return (
+    <aside
+      ref={ref}
+      className="inspector"
+      role={modal ? 'dialog' : undefined}
+      aria-modal={modal || undefined}
+      aria-label="Route inspector"
+    >
+      <div
+        className={'inspector-head' + (route ? '' : ' dry')}
+        style={route ? ({ '--fill': DYES[route.family].fill } as CSSProperties) : undefined}
+      >
+        <div className="row">
+          <h2>{title}</h2>
+          <button className="iconButton" aria-label="Close inspector" onClick={close}>
+            <X />
+          </button>
+        </div>
+        <span className="kind">{kind}</span>
+        {route ? (
+          <>
+            <strong className="headline">{modelLabel(route)}</strong>
+            <p>
+              {familyLabel(route.family)} · {accessLabel(route)}
+              {effort && ` · ${effort} effort`}
+            </p>
+            <code>{route.nativeId}</code>
+          </>
+        ) : (
+          <strong className="headline">No route</strong>
+        )}
+      </div>
+      {children}
+    </aside>
+  )
+}
+
+function Evidence({ route, plan, openCatalog }: { route: Route | null | undefined; plan: OrchestrationPlan; openCatalog: () => void }) {
+  const model =
+    route &&
+    (MODEL_BY_ID.get(route.modelId) ?? plan.selection.customModels.map(customModel).find((m) => m.id === route.modelId))
+  if (!model) return null
+  return (
+    <section>
+      <h3>Catalog evidence</h3>
+      {(['facts', 'ratings'] as const).map((k) => {
+        const e = model.evidence[k]
+        return (
+          <p key={k} className="evidence">
+            <span>{k === 'facts' ? 'Facts' : 'Editorial ratings'}</span>
+            <span className="meter" role="img" aria-label={e.confidence + ' confidence'}>
+              {[0, 1, 2].map((j) => (
+                <b key={j} className={j < { low: 1, medium: 2, high: 3 }[e.confidence] ? 'filled' : ''} />
+              ))}
+            </span>
+            <span>
+              {e.confidence} · {e.asOf}
+            </span>
+          </p>
+        )
+      })}
+      <button className="link" onClick={openCatalog}>
+        Catalog methodology
+      </button>
+    </section>
+  )
+}
+
+const Named = ({ route }: { route: Route }) => (
+  <p className="route">
+    <FamilyMark family={route.family} />
+    <span>{routeLabel(route)}</span>
+  </p>
+)
+
+const REVIEW_STATUS: Record<ReviewMatrixEntry['status'], string> = {
+  independent: 'Another family checks this work.',
+  'same-family': 'Only another model of this family can review. Use a fresh context.',
+  blocked: 'Another family is in your stack, but your limits exclude it.',
+  none: 'Nothing in your stack can review this work.',
+}
+
+/** The basin where one family's work is reviewed, whichever roles wrote it. */
+export function ReviewInspector({
+  family,
+  modal,
+  plan,
+  run,
+  close,
+  inspect,
+  openCatalog,
+}: {
+  family: Family
+  modal: boolean
+  plan: OrchestrationPlan
+  run?: SimulationResult
+  close: () => void
+  inspect: (role: AuthorRoleId) => void
+  openCatalog: () => void
+}) {
+  const entry = plan.review.find((r) => r.authorFamily === family)
+  const planned = entry?.reviewers[0]
+  const step = run?.author?.family === family ? run.steps.find((x) => x.nodeId?.startsWith('reviewer:')) : undefined
+  const route = step ? step.route : planned
+  const warnings = plan.diagnostics.warnings.filter((w) => w.code.startsWith('REVIEW') && w.message.includes(familyLabel(family) + ' work'))
+  const writes = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)?.primary.family === family
+  return (
+    <Panel
+      basin={reviewBasin(family)}
+      modal={modal}
+      title={`${familyLabel(family)} work`}
+      kind={'Reviewer' + (entry && entry.status !== 'independent' ? ' · ' + entry.status : '')}
+      route={route}
+      effort={entry?.effort}
+      close={close}
+    >
+      {step && (
+        <section className="running" aria-label="Review in this simulation">
+          <h3>In this simulation</h3>
+          <dl>
+            <div>
+              <dt>Active review</dt>
+              <dd>
+                {step.route ? <Named route={step.route} /> : 'No reviewer in this simulation'}
+                {step.askFirst && <b className="badge ask">Payment approval required</b>}
+              </dd>
+            </div>
+            {step.route?.id !== planned?.id && (
+              <div>
+                <dt>Planned review</dt>
+                <dd>{planned ? <Named route={planned} /> : 'No reviewer'}</dd>
+              </div>
+            )}
+          </dl>
+          <p className={step.kind === 'blocked' ? 'alert' : undefined}>{step.detail}</p>
+        </section>
+      )}
+      <section>
+        <h3>Who checks this work?</h3>
+        <p>{REVIEW_STATUS[entry?.status ?? 'none']}</p>
+        {entry?.weak && <p>This reviewer is much weaker than your best one.</p>}
+        {entry?.reviewers.map((r, i) => (
+          <div key={r.id}>
+            <strong>{i ? 'Next in line' : 'Preferred reviewer'}</strong>
+            <Named route={r} />
+          </div>
+        ))}
+        {warnings.map((w, i) => (
+          <p key={i} className="alert">
+            {w.message} {w.remedy}
+          </p>
+        ))}
+      </section>
+      {route && (
+        <section>
+          <h3>{DISPATCH_LABEL[route.dispatch]} dispatch</h3>
+          <p>{dispatchRule(plan.selection.harness, route.accessId).requirement}</p>
+        </section>
+      )}
+      <section>
+        <h3>Roles that reach this basin</h3>
+        <div className="chips">
+          {entry?.roles.map((role) => (
+            <button key={role} onClick={() => inspect(role)}>
+              {ROLE_BY_ID[role].label}
+              {!writes(role) && ' (backup)'}
+            </button>
+          ))}
+        </div>
+      </section>
+      <Evidence route={route} plan={plan} openCatalog={openCatalog} />
+    </Panel>
+  )
 }
 
 export function Inspector({
@@ -50,9 +249,6 @@ export function Inspector({
   const s = plan.selection,
     a = plan.assignments.find((x) => x.role === n.role),
     route = n.kind === 'junction' ? a?.primary : n.route
-  const model =
-    route &&
-    (MODEL_BY_ID.get(route.modelId) ?? s.customModels.map(customModel).find((m) => m.id === route.modelId))
   const excluded = a?.excluded ?? plan.uncovered.find((u) => u.role === n.role)?.excluded
   const review = plan.review.find((r) => r.roles.includes(n.role) && (!a || r.authorFamily === a.primary.family))
   const runner = a?.alternatives.find((x) => x.closeCall) ?? a?.alternatives[0]
@@ -71,38 +267,15 @@ export function Inspector({
     update({ pinnedRoutes }, id ? 'Pinned route' : 'Restored automatic routing')
   }
   return (
-    <aside
-      className="inspector"
-      role={modal ? 'dialog' : undefined}
-      aria-modal={modal || undefined}
-      aria-label="Route inspector"
+    <Panel
+      basin={n.id}
+      modal={modal}
+      title={ROLE_BY_ID[n.role].label}
+      kind={KIND[n.kind] + (n.state !== 'assigned' && n.state !== 'direct-work' ? ' · ' + n.state : '')}
+      route={route}
+      effort={n.effort ?? a?.effort}
+      close={close}
     >
-      <div
-        className={'inspector-head' + (route ? '' : ' dry')}
-        style={route ? ({ '--fill': DYES[route.family].fill } as CSSProperties) : undefined}
-      >
-        <div className="row">
-          <h2>{ROLE_BY_ID[n.role].label}</h2>
-          <button aria-label="Close inspector" onClick={close}>
-            <X />
-          </button>
-        </div>
-        <span className="kind">
-          {KIND[n.kind]}
-          {n.state !== 'assigned' && n.state !== 'direct-work' && ' · ' + n.state}
-        </span>
-        {route ? (
-          <>
-            <strong className="headline">{modelLabel(route)}</strong>
-            <p>
-              {familyLabel(route.family)} · {accessLabel(route)} · {n.effort ?? a?.effort} effort
-            </p>
-            <code>{route.nativeId}</code>
-          </>
-        ) : (
-          <strong className="headline">No route</strong>
-        )}
-      </div>
       {run && n.kind === 'orchestrator' && <Orchestrating run={run} planned={a?.primary} />}
       {simulated && <Running run={simulated} plan={plan} primary={a?.primary} />}
       <section>
@@ -155,30 +328,7 @@ export function Inspector({
           )}
         </section>
       )}
-      {model && (
-        <section>
-          <h3>Catalog evidence</h3>
-          {(['facts', 'ratings'] as const).map((k) => {
-            const e = model.evidence[k]
-            return (
-              <p key={k} className="evidence">
-                <span>{k === 'facts' ? 'Facts' : 'Editorial ratings'}</span>
-                <span className="meter" role="img" aria-label={e.confidence + ' confidence'}>
-                  {[0, 1, 2].map((j) => (
-                    <b key={j} className={j < { low: 1, medium: 2, high: 3 }[e.confidence] ? 'filled' : ''} />
-                  ))}
-                </span>
-                <span>
-                  {e.confidence} · {e.asOf}
-                </span>
-              </p>
-            )
-          })}
-          <button className="link" onClick={openCatalog}>
-            Catalog methodology
-          </button>
-        </section>
-      )}
+      <Evidence route={route} plan={plan} openCatalog={openCatalog} />
       <section>
         <h3>Fallbacks & reviewer</h3>
         {a?.fallbacks.length ? (
@@ -249,7 +399,7 @@ export function Inspector({
           <p>No other eligible routes.</p>
         )}
       </section>
-    </aside>
+    </Panel>
   )
 }
 
