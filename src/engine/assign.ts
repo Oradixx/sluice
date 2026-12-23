@@ -109,15 +109,40 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
   let best = -Infinity
   let bestPick: number[] = []
 
-  /** Penalties only grow with load, so `bound` is never below a plan in this subtree. */
-  const canImprove = (depth: number, bound: number, pickable: boolean): boolean => {
+  const beatsIncumbent = (depth: number, bound: number, pickable: boolean, tops: number[], limits: number[][]): boolean => {
     if (pickable && bound > best) return true
     for (let i = 0; i < depth; i++) if (bound > forced[i]![current[i]!]!) return true
     for (let i = depth; i < active.length; i++) {
-      const slack = bound - maxValue[i]!
-      for (let j = 0; j < ceiling[i]!.length; j++) if (slack + ceiling[i]![j]! > forced[i]![j]!) return true
+      const slack = bound - tops[i]!
+      for (let j = 0; j < limits[i]!.length; j++) if (slack + limits[i]![j]! > forced[i]![j]!) return true
     }
     return false
+  }
+
+  // Reuse scratch space: each bound is consumed before descending.
+  const tight = ceiling.map((row) => [...row])
+  const tops = [...maxValue]
+  const canImprove = (depth: number, score: number, pickable: boolean): boolean => {
+    if (!beatsIncumbent(depth, score + remaining[depth]!, pickable, maxValue, ceiling)) return false
+    if (active.length - depth < 2) return true
+
+    // Before flooring, convexity makes each later marginal cost at least its
+    // cost at the current load. Flooring both endpoints changes each difference
+    // by less than one, so even after both roundings extra - 2 is a lower bound.
+    let bound = score
+    for (let i = depth; i < active.length; i++) {
+      let top = -Infinity
+      for (let j = 0; j < value[i]!.length; j++) {
+        const p = poolIndex[i]![j]!
+        const extra = overload(p, load[p]! + drain[i]![j]!) - penalty(p)
+        const limit = value[i]![j]! - Math.max(0, extra - 2)
+        tight[i]![j] = limit
+        top = Math.max(top, limit)
+      }
+      tops[i] = top
+      bound += top
+    }
+    return beatsIncumbent(depth, bound, pickable, tops, tight)
   }
 
   /** `score` already includes the overload penalties. */
@@ -133,7 +158,7 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
       }
       return
     }
-    if (!canImprove(depth, score + remaining[depth]!, pickable)) return
+    if (!canImprove(depth, score, pickable)) return
     const slot = active[depth]!
     for (let j = 0; j < slot.routes.length; j++) {
       const p = poolIndex[depth]![j]!

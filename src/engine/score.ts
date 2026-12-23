@@ -95,7 +95,7 @@ export function modelTaskCost(route: Route, role: RoleId, ctx: EngineContext): n
 // Extrapolated benchmark costs are useful for ranking, never for quoting a ratio.
 export function hasKnownCost(route: Route, role: RoleId, ctx: EngineContext): boolean {
   const custom = ctx.selection.customModels.find((c) => customKey(c.id) === route.accessId)
-  if (custom) return custom.kind === 'api' && custom.pricing !== undefined
+  if (custom) return false
   return modelOf(route, ctx).taskCost?.[effortFor(route, role, ctx)] !== undefined
 }
 
@@ -153,6 +153,8 @@ export function tieBreak(a: Route, b: Route, role: RoleId, ctx: EngineContext): 
   const bucket = (r: Route) => Math.round(Math.log2(Math.max(effectiveBurn(r, role, ctx), NEGLIGIBLE_TASK_COST)))
   const price = (r: Route, m: ModelSpec) =>
     accessOf(r, ctx).kind === 'local' ? 0 : m.pricing ? blendedPrice(m.pricing) : Infinity
+  const pa = price(a, ma)
+  const pb = price(b, mb)
   return (
     Number(!!ma.deprecated) - Number(!!mb.deprecated) ||
     Number(!!ma.supersededBy) - Number(!!mb.supersededBy) ||
@@ -161,7 +163,7 @@ export function tieBreak(a: Route, b: Route, role: RoleId, ctx: EngineContext): 
     bucket(a) - bucket(b) ||
     Number(b.dispatch === 'native') - Number(a.dispatch === 'native') ||
     mb.capabilities.speed - ma.capabilities.speed ||
-    price(a, ma) - price(b, mb) ||
+    (pa === pb ? 0 : pa - pb) ||
     compareIds(a.id, b.id)
   )
 }

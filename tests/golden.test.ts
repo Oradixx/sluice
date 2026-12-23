@@ -204,13 +204,19 @@ describe('light work goes to a cheaper model that is good enough', () => {
     expect(reasons('complex').join(' ')).not.toContain('Good enough')
   })
 
-  it('keeps orchestration included when possible and shifts lower-priority work under quota pressure', () => {
+  it("keeps the goal's priority roles included and spills lower-priority demanding work to the API under quota pressure", () => {
     const on = (accessIds: string[], goal: UserSelection['goal'], role: string) =>
       plan(accessIds, { goal }).assignments.find((a) => a.role === role)!.primary.accessId
     expect(on(['antigravity-free', 'deepseek-api'], 'coding', 'orchestrator')).toBe('antigravity-free')
     expect(on(['claude-pro', 'openai-api'], 'coding', 'orchestrator')).toBe('claude-pro')
-    expect(on(['claude-pro', 'anthropic-api', 'openai-api'], 'coding', 'orchestrator')).toBe('anthropic-api')
-    expect(on(['claude-pro', 'anthropic-api'], 'writing', 'complex')).toBe('anthropic-api')
+    const coding = ['claude-pro', 'anthropic-api', 'openai-api']
+    expect(on(coding, 'coding', 'coding')).toBe('claude-pro')
+    expect(on(coding, 'coding', 'complex')).toBe('claude-pro')
+    expect(on(coding, 'coding', 'orchestrator')).toBe('anthropic-api')
+    const writing = ['claude-pro', 'anthropic-api']
+    expect(on(writing, 'writing', 'writing')).toBe('claude-pro')
+    expect(on(writing, 'writing', 'orchestrator')).toBe('claude-pro')
+    expect(on(writing, 'writing', 'complex')).toBe('anthropic-api')
   })
 
   it('still pays for a flagship when the included models are much weaker', () => {

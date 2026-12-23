@@ -59,6 +59,15 @@ describe('instructions', () => {
     expect(text('generic')).toContain('by manual handoff')
   })
 
+  it('preserves a pinned Opus 5.5 instead of the OpenCode alias for 5.6', () => {
+    const { content } = artifacts({
+      harness: 'opencode',
+      accessIds: ['claude-pro'],
+      pinnedRoutes: { coding: 'claude-pro/claude-opus-5-5' },
+    }).instructions
+    expect(content).toContain('agent `sluice-coding` (`claude-agent/claude-opus-5-5` via Claude Pro)')
+  })
+
   it('tell the agent not to ship without independent review, and mark drafts', () => {
     const draft = artifacts({ accessIds: ['claude-max'], requireIndependentReview: true })
     expect(draft.deployable).toBe(false)

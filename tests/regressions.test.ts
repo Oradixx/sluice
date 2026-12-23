@@ -175,6 +175,13 @@ describe('5. pruning keeps the best plan', () => {
     }
   })
 
+  it('stays under 150 ms for research with every access in performance mode', () => {
+    const s = select({ accessIds: ACCESSES.map((a) => a.id), budget: 'performance', goal: 'research' })
+    const start = performance.now()
+    optimize(s)
+    expect(performance.now() - start).toBeLessThan(150)
+  })
+
   it.each([
     ['every access', ACCESSES.map((a) => a.id)],
     // Took over 200 ms when the search ignored that one role can overload a small quota.
@@ -191,6 +198,22 @@ describe('5. pruning keeps the best plan', () => {
 })
 
 describe('6. the simulator follows the exported review rules', () => {
+  it('keeps review available when the primary quota is exhausted', () => {
+    const plan = optimize(select({ accessIds: ['deepseek-api', 'google-ai-pro'] }))
+    for (const { text } of SAMPLE_TASKS) {
+      const run = simulate(plan, text, { quotaExhausted: true })
+      expect(run.status, text).not.toBe('blocked')
+      expect(run.reviewer, text).toBeDefined()
+    }
+  })
+
+  it('backs up Claude Pro with a separate quota for OpenAI work', () => {
+    const plan = optimize(select({ accessIds: ['claude-pro', 'chatgpt-plus', 'mistral-vibe-pro'] }))
+    const [first, backup] = plan.review.find((r) => r.authorFamily === 'openai')!.reviewers
+    expect(first!.accessId).toBe('claude-pro')
+    expect(backup!.pool).not.toBe(first!.pool)
+  })
+
   it('never picks a reviewer that the export does not list', () => {
     const random = seeded(6)
     const ids = ACCESSES.map((a) => a.id)
@@ -404,6 +427,14 @@ describe('cost and quality decisions', () => {
       optimize(select({ accessIds: ['claude-max'], budget })).assignments.find((a) => a.role === 'architecture')!.primary.modelId
     expect(model('balanced')).toBe('claude-opus-5-6')
     expect(model('performance')).toBe('claude-fable-5-2')
+  })
+
+  it('does not quote a task cost ratio from custom API token prices', () => {
+    const model = custom({ pricing: { input: 0.01, output: 0.01 } })
+    const plan = optimize(select({ accessIds: ['anthropic-api'], customModels: [model] }))
+    const coding = plan.assignments.find((a) => a.role === 'coding')!
+    expect(coding.primary.accessId).toBe(`custom:${model.id}`)
+    expect(coding.reasons.some((r) => r.kind === 'good-enough')).toBe(false)
   })
 
   it('does not quote extrapolated task costs', () => {

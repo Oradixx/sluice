@@ -62,11 +62,11 @@ export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family
   return pickReviewers(cross.length ? cross : ranked, plan.selection, strong)
 }
 
-/** The best reviewer, plus a backup from another pool when quality permits. */
+/** The best reviewer, plus a backup from another pool when available. */
 function pickReviewers(ranked: Route[], selection: UserSelection, strong: (r: Route) => boolean): Route[] {
   const [first, ...rest] = [...ranked.filter(strong), ...ranked.filter((r) => !strong(r))]
   if (!first) return []
   const otherPool = rest.filter((r) => r.pool !== first.pool)
-  const backup = includedQuotaFirst(otherPool, first, selection, strong).find(strong) ?? rest.find(strong) ?? otherPool[0] ?? rest[0]
+  const backup = includedQuotaFirst(otherPool, first, selection, strong).find(strong) ?? otherPool[0] ?? rest.find(strong) ?? rest[0]
   return backup ? [first, backup] : [first]
 }
