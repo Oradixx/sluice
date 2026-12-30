@@ -77,9 +77,3 @@ export function classifyTask(task: string): TaskClassification {
     matchedTerms: matches.filter((m) => m.role === first.role).sort((a, b) => b.weight - a.weight),
   }
 }
-
-const SENSITIVE =
-  /(?<![a-z])(?:\.env|secret key|api key|private key|access token|credentials?|(?:personal|client|customer) data|confidential)(?![a-z])|(?<![a-z])sk[-_](?:live|test|ant|proj)[-_]/i
-
-/** A hint, not a detector: it only catches a task that says so. */
-export const mentionsSensitiveData = (task: string): boolean => SENSITIVE.test(task)

@@ -178,6 +178,17 @@ test('the privacy goal applies its constraint from Start, and another goal gives
   expect(loadSelection()).toMatchObject({ goal: 'coding', privacy: 'standard' })
 })
 
+test('the privacy level that the Privacy goal replaced survives a visit to another view', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
+  fireEvent.click(screen.getByText('Schematic'))
+  fireEvent.click(screen.getByText('Start'))
+  fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
+  fireEvent.click(screen.getByText('Build orchestration'))
+  expect(loadSelection()).toMatchObject({ goal: 'coding', privacy: 'standard' })
+})
+
 test('Reset restores the example instead of saving it as a personal setup', () => {
   saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'], privacy: 'local-only' })
   const view = render(<App />)
@@ -189,14 +200,25 @@ test('Reset restores the example instead of saving it as a personal setup', () =
   view.unmount()
 })
 
-test('the simulator points out a task that mentions sensitive data', () => {
+test('the simulator sends any task to the chosen type of work', () => {
   renderExample()
   fireEvent.click(screen.getByText('Simulate a task'))
-  expect(screen.queryByText(/mentions sensitive data/)).toBeNull()
-  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Here is my .env file, fix the payment bug' } })
-  expect(screen.getByText(/mentions sensitive data/)).toBeTruthy()
-  fireEvent.click(screen.getByLabelText('Sensitive input'))
-  expect(screen.queryByText(/mentions sensitive data/)).toBeNull()
+  const work = screen.getByLabelText('Type of work') as HTMLSelectElement
+  expect([...work.options].map((o) => o.text)).toEqual([
+    'Auto-detect work', 'Direct work', 'Design & UI', 'Standard coding', 'Complex coding', 'Architecture', 'Writing', 'Research', 'Mechanical',
+  ])
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Corrige la fuite' } })
+  fireEvent.click(screen.getByText('Simulate'))
+  const trace = within(screen.getByLabelText('Simulation trace'))
+  expect(trace.getByText('Orchestrator triages the request')).toBeTruthy()
+  fireEvent.change(work, { target: { value: 'architecture' } })
+  expect(trace.queryByText('Orchestrator triages the request')).toBeNull()
+  fireEvent.click(screen.getByText('Simulate'))
+  expect(trace.getByText('Classified as Architecture')).toBeTruthy()
+  // A sample brings its own type of work.
+  const sample = screen.getByLabelText('Sample task') as HTMLSelectElement
+  fireEvent.change(sample, { target: { value: sample.options[0].value } })
+  expect(work.value).toBe('')
 })
 
 test('Cursor needs a Privacy Mode confirmation before a no-training plan is ready', () => {

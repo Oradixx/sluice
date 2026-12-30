@@ -21,7 +21,7 @@ import { Start } from './Start'
 import { Studio } from './Studio'
 import { basinFamily, WIDE } from './hydraulic/geometry'
 import { useLight } from './hydraulic/lighting'
-import type { UserSelection, AuthorRoleId, DiagnosticWarning } from './types'
+import type { UserSelection, AuthorRoleId, DiagnosticWarning, PrivacyMode } from './types'
 
 const sources = [
   ...new Set([
@@ -89,7 +89,7 @@ function Gauge({ value, total, label, name, warn, onClick }: { value: number; to
 export default function App() {
   const [{ s, past, label, example, shared }, dispatch] = useReducer(reducer, null, readLocation)
   const [view, setView] = useState(() => landing(example))
-  const [draft, setDraft] = useState<UserSelection>()
+  const [draft, setDraft] = useState<{ selection: UserSelection; replaced?: PrivacyMode | undefined }>()
   const schematicTab = useRef<HTMLButtonElement>(null)
   const starting = view === 'start'
   const studio = view === 'export'
@@ -426,8 +426,9 @@ export default function App() {
       </header>
       {starting && (
         <Start
-          selection={draft ?? (example ? { ...s, accessIds: [], harness: 'generic' } : s)}
-          onChange={(next) => setDraft(normalizeSelection(next))}
+          selection={draft?.selection ?? (example ? { ...s, accessIds: [], harness: 'generic' } : s)}
+          replaced={draft?.replaced}
+          onChange={(next, replaced) => setDraft({ selection: normalizeSelection(next), replaced })}
           light={light}
           example={example}
           shared={shared}

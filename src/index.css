@@ -1372,10 +1372,20 @@ details[open] > summary .lucide-chevron-right {
 .setup p {
   font-size: 12px;
 }
-.setup select {
+.picks {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.setup select {
+  flex: 1 1 140px;
+  min-width: 0;
   height: 32px;
   font-size: 13px;
+}
+.setup select + select {
+  flex: 0 1 150px;
 }
 textarea {
   flex: 1 0 44px;
@@ -1466,10 +1476,6 @@ textarea::placeholder {
 }
 .moment.blocked h3 {
   color: var(--alert);
-}
-.moment .note {
-  margin-top: 6px;
-  color: var(--ink);
 }
 .controls {
   flex: none;
@@ -1847,6 +1853,9 @@ dialog > .issue {
   select,
   .setup select {
     font-size: 16px;
+  }
+  .setup .picks select {
+    flex: 1 1 100%;
   }
   header {
     height: 52px;

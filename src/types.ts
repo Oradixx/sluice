@@ -90,8 +90,8 @@ export interface AccessModelEntry {
   drain: number
   /** Utility points (0–2,000) charged to pay-per-use routes before the budget factor. */
   costPenalty: number
-  /** Overrides the policy of the access for this model, e.g. a preview that ignores the opt-out. */
-  trainsOnData?: TrainingPolicy
+  /** A data policy of its own that the user should know about. It never excludes the route. */
+  trainingNote?: string
 }
 
 /** Limits that an access applies to some of its models only. The capacity stays that of the plan. */
@@ -361,6 +361,7 @@ export type WarningCode =
   | 'PAID_PRIMARY'
   | 'SHARED_SIGN_IN'
   | 'CLOUD_SESSION'
+  | 'PREVIEW_TRAINING'
   | 'MANUAL_DISPATCH'
   | 'PIN_INELIGIBLE'
   | 'PIN_BELOW_FLOOR'
@@ -449,6 +450,8 @@ export interface MatchedTerm {
 }
 
 export interface TaskClassification {
+  /** True when the user picked the type of work instead of relying on keywords. */
+  chosen?: true
   role: AuthorRoleId
   confidence: Confidence
   /** True when confidence is low and the orchestrator triages the task itself. */

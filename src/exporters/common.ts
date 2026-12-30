@@ -101,8 +101,8 @@ export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
 export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string {
   const role = ROLE_BY_ID[target.role]
   const model = targetModel(target.route, plan)
-  const needsSwitch = !harnessOf(plan).multipleSignIns && sharedSignIns(plan).some((s) => s.accessIds.indexOf(target.route.accessId) > 0)
-  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}${needsSwitch ? ` Needs the ${accessLabel(target.route)} sign-in: ask the user to switch to it first.` : ''}`
+  const shared = sharedSignIns(plan).find((s) => !s.separable && s.accessIds.length > 1 && s.accessIds.includes(target.route.accessId))
+  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}${shared ? ` Works only while ${shared.tool} is signed in with ${accessLabel(target.route)}. If you are not sure, ask the user.` : ''}`
   const q = JSON.stringify
   const frontmatter =
     plan.selection.harness === 'opencode'

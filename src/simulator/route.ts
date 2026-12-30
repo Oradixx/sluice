@@ -12,11 +12,13 @@ import {
 } from '../graph/ids.ts'
 import type {
   Assignment,
+  AuthorRoleId,
   OrchestrationPlan,
   Route,
   SimulationResult,
   SimulationScenario,
   SimulationStep,
+  TaskClassification,
 } from '../types.ts'
 import { classifyTask } from './classify.ts'
 
@@ -26,11 +28,19 @@ export const NO_SCENARIO: SimulationScenario = { primaryUnavailable: false, quot
 
 /**
  * Routing preview. It calls no model and spends no credits. It follows the same
- * rules as the exported instructions, so both tell the same story.
+ * rules as the exported instructions, so both tell the same story. Keywords only guess the
+ * type of work: `chosen` replaces them.
  */
-export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial<SimulationScenario> = {}): SimulationResult {
+export function simulate(
+  plan: OrchestrationPlan,
+  task: string,
+  toggles: Partial<SimulationScenario> = {},
+  chosen?: AuthorRoleId,
+): SimulationResult {
   const scenario = { ...NO_SCENARIO, ...toggles }
-  const classification = classifyTask(task)
+  const classification: TaskClassification = chosen
+    ? { chosen: true, role: chosen, confidence: 'high', triaged: false, matchedTerms: [] }
+    : classifyTask(task)
   const { role } = classification
   const assignment = plan.assignments.find((a) => a.role === role)
   const orchestration = plan.assignments.find((a) => a.role === 'orchestrator')
@@ -78,10 +88,14 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   const terms = classification.matchedTerms.slice(0, 3).map((m) => `"${m.term}"`).join(', ')
   add({
     kind: 'classify', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null, askFirst: orchestratorAsks,
-    title: classification.triaged ? 'Orchestrator triages the request' : `Classified as ${ROLE_BY_ID[role].label}`,
-    detail: classification.triaged
-      ? `No keyword points to a specialist, so this preview keeps the task here. Your agent reads the routing table itself and may still delegate it.${takeover}`
-      : `Matched ${terms} with ${classification.confidence} confidence.${takeover}`,
+    title: classification.triaged
+      ? 'Orchestrator triages the request'
+      : role === 'orchestrator' ? 'Orchestrator keeps the task' : `Classified as ${ROLE_BY_ID[role].label}`,
+    detail: (classification.chosen
+      ? 'You chose this type of work.'
+      : classification.triaged
+        ? 'No keyword points to a specialist, so this preview keeps the task here. Choose the type of work to test a specialist.'
+        : `Matched ${terms} with ${classification.confidence} confidence.`) + takeover,
   })
 
   // 2. A specialist takes the task, or a fallback replaces it.

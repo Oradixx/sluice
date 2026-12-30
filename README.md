@@ -11,7 +11,7 @@ Sluice turns the AI subscriptions, API access and local models you already have 
 1. On **Start**, choose a goal, check your access and select **Build orchestration**. You can also explore the example. Saved setups and shared links open in **Schematic**, where the chips above the table let you choose a preset, change any setting or add custom models.
 2. Under **Limits**, set privacy, budget and concurrency. Except with the Performance budget, light work such as bulk edits, well-scoped coding, research and writing goes to a cheaper model that is good enough. Demanding work keeps the strongest one, and a plan that needs a pay-per-use API from the start says so. The Privacy goal leaves out access that may train on your data. Confirm training opt-outs only after changing the corresponding provider settings.
 3. Select a basin to compare alternatives, see exclusions or pin a route. **Reviews** shows which model families can review each other independently.
-4. Select **Simulate a task** and try **Primary unavailable**, **Quota exhausted** or **Sensitive input**. You can also close a gate on the table. Step through the route and check where payment approval is required.
+4. Select **Simulate a task**, describe a task, choose its type of work and try **Primary unavailable**, **Quota exhausted** or **Sensitive input**. You can also close a gate on the table. Step through the route and check where payment approval is required.
 5. In **Export**, review the instructions, JSON and setup skill. Draft bundles include unresolved blockers. Resolve them before installation, then follow the harness-specific steps and review the resulting diff.
 
 ## Run locally
@@ -62,9 +62,9 @@ Planning and simulation run in the browser. Sluice makes no model calls, collect
 
 The browser stores your selection and lamp choice in local storage. Task text stays in memory. A share link contains an encoded selection, including custom model IDs, in the URL fragment. Anyone with the link can read it. Keep secrets out of model IDs. Imported links lose opt-out confirmations, and every custom model in them counts as a paid remote model with an unknown policy. Undo restores your previous setup.
 
-Some tools hold one sign-in, so a subscription and an API from the same provider look the same to them. Sluice warns about it, and clears neither for sensitive data while one of them may train on it. Cursor sends every request through its own servers, so it cannot run a local-only plan.
+Some tools hold one sign-in, so a subscription and an API from the same provider look the same to them. Sluice warns about it, and the export asks the agent to stop before a switch. Cursor sends every request through its own servers, so it cannot run a local-only plan. Some preview models have data terms of their own: Sluice says so and leaves the choice to you.
 
-The simulator matches English keywords, while your agent reads the routing table itself, so the two can differ. Catalog ratings are estimates. Check dates, provider policies and the dispatch mode before deploying. Manual routes require human action. The receiving harness controls execution and permissions after installation.
+The simulator guesses the type of work from English keywords, unless you choose it. Your agent reads the routing table itself, so the two can differ. Catalog ratings are estimates. Check dates, provider policies and the dispatch mode before deploying. Manual routes require human action. The receiving harness controls execution and permissions after installation.
 
 ## Design
 

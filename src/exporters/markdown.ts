@@ -37,11 +37,18 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   if (plan.diagnostics.status === 'draft') {
     lines.push('> **Draft.** This plan has unresolved requirements. Do not rely on it yet:')
-    for (const w of plan.diagnostics.warnings.filter((w) => w.severity === 'critical')) lines.push(`> - ${w.message}`)
+    for (const w of plan.diagnostics.warnings.filter((w) => w.severity === 'critical')) lines.push(`> - ${w.message} ${w.remedy ?? ''}`.trimEnd())
     lines.push('')
   }
 
-  if (orchestrator) {
+  if (orchestrator && harnessOf(plan).cloudSession) {
+    // The main session runs a model from the harness's own picker, never one of these routes.
+    const [first, ...others] = [orchestrator.primary, ...orchestrator.fallbacks.map((f) => f.route)].map((r) => `\`${targetModel(r, plan)}\``)
+    lines.push(
+      `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}, at \`${orchestrator.effort}\` effort.`,
+      ...(selection.privacy === 'no-training' ? ['Keep Privacy Mode on. If it is off, stop and tell the user.'] : []),
+    )
+  } else if (orchestrator) {
     lines.push(
       `You are the orchestrator. Run this session on ${describeTarget(orchestrator.primary, plan)} with effort set to \`${orchestrator.effort}\`.`,
       ...(orchestrator.fallbacks.length > 0 ? [`If it is unavailable: ${fallbacks(orchestrator)}.`] : []),
@@ -135,17 +142,17 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return [...pools].map(([pool, models]) => `- ${poolMarkdown(pool)}: ${[...models].join(', ')}`)
   }
 
-  /** Without this, a switch to the "other" access would silently stay on the same account. */
+  /** Without this, a move to another access, or back, would silently stay on the same account. */
   function signInLines(p: OrchestrationPlan): string[] {
-    const names = (ids: string[], word: string) => ids.map((id) => ACCESS_BY_ID.get(id)!.label).join(` ${word} `)
-    return sharedSignIns(p).map(({ tool, accessIds, excludedIds }) => {
-      const [current, ...others] = accessIds
-      const never = excludedIds.length > 0 ? ` Never use it with ${names(excludedIds, 'or')}, which may train on the data.` : ''
-      if (harnessOf(p).multipleSignIns) {
-        return `- ${names([...accessIds, ...excludedIds], 'and')} need separate ${tool} instances. Use the one signed in with the access named above.${never} If you cannot tell them apart, ask the user.`
+    const label = (id: string) => ACCESS_BY_ID.get(id)!.label
+    return sharedSignIns(p).map(({ tool, accessIds, excluded, separable }) => {
+      const names = accessIds.map(label)
+      const never = excluded.map((x) => ` Never use it with ${label(x.accessId)}, which ${x.why === 'training' ? 'may train on the data' : 'bills per use'}.`).join('')
+      if (separable) {
+        return `- ${[...names, ...excluded.map((x) => label(x.accessId))].join(' and ')} need separate ${tool} instances. Use the one signed in with the access named above.${never} If you cannot tell them apart, ask the user.`
       }
-      const change = others.length > 0 ? ` Before any work on ${names(others, 'or')}, stop and ask the user to switch it.` : ''
-      return `- ${tool} holds one sign-in at a time, for ${names([current!], 'or')}.${change}${never}`
+      const change = names.length > 1 ? ` Before you move between ${names.join(' and ')}, in either direction, stop and ask the user to switch it.` : ''
+      return `- ${tool} holds one sign-in at a time. Start with ${names[0]}.${change}${never}`
     })
   }
 

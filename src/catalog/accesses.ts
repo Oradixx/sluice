@@ -77,8 +77,7 @@ const CHATGPT_DRAINS = { 'gpt-6.3-astra': 47, 'gpt-6.2-sol': 40, 'gpt-6.1-terra'
  * Mistral may train on data sent to Preview models, and an opt-out made for its other
  * products does not apply to them (Commercial Terms, section 4.3).
  */
-const MISTRAL_PREVIEW: Record<string, TrainingPolicy> = { 'mistral-5-flash': 'yes' }
-const MISTRAL_PREVIEW_NOTE = 'Mistral 5 Flash is a public preview: Mistral may train on its data, even after an opt-out.'
+const MISTRAL_PREVIEW = { 'mistral-5-flash': 'Mistral 5 Flash is a public preview: Mistral may train on its data, even after an opt-out.' }
 const MISTRAL_TERMS = 'https://legal.mistral.ai/terms/commercial-terms-of-service'
 
 const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
@@ -101,8 +100,8 @@ interface AccessInput {
   separateQuotas?: SeparateQuota[]
   /** Replaces the price-based drain, by model ID. */
   drains?: Record<string, number>
-  /** Replaces the training policy, by model ID. */
-  modelTraining?: Record<string, TrainingPolicy>
+  /** Data policies that differ from the access, by model ID. For information only. */
+  modelNotes?: Record<string, string>
   notes?: string[]
   confidence?: Confidence
   sources: string[]
@@ -124,8 +123,8 @@ function access(a: AccessInput): AccessSpec {
     models: a.models.map((id) => {
       const entry = accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, a.kind, a.nativeIds?.[id])
       const factor = a.separateQuotas?.find((q) => q.modelIds.includes(id))?.drainFactor ?? 1
-      const policy = a.modelTraining?.[id]
-      return { ...entry, drain: (a.drains?.[id] ?? entry.drain) * factor, ...(policy ? { trainsOnData: policy } : {}) }
+      const note = a.modelNotes?.[id]
+      return { ...entry, drain: (a.drains?.[id] ?? entry.drain) * factor, ...(note ? { trainingNote: note } : {}) }
     }),
     ...(a.notes ? { notes: a.notes } : {}),
     evidence: { confidence: a.confidence ?? 'high', asOf: CATALOG_DATE, sources: a.sources },
@@ -227,15 +226,15 @@ export const ACCESSES: AccessSpec[] = [
   access({
     id: 'mistral-vibe-pro', providerId: 'mistral', label: 'Mistral Vibe Pro', kind: 'subscription',
     price: '$14.99/month', capacity: 450, training: 'opt-out', trainingNote: OPT_OUT,
-    models: ['mistral-5-flash', 'mistral-large-4-0'], modelTraining: MISTRAL_PREVIEW, confidence: 'medium',
+    models: ['mistral-5-flash', 'mistral-large-4-0'], modelNotes: MISTRAL_PREVIEW, confidence: 'medium',
     sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt', MISTRAL_TERMS],
-    notes: ['The Vibe CLI does not include Mistral Medium 3.5 on Free or Pro plans.', MISTRAL_PREVIEW_NOTE],
+    notes: ['The Vibe CLI does not include Mistral Medium 3.5 on Free or Pro plans.'],
   }),
   access({
     id: 'mistral-api', providerId: 'mistral', label: 'Mistral API', kind: 'api', price: 'pay per use',
     capacity: null, training: 'no', trainingNote: API_NO_TRAINING,
-    models: ['mistral-5-flash', 'mistral-large-4-0', 'mistral-medium-latest'], modelTraining: MISTRAL_PREVIEW,
-    sources: ['https://docs.mistral.ai/models', MISTRAL_TERMS], notes: [MISTRAL_PREVIEW_NOTE],
+    models: ['mistral-5-flash', 'mistral-large-4-0', 'mistral-medium-latest'], modelNotes: MISTRAL_PREVIEW,
+    sources: ['https://docs.mistral.ai/models', MISTRAL_TERMS],
   }),
   access({
     id: 'deepseek-api', providerId: 'deepseek', label: 'DeepSeek API', kind: 'api', price: 'pay per use',

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
 import { ACCESSES, GOALS, GOAL_BY_ID, HARNESSES, MODEL_BY_ID } from './catalog'
 import { buildContext } from './engine/context'
@@ -50,24 +50,24 @@ const options = ACCESSES.map((access) => {
 type Props = {
   light: Light
   selection: UserSelection
-  onChange: (selection: UserSelection) => void
+  /** The privacy level that the Privacy goal replaced in this draft, to give it back with another goal. */
+  replaced?: PrivacyMode | undefined
+  onChange: (selection: UserSelection, replaced?: PrivacyMode) => void
   example: boolean
   shared: boolean
   explore: () => void
   build: (selection: UserSelection) => void
 }
 
-export function Start({ light, selection, onChange, example, shared, explore, build }: Props) {
+export function Start({ light, selection, replaced, onChange, example, shared, explore, build }: Props) {
   const [query, setQuery] = useState('')
   const { accessIds, customModels, goal, harness } = selection
-  /** The privacy level that the Privacy goal replaced, to give it back with another goal. */
-  const replaced = useRef<PrivacyMode>(undefined)
+  const change = (patch: Partial<UserSelection>) => onChange({ ...selection, ...patch }, replaced)
   function pickGoal(id: GoalId) {
-    const current = replaced.current ?? selection.privacy
+    const current = replaced ?? selection.privacy
     const suggested = GOAL_BY_ID[id].suggested?.privacy
     const tighten = suggested && current === 'standard'
-    replaced.current = tighten ? current : undefined
-    onChange({ ...selection, goal: id, privacy: tighten ? suggested : current })
+    onChange({ ...selection, goal: id, privacy: tighten ? suggested : current }, tighten ? current : undefined)
   }
   const term = query.trim().toLowerCase()
   const matches = options.filter((a) => a.search.includes(term))
@@ -133,7 +133,7 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
                       aria-label={h.label}
                       aria-describedby={`writes-${h.id}`}
                       checked={harness === h.id}
-                      onChange={() => onChange({ ...selection, harness: h.id as HarnessId })}
+                      onChange={() => change({ harness: h.id as HarnessId })}
                     />
                     <span>
                       {h.label}
@@ -149,7 +149,7 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
               <div className="access-heading">
                 <h2>What do you already have?</h2>
                 <small>No API keys needed</small>
-                <button className="link" disabled={!accessIds.length} onClick={() => onChange({ ...selection, accessIds: [] })}>
+                <button className="link" disabled={!accessIds.length} onClick={() => change({ accessIds: [] })}>
                   Clear all
                 </button>
                 <div className="search">
@@ -195,8 +195,7 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
                                     aria-describedby={`models-${id}`}
                                     checked={accessIds.includes(id)}
                                     onChange={(e) =>
-                                      onChange({
-                                        ...selection,
+                                      change({
                                         accessIds: e.target.checked ? [...accessIds, id] : accessIds.filter((a) => a !== id),
                                       })
                                     }

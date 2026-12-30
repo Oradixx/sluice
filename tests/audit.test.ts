@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ACCESS_BY_ID, HARNESSES, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
-import { SAMPLE_TASKS, classifyTask, mentionsSensitiveData, simulate } from '../src/simulator/index.ts'
+import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import { decodeSelection, encodeSelection } from '../src/state/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
 import { custom, flatRatings, select } from './helpers.ts'
@@ -14,43 +14,45 @@ const plan = (s: Partial<UserSelection>) => optimize(select(s))
 const exported = (s: Partial<UserSelection>) => buildExportArtifacts(plan(s))
 const warning = (p: OrchestrationPlan, code: string) => p.diagnostics.warnings.find((w) => w.code === code)
 const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
-const COMPLEX = SAMPLE_TASKS[0]!.text
 const LOCAL = PRESETS.find((p) => p.id === 'local-only')!.selection
 
 describe('a preview model that may train on data', () => {
-  it.each(['mistral-api', 'mistral-vibe-pro'])('is never cleared through %s, even after an opt-out', (id) => {
+  it.each(['mistral-api', 'mistral-vibe-pro'])('stays available through %s, with a note', (id) => {
     const s = { harness: 'opencode' as const, accessIds: [id, 'local-qwen4'], trainingOptOutIds: [id] }
-    for (const p of [plan(s), plan({ ...s, privacy: 'no-training' })]) {
-      expect(p.protectedLane.map((r) => r.modelId)).not.toContain('mistral-5-flash')
-      expect(p.protectedLane.map((r) => r.modelId)).toContain('mistral-large-4-0')
-    }
     const strict = plan({ ...s, privacy: 'no-training' })
-    const used = strict.assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route), ...a.alternatives.map((x) => x.route)])
-    expect(used.map((r) => r.modelId)).not.toContain('mistral-5-flash')
-  })
-
-  it('is named in the training settings to check', () => {
-    const reference = exported({ accessIds: ['mistral-api', 'claude-pro'] }).files.find((f) => f.path.endsWith('harness.md'))!.content
-    expect(reference).toContain('- Mistral 5 Flash through Mistral API: a preview that may train on your data')
+    expect(strict.protectedLane.map((r) => r.modelId)).toContain('mistral-5-flash')
+    expect(strict.assignments.some((a) => a.primary.modelId === 'mistral-5-flash')).toBe(true)
+    expect(warning(strict, 'PREVIEW_TRAINING')).toMatchObject({ severity: 'warning', message: expect.stringContaining('even after an opt-out') })
+    // Only a user who asked for "no training" needs the warning.
+    expect(warning(plan(s), 'PREVIEW_TRAINING')).toBeUndefined()
+    const reference = buildExportArtifacts(strict).files.find((f) => f.path.endsWith('harness.md'))!.content
+    expect(reference).toContain('Mistral 5 Flash is a public preview')
   })
 })
 
 describe('a harness that sends every request through its own servers', () => {
-  it('cannot run a local-only plan', () => {
+  const accessIds = ['claude-max', 'openai-api']
+
+  it('cannot run a local-only plan, and says why in the draft', () => {
     const p = optimize({ ...LOCAL, harness: 'cursor' })
     expect(p.uncovered.map((u) => u.role)).toEqual(['orchestrator'])
     expect(p.diagnostics.status).toBe('draft')
-    expect(warning(p, 'ROLE_UNCOVERED')!.remedy).toBe('Cursor sends every request through its own servers. Choose another harness.')
+    expect(buildExportArtifacts(p).instructions.content).toContain('Cursor sends every request through its own servers. Choose another harness.')
     expect(optimize(LOCAL).diagnostics.status).toBe('ready')
   })
 
-  it('clears nothing for sensitive data, in the export and in the simulator', () => {
-    const accessIds = ['claude-max', 'openai-api']
-    const p = plan({ harness: 'cursor', accessIds, trainingOptOutIds: accessIds })
-    expect(p.protectedLane).toEqual([])
-    expect(warning(p, 'CLOUD_SESSION')).toBeTruthy()
-    expect(simulate(p, COMPLEX, { sensitiveInput: true }).status).toBe('blocked')
-    expect(buildExportArtifacts(p).instructions.content).toContain('No route is cleared for it.')
+  it('is described, without removing any route from the protected ones', () => {
+    const s = { accessIds, trainingOptOutIds: accessIds }
+    const cursor = plan({ ...s, harness: 'cursor' })
+    expect(warning(cursor, 'CLOUD_SESSION')).toMatchObject({ severity: 'info' })
+    expect(cursor.protectedLane.map((r) => r.id)).toEqual(plan({ ...s, harness: 'claude-code' }).protectedLane.map((r) => r.id))
+  })
+
+  it('runs a model from its own picker', () => {
+    const line = (s: Partial<UserSelection>) => exported({ harness: 'cursor', accessIds, ...s }).instructions.content.split('### Before acting')[0]!
+    expect(line({})).toContain('In the Cursor model picker, select the closest match to `claude-opus-5-6`')
+    expect(line({})).not.toMatch(/Claude Code CLI|Privacy Mode/)
+    expect(line({ privacy: 'no-training', trainingOptOutIds: [...accessIds, 'cursor'] })).toContain('Keep Privacy Mode on.')
   })
 
   it('keeps its own confirmation out of share links, and drops it with the harness', () => {
@@ -62,42 +64,42 @@ describe('a harness that sends every request through its own servers', () => {
 })
 
 describe('two accesses behind one sign-in', () => {
-  const pairs: [HarnessId, string[], string][] = [
-    ['opencode', ['chatgpt-plus', 'openai-api'], 'OpenCode'],
-    ['claude-code', ['claude-pro', 'anthropic-api'], 'Claude Code'],
-    ['claude-code', ['claude-pro', 'chatgpt-plus', 'openai-api'], 'Codex CLI'],
-  ]
+  const signIns = (p: OrchestrationPlan) => buildExportArtifacts(p).instructions.content.split('\n').filter((l) => /sign-in at a time|separate .+ instances/.test(l))
 
-  it.each(pairs)('are told apart in %s with %s', (harness, accessIds, tool) => {
+  it.each<[HarnessId, string[], string, string]>([
+    ['opencode', ['chatgpt-plus', 'openai-api'], 'OpenCode', 'ChatGPT Plus and OpenAI API'],
+    ['claude-code', ['claude-pro', 'anthropic-api'], 'Claude Code', 'Claude Pro and Anthropic API'],
+    ['claude-code', ['claude-pro', 'chatgpt-plus', 'openai-api'], 'Codex CLI', 'ChatGPT Plus and OpenAI API'],
+    ['opencode', ['copilot-max', 'copilot-pro'], 'OpenCode', 'GitHub Copilot Max and GitHub Copilot Pro'],
+  ])('are told apart in %s with %s, in both directions', (harness, accessIds, tool, names) => {
     const p = plan({ harness, accessIds, requireIndependentReview: false })
-    expect(warning(p, 'SHARED_SIGN_IN')).toMatchObject({ severity: 'warning', message: expect.stringContaining(`share one sign-in in ${tool}`) })
-    const { instructions, files } = buildExportArtifacts(p)
-    expect(instructions.content).toMatch(new RegExp(`- ${tool} holds one sign-in at a time, for .+\\. Before any work on .+ API, stop and ask the user to switch it\\.`))
+    expect(warning(p, 'SHARED_SIGN_IN')).toMatchObject({ severity: 'warning', message: expect.stringContaining(`${names} share one sign-in in ${tool}`) })
+    expect(signIns(p)).toEqual([expect.stringContaining(`- ${tool} holds one sign-in at a time. Start with ${names.split(' and ')[0]}. Before you move between ${names}, in either direction, stop`)])
     // Same model and same effort in two agent files: only the description can warn the agent.
-    for (const f of files.filter((x) => x.path.includes('/agents/'))) {
-      expect(/Needs the .+ API sign-in/.test(f.content), f.path).toBe(/Runs via (OpenAI|Anthropic) API/.test(f.content))
+    for (const f of buildExportArtifacts(p).files.filter((x) => x.path.includes('/agents/'))) {
+      const via = /Runs via ([^.]+)\./.exec(f.content)![1]!
+      expect(f.content.includes(`Works only while ${tool} is signed in with ${via}.`), f.path).toBe(names.includes(via))
     }
   })
 
-  it('block deployment when the plan needs both at once', () => {
-    const p = plan({ harness: 'claude-code', accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api'], pinnedRoutes: { coding: 'chatgpt-plus/gpt-6.2-sol', design: 'openai-api/gpt-6.3-astra' } })
-    expect(warning(p, 'SHARED_SIGN_IN')!.severity).toBe('critical')
-    expect(plan({ ...p.selection, harness: 't3-code' }).diagnostics.warnings.find((w) => w.code === 'SHARED_SIGN_IN')!.severity).toBe('warning')
+  it('block deployment when the plan needs both at once, unless each can have its own instance', () => {
+    const accessIds = ['claude-pro', 'chatgpt-plus', 'openai-api']
+    const pinnedRoutes = { coding: 'chatgpt-plus/gpt-6.2-sol', design: 'openai-api/gpt-6.3-astra' }
+    expect(warning(plan({ harness: 'claude-code', accessIds, pinnedRoutes }), 'SHARED_SIGN_IN')!.severity).toBe('critical')
+    expect(warning(plan({ harness: 't3-code', accessIds, pinnedRoutes }), 'SHARED_SIGN_IN')!.severity).toBe('warning')
+    // T3 Code reaches Copilot through its CLI, which has a single sign-in.
+    const copilot = { coding: 'copilot-pro/claude-sonnet-5-6', design: 'copilot-max/claude-sonnet-5-6' }
+    expect(warning(plan({ harness: 't3-code', accessIds: ['claude-max', 'copilot-pro', 'copilot-max'], pinnedRoutes: copilot }), 'SHARED_SIGN_IN')!.severity).toBe('critical')
   })
 
-  it('clear neither for sensitive data while one of them may train', () => {
-    for (const { id: harness } of HARNESSES.filter((h) => !['generic', 'cursor'].includes(h.id))) {
-      const s = { harness, accessIds: ['chatgpt-plus', 'openai-api'] }
-      expect(plan(s).protectedLane, harness).toEqual([])
-      expect(new Set(plan({ ...s, trainingOptOutIds: ['chatgpt-plus'] }).protectedLane.map((r) => r.accessId)), harness).toEqual(new Set(s.accessIds))
+  it('give the real reason why one of them is ruled out', () => {
+    const training = plan({ harness: 'claude-code', accessIds: ['anthropic-api', 'chatgpt-plus', 'openai-api'], privacy: 'no-training' })
+    expect(warning(training, 'SHARED_SIGN_IN')!.remedy).toBe('Sign in with OpenAI API before you start. ChatGPT Plus may train on your data.')
+    expect(signIns(training)).toEqual(['- Codex CLI holds one sign-in at a time. Start with OpenAI API. Never use it with ChatGPT Plus, which may train on the data.'])
+    for (const privacy of ['standard', 'no-training'] as const) {
+      const billing = plan({ harness: 'opencode', accessIds: ['chatgpt-plus', 'openai-api', 'local-qwen4'], budget: 'free-only', privacy, trainingOptOutIds: ['chatgpt-plus'] })
+      expect(signIns(billing), privacy).toEqual(['- OpenCode holds one sign-in at a time. Start with ChatGPT Plus. Never use it with OpenAI API, which bills per use.'])
     }
-  })
-
-  it('name the account to avoid when "no training" rules one out', () => {
-    const p = plan({ harness: 'claude-code', accessIds: ['anthropic-api', 'chatgpt-plus', 'openai-api'], privacy: 'no-training' })
-    expect(p.assignments.every((a) => a.primary.accessId !== 'chatgpt-plus')).toBe(true)
-    expect(warning(p, 'SHARED_SIGN_IN')!.remedy).toBe('Sign in with OpenAI API before you start. ChatGPT Plus may train on your data.')
-    expect(buildExportArtifacts(p).instructions.content).toContain('- Codex CLI holds one sign-in at a time, for OpenAI API. Never use it with ChatGPT Plus, which may train on the data.')
   })
 
   it('leaves separate providers alone', () => {
@@ -137,6 +139,8 @@ describe('pay-per-use access', () => {
     const paid = plan({ accessIds: ['antigravity-free', 'anthropic-api'] })
     expect(warning(paid, 'PAID_PRIMARY')!.roles).toContain('complex')
     expect(buildExportArtifacts(paid).instructions.content).toMatch(/- Pay-per-use from the start: .*Complex coding.* Tell the user before the first use\./)
+    // A local model costs nothing per task either.
+    expect(warning(plan({ harness: 'opencode', accessIds: ['local-qwen4', 'anthropic-api'] }), 'PAID_PRIMARY')!.roles).toContain('coding')
     for (const s of [{ accessIds: ['anthropic-api', 'openai-api'] }, { accessIds: ['claude-max', 'chatgpt-pro'] }]) expect(warning(plan(s), 'PAID_PRIMARY')).toBeUndefined()
   })
 })
@@ -178,13 +182,15 @@ describe('the task simulator', () => {
     expect(classifyTask(text).role).toBe(role)
   })
 
-  it('says that the real agent decides for itself when no keyword matches', () => {
-    expect(simulate(plan({}), 'Corrige la fuite').steps[0]!.detail).toContain('Your agent reads the routing table itself')
-  })
-
-  it('notices a task that says it holds sensitive data', () => {
-    for (const text of ['Here is my .env', 'Rotate the API key sk_live_123', 'Analyze this customer data', 'Confidential: fix the report']) expect(mentionsSensitiveData(text), text).toBe(true)
-    for (const text of [...SAMPLE_TASKS.map((t) => t.text), 'Read process.env.PORT', 'Find where the token is validated', 'Add a password reset page']) expect(mentionsSensitiveData(text), text).toBe(false)
+  it('follows the type of work that the user chose, whatever the text says', () => {
+    const p = plan({})
+    for (const { role } of p.assignments) {
+      const run = simulate(p, 'Corrige la fuite', {}, role)
+      expect(run.classification).toMatchObject({ role, chosen: true, triaged: false })
+      expect(run.author, role).toEqual(primary(p, role))
+      expect(run.steps[0]!.detail).toContain('You chose this type of work.')
+    }
+    expect(simulate(p, 'Corrige la fuite').steps[0]!.detail).toContain('Choose the type of work to test a specialist.')
   })
 })
 
@@ -193,6 +199,17 @@ describe('installation', () => {
     const guide = (s: Partial<UserSelection>) => exported(s).files.find((f) => f.path === 'INSTALL.md')!.content
     for (const text of [guide({ harness: 'claude-code' }), exported({ harness: 'claude-code' }).skill.content]) expect(text).toContain('put `@AGENTS.md` on the first line')
     expect(guide({ harness: 'opencode' })).not.toContain('@AGENTS.md')
+  })
+
+  it('offers to remove the agents of an older plan, never by pattern', () => {
+    const step = (content: string, n: number) => content.split(/^## /m).find((x) => x.startsWith(`${n}. `))!
+    // The second plan has no native agent left, but the first one installed some.
+    for (const s of [{ harness: 'opencode' as const, accessIds: ['chatgpt-plus'] }, { ...LOCAL, accessIds: ['local-qwen4'] }, { harness: 'opencode' as const, accessIds: ['antigravity-free'] }]) {
+      const { content } = exported(s).skill
+      expect(step(content, 4)).toContain('each `sluice-*.md` file in `.opencode/agents/` that is not in `assets/agents/`')
+      expect(step(content, 5)).toContain('only if the user approved it by name in step 4')
+    }
+    expect(exported({ harness: 't3-code' }).skill.content).not.toContain('sluice-*.md')
   })
 
   it('checks the routes that only sensitive work uses', () => {

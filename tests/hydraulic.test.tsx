@@ -200,7 +200,8 @@ describe('sluice gates', () => {
     fireEvent.click(gate('Writing'))
     expect(task().value).toBe('Implement a new API endpoint for refunds')
     expect(['Primary unavailable', 'Quota exhausted', 'Sensitive input'].map(checked)).toEqual([true, true, true])
-    expect(screen.getByText(/Your task goes to Standard coding/)).toBeTruthy()
+    expect((screen.getByLabelText('Type of work') as HTMLSelectElement).value).toBe('writing')
+    expect(gate('Writing').getAttribute('aria-pressed')).toBe('true')
   })
 
   test('the direct work gate shuts and reopens even when nobody can take over', () => {
