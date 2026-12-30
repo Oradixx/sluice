@@ -84,10 +84,10 @@ describe('2. exports keep the access identity', () => {
   })
 
   it('clears only the named access in the protected lane', () => {
-    const { content } = exported(both).instructions
+    const { content } = exported({ accessIds: ['claude-max', 'copilot-pro-plus', 'openai-api'] }).instructions
     const rule = content.split('\n').find((l) => l.startsWith('1. '))!
     expect(rule).toContain('`codex` / `gpt-6.3-astra` via OpenAI API')
-    expect(rule).not.toContain('ChatGPT Plus')
+    expect(rule).not.toContain('Copilot')
     expect(rule).toContain('Any other access is not cleared, even for the same model.')
   })
 
@@ -263,10 +263,10 @@ describe('6. the simulator follows the exported review rules', () => {
   })
 
   it('exports cleared reviewers when the review table lists uncleared ones', () => {
-    const { content } = exported({ accessIds: ['claude-max', 'chatgpt-plus', 'openai-api', 'google-ai-pro'], trainingOptOutIds: ['claude-max'] }).instructions
+    const { content } = exported({ accessIds: ['claude-max', 'copilot-pro-plus', 'openai-api', 'google-ai-pro'], trainingOptOutIds: ['claude-max'] }).instructions
     const list = content.split('For sensitive data, use these reviewers instead of the table:')[1]!.split('###')[0]!
     expect(list).toContain('- Anthropic work: `codex` / `gpt-6.3-astra` via OpenAI API (ask first)')
-    expect(list).not.toMatch(/ChatGPT Plus|Google AI Pro/)
+    expect(list).not.toMatch(/Copilot|Google AI Pro/)
   })
 
   it('asks before quota exhaustion moves the review to a pay-per-use route', () => {

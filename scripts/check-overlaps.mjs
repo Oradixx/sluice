@@ -231,7 +231,7 @@ const cases = [
   ['1440x900', 'simulation-inspector', { ...base, harness: 't3-code' }, [gate('Complex coding'), ...steps(3), click('[id="role:complex"]')]],
   ['1440x900', 'simulation-uv', { ...base, harness: 't3-code' }, [gate('Writing'), ...steps(3)], 'uv'],
   ['1440x900', 'simulation-direct', base, [press('Simulate a task'), `(()=>{const s=document.querySelector('[aria-label="Sample task"]');s.value=[...s.options].at(-1).value;s.dispatchEvent(new Event('change',{bubbles:true}))})()`, press('Simulate'), ...steps(2)]],
-  ['1440x900', 'simulation-direct-blocked', base, [gate('Direct work')]],
+  ['1440x900', 'simulation-direct-blocked', { ...base, harness: 'opencode', accessIds: ['opencode-free'] }, [gate('Direct work')]],
   ['1440x900', 'simulation-direct-fallback', { ...base, harness: 't3-code' }, [gate('Direct work'), ...steps(3)]],
   ...['preset', 'goal', 'harness', 'stack', 'limits'].map((p) => ['1440x900', 'panel-' + p, base, [click('#chip-' + p)]]),
   ['1440x900', 'matrix', base, [press('Reviews')]],

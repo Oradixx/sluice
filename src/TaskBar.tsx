@@ -66,7 +66,7 @@ export function TaskBar({ hidden, task, setTask, scenario, setScenario, note, pl
           ))}
           {(isCustomTask(task) || !task.trim()) && <option value="">Your own task</option>}
         </select>
-        <textarea aria-label="Task" placeholder="Describe a task" rows={2} value={task} onChange={(e) => setTask(e.target.value)} />
+        <textarea aria-label="Task" placeholder="Describe a task in English" rows={2} value={task} onChange={(e) => setTask(e.target.value)} />
         <div className="flags">
           {SCENARIOS.map(([k, label]) => (
             <label key={k}>

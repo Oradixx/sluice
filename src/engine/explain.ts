@@ -79,7 +79,7 @@ export function explainReason(reason: Reason, plan: OrchestrationPlan): string {
         local: 'Runs on your own hardware, so it adds no usage cost.',
       }[reason.access]
     case 'good-enough':
-      return `Good enough for this role. A task with ${model(reason.insteadOfRouteId)} costs about ${reason.timesCheaper}× as much.`
+      return `Good enough for this role. A task with ${model(reason.insteadOfRouteId)} costs about ${reason.timesCheaper}× as much at API prices.`
     case 'avoids-cost':
       return `Avoids the pay-per-use cost of ${name(reason.insteadOfRouteId)}.`
   }
@@ -92,7 +92,7 @@ export function explainExclusion(reason: ExclusionReason): string {
     case 'privacy':
       return {
         cloud: 'Runs in the cloud, and your plan is local only.',
-        yes: 'This access may use your data for training.',
+        yes: 'This route may use your data for training.',
         'opt-out': 'You have not confirmed that training is turned off for this access.',
         unknown: 'The training policy for this access is unclear.',
       }[reason.policy]

@@ -1,4 +1,4 @@
-import { CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
+import { ACCESS_BY_ID, CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
 import type {
   Assignment,
   DiagnosticWarning,
@@ -13,9 +13,10 @@ import type {
   UncoveredRole,
 } from '../types.ts'
 import { type AssignResult, poolCapacity } from './assign.ts'
-import { type EngineContext, entryOf, modelOf } from './context.ts'
+import { type EngineContext, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { hardExclusions } from './eligibility.ts'
 import { modelLabel, poolLabel, routeLabel } from './explain.ts'
+import { sharedSignIns } from './signIn.ts'
 
 const FAMILY_LABEL: Record<Family, string> = {
   anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', mistral: 'Mistral',
@@ -26,6 +27,11 @@ export const familyLabel = (family: Family): string => FAMILY_LABEL[family]
 const FILTER_LABEL: Record<ExclusionReason['kind'], string> = {
   privacy: 'privacy setting', budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
 }
+
+/** Roles that change files, so the review rules apply to nearly all of their work. */
+const REVIEWED_ROLES: RoleId[] = ['coding', 'complex', 'design', 'architecture']
+/** Quota that a review uses, compared with writing the change. An estimate: nobody publishes it. */
+const REVIEW_SHARE = 0.5
 
 const list = (items: string[]): string =>
   items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
@@ -47,10 +53,12 @@ export interface DiagnosticsInput {
   today?: string | undefined
 }
 
+const hasOtherQuota = (a: Assignment): boolean => a.fallbacks.some((f) => !f.degraded && !f.sameQuota)
+
 export function diagnose(input: DiagnosticsInput, ctx: EngineContext): PlanDiagnostics {
   const { assignments, review } = input
   const byRole = new Map(assignments.map((a) => [a.role, a]))
-  const hasFallback = (a: Assignment | undefined) => a?.fallbacks.some((f) => !f.degraded) ?? false
+  const hasFallback = (a: Assignment | undefined) => a !== undefined && hasOtherQuota(a)
 
   const byDispatch: Record<Dispatch, number> = { native: 0, 'external-cli': 0, manual: 0 }
   for (const a of assignments) byDispatch[a.primary.dispatch] += 1
@@ -75,6 +83,7 @@ export function diagnose(input: DiagnosticsInput, ctx: EngineContext): PlanDiagn
 
 function collectWarnings({ assignments, uncovered, review, protectedLane, pins, today }: DiagnosticsInput, ctx: EngineContext): DiagnosticWarning[] {
   const { selection } = ctx
+  const harness = HARNESS_BY_ID[selection.harness]
   const warnings: DiagnosticWarning[] = []
   const add = (w: Omit<DiagnosticWarning, 'roles' | 'routeIds'> & Partial<Pick<DiagnosticWarning, 'roles' | 'routeIds'>>) =>
     warnings.push({ roles: [], routeIds: [], ...w })
@@ -96,7 +105,13 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
         ctx.routes.length === 0
           ? 'Add at least one subscription, API access or local model.'
           : harnessOnly && roles.every((r) => r === 'orchestrator')
-            ? `Choose another harness, or add an access that ${HARNESS_BY_ID[selection.harness].label} runs natively.`
+            ? harness.cloudSession
+              ? `${harness.label} sends every request through its own servers. ${
+                  selection.privacy === 'local-only'
+                    ? 'Choose another harness.'
+                    : 'Turn on Privacy Mode there and confirm it here, or choose another harness.'
+                }`
+              : `Choose another harness, or add an access that ${harness.label} runs natively.`
             : `Add an access, or relax your ${list(kinds.map((k) => FILTER_LABEL[k]))}.`,
     })
   }
@@ -139,7 +154,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
   }
 
   // Resilience
-  const exposed = assignments.filter((a) => !a.fallbacks.some((f) => !f.degraded)).map((a) => a.role)
+  const exposed = assignments.filter((a) => !hasOtherQuota(a)).map((a) => a.role)
   if (exposed.length > 0) {
     add({
       code: 'NO_FALLBACK',
@@ -149,19 +164,75 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       remedy: 'Add another access, so that one exhausted quota does not stop the work.',
     })
   }
-  for (const pool of unique(assignments.map((a) => a.primary.pool))) {
-    const users = assignments.filter((a) => a.primary.pool === pool)
-    const load = users.reduce((sum, a) => sum + ROLE_BY_ID[a.role].volume * entryOf(a.primary, ctx).drain, 0)
-    if (load > poolCapacity(pool, ctx)) {
+  const reviewerOf = (a: Assignment) => review.find((r) => r.authorFamily === a.primary.family)?.reviewers[0]
+  const work = assignments.flatMap((a): { role: RoleId; route: Route; units: number }[] => {
+    const { volume } = ROLE_BY_ID[a.role]
+    const reviewer = REVIEWED_ROLES.includes(a.role) ? reviewerOf(a) : undefined
+    return [
+      { role: a.role, route: a.primary, units: volume * entryOf(a.primary, ctx).drain },
+      ...(reviewer ? [{ role: 'review' as const, route: reviewer, units: volume * REVIEW_SHARE * entryOf(reviewer, ctx).drain }] : []),
+    ]
+  })
+  for (const pool of unique(work.map((w) => w.route.pool))) {
+    const users = work.filter((w) => w.route.pool === pool)
+    if (users.reduce((sum, w) => sum + w.units, 0) > poolCapacity(pool, ctx)) {
       add({
         code: 'POOL_OVERCOMMITTED',
         severity: 'warning',
-        roles: users.map((a) => a.role),
-        routeIds: unique(users.map((a) => a.primary.id)),
-        message: `${poolLabel(pool)} may run out of quota under heavy use. This is a rough estimate, because providers do not publish comparable quotas.`,
+        roles: unique(users.map((w) => w.role)),
+        routeIds: unique(users.map((w) => w.route.id)),
+        message: `${poolLabel(pool)} may run out of quota under heavy use, reviews included. This is a rough estimate, because most providers do not publish comparable quotas.`,
         remedy: 'Move a high-volume role to another access, or use a larger plan.',
       })
     }
+  }
+
+  // Accounts and payments
+  const firstReviewers = unique(assignments.flatMap((a) => reviewerOf(a) ?? []))
+  const planned = [...assignments.map((a) => a.primary), ...firstReviewers]
+  const alreadyIncluded = [...ctx.accesses.values()].some((a) => a.kind === 'subscription' || a.kind === 'free')
+  const paid = planned.filter((r) => isPaidPerUse(r, ctx))
+  if (selection.budget === 'balanced' && alreadyIncluded && paid.length > 0) {
+    const roles: RoleId[] = [
+      ...assignments.filter((a) => isPaidPerUse(a.primary, ctx)).map((a) => a.role),
+      ...(firstReviewers.some((r) => isPaidPerUse(r, ctx)) ? ['review' as const] : []),
+    ]
+    add({
+      code: 'PAID_PRIMARY',
+      severity: 'warning',
+      roles,
+      routeIds: unique(paid.map((r) => r.id)),
+      message: `${roleNames(roles)} ${roles.length === 1 ? 'uses' : 'use'} pay-per-use access from the start, not only as a fallback.`,
+      remedy: 'Pin an included route to avoid this cost, or set the budget to Free only.',
+    })
+  }
+  for (const { tool, accessIds, excludedIds } of sharedSignIns({ assignments, review, protectedLane, selection })) {
+    const uses = (r: Route) => accessIds.includes(r.accessId)
+    // One sign-in can still run the plan while the others only wait as backups.
+    const together = unique(planned.filter(uses).map((r) => r.accessId)).length > 1
+    const names = (ids: string[]) => list(ids.map((id) => ACCESS_BY_ID.get(id)!.label))
+    add({
+      code: 'SHARED_SIGN_IN',
+      severity: together && !harness.multipleSignIns ? 'critical' : 'warning',
+      roles: assignments.filter((a) => uses(a.primary) || a.fallbacks.some((f) => uses(f.route))).map((a) => a.role),
+      routeIds: unique(ctx.routes.filter(uses).map((r) => r.id)),
+      message: `${names([...accessIds, ...excludedIds])} share one sign-in in ${tool}, so nothing in a request tells them apart.`,
+      remedy: harness.multipleSignIns
+        ? `Set up one ${tool} instance for each, and check which account each one uses.`
+        : together
+          ? 'Remove one of them from your stack, or pin these roles to a single access.'
+          : excludedIds.length > 0
+            ? `Sign in with ${names(accessIds)} before you start. ${names(excludedIds)} may train on your data.`
+            : 'Switch the sign-in yourself before you use the backup, or remove one of them from your stack.',
+    })
+  }
+  if (harness.cloudSession && selection.privacy !== 'local-only') {
+    add({
+      code: 'CLOUD_SESSION',
+      severity: 'info',
+      message: `${harness.label} sends every request through its own servers, so no route is cleared for sensitive data.`,
+      remedy: 'Choose another harness for secrets, personal data or client data.',
+    })
   }
 
   // Dispatch
@@ -175,7 +246,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       severity: 'warning',
       roles,
       routeIds: unique([...manualRoles.map((a) => a.primary.id), ...manualReviewers.map((r) => r.id)]),
-      message: `${HARNESS_BY_ID[selection.harness].label} cannot launch ${handoffs === 1 ? '1 role' : `${handoffs} roles`}: ${roleNames(roles)}.`,
+      message: `${harness.label} cannot launch ${handoffs === 1 ? '1 role' : `${handoffs} roles`}: ${roleNames(roles)}.`,
       remedy: 'Carry the brief and the result between tools yourself, or choose another harness.',
     })
   }
@@ -206,7 +277,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
   const unconfirmed = [...ctx.accesses.values()].filter(
     (a) => a.kind !== 'local' && a.trainsOnData === 'opt-out' && !selection.trainingOptOutIds.includes(a.id),
   )
-  const noProtectedLane = selection.privacy === 'standard' && protectedLane.length === 0
+  const noProtectedLane = selection.privacy === 'standard' && protectedLane.length === 0 && !harness.cloudSession
   if (unconfirmed.length > 0 && (selection.privacy === 'no-training' || noProtectedLane)) {
     const names = list(unconfirmed.map((a) => (a.providerId === 'custom' ? poolLabel(a.id) : a.label)))
     add({

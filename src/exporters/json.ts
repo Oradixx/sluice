@@ -42,7 +42,7 @@ export function buildJson(plan: OrchestrationPlan): string {
       role: a.role,
       source: a.source,
       primary: target(a.primary, a.effort),
-      fallbacks: a.fallbacks.map((f) => ({ ...target(f.route, f.effort), askFirst: f.askFirst, degraded: f.degraded })),
+      fallbacks: a.fallbacks.map((f) => ({ ...target(f.route, f.effort), askFirst: f.askFirst, degraded: f.degraded, sameQuota: f.sameQuota })),
     })),
     uncoveredRoles: plan.uncovered.map((u) => u.role),
     review: plan.review.map((r) => ({

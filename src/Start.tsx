@@ -1,13 +1,13 @@
-import { useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
-import { ACCESSES, GOALS, HARNESSES, MODEL_BY_ID } from './catalog'
+import { ACCESSES, GOALS, GOAL_BY_ID, HARNESSES, MODEL_BY_ID } from './catalog'
 import { buildContext } from './engine/context'
 import { isEligible } from './engine/eligibility'
 import { familyLabel } from './engine'
 import { dyeOf, sortFamilies, wellDye } from './hydraulic/dyes'
 import type { Light } from './hydraulic/lighting'
 import { StartWordmark } from './hydraulic/StartWordmark'
-import type { AccessKind, GoalId, HarnessId, UserSelection } from './types'
+import type { AccessKind, GoalId, HarnessId, PrivacyMode, UserSelection } from './types'
 import './start.css'
 
 const hints: Record<GoalId, string> = {
@@ -16,7 +16,7 @@ const hints: Record<GoalId, string> = {
   design: 'Focus on interfaces and usability.',
   research: 'Compare sources and verify findings.',
   writing: 'Write clearly from reliable sources.',
-  privacy: 'Review data sharing settings in Schematic.',
+  privacy: 'Leaves out access that may train on your data, until you confirm your opt-outs in Schematic.',
   budget: 'Favor lighter models and lower effort.',
 }
 
@@ -60,6 +60,15 @@ type Props = {
 export function Start({ light, selection, onChange, example, shared, explore, build }: Props) {
   const [query, setQuery] = useState('')
   const { accessIds, customModels, goal, harness } = selection
+  /** The privacy level that the Privacy goal replaced, to give it back with another goal. */
+  const replaced = useRef<PrivacyMode>(undefined)
+  function pickGoal(id: GoalId) {
+    const current = replaced.current ?? selection.privacy
+    const suggested = GOAL_BY_ID[id].suggested?.privacy
+    const tighten = suggested && current === 'standard'
+    replaced.current = tighten ? current : undefined
+    onChange({ ...selection, goal: id, privacy: tighten ? suggested : current })
+  }
   const term = query.trim().toLowerCase()
   const matches = options.filter((a) => a.search.includes(term))
   const ctx = buildContext(selection)
@@ -101,7 +110,7 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
                       aria-label={g.label}
                       aria-describedby={`hint-${g.id}`}
                       checked={goal === g.id}
-                      onChange={() => onChange({ ...selection, goal: g.id })}
+                      onChange={() => pickGoal(g.id)}
                     />
                     <span>
                       {g.label}

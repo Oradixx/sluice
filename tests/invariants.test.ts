@@ -3,8 +3,9 @@ import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MOD
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
-import { buildContext } from '../src/engine/context.ts'
-import { byUtility, fitOf, roleWeights } from '../src/engine/score.ts'
+import { poolCapacity } from '../src/engine/assign.ts'
+import { buildContext, entryOf } from '../src/engine/context.ts'
+import { byUtility, fitOf, roleWeights, utilityOf } from '../src/engine/score.ts'
 import type { AuthorRoleId, BudgetMode, OrchestrationPlan, PrivacyMode, Route, UserSelection } from '../src/types.ts'
 import { contextOf, custom, flatRatings, seeded, select, violatesPolicy } from './helpers.ts'
 
@@ -33,7 +34,8 @@ function violations(plan: OrchestrationPlan): string[] {
   const eligible = (r: Route, role: AuthorRoleId | 'review') =>
     !violatesPolicy(r, s) &&
     contextOf(r, s) >= ROLE_BY_ID[role].minContext &&
-    !(role === 'orchestrator' && harness.requiresNativeOrchestrator && r.dispatch !== 'native')
+    !(role === 'orchestrator' && harness.requiresNativeOrchestrator && r.dispatch !== 'native') &&
+    !(role === 'orchestrator' && harness.cloudSession && (s.privacy === 'local-only' || (s.privacy === 'no-training' && !s.trainingOptOutIds.includes(harness.id))))
   const owned = ACCESSES.filter((a) => s.accessIds.includes(a.id)).flatMap((a) => a.models).length
 
   check(plan.assignments.length + plan.uncovered.length === AUTHOR_ROLE_IDS.length, 'every role is assigned or uncovered')
@@ -44,15 +46,22 @@ function violations(plan: OrchestrationPlan): string[] {
     check(unique(everything.map((r) => r.id)).length === owned && everything.length === owned, 'primary, alternatives and excluded partition the stack')
     check(eligible(a.primary, a.role), 'primary passes the hard filters')
     const usable = everything.filter((r) => eligible(r, a.role))
-    const floor = Math.max(...usable.map((r) => fit(r, a.role, s))) - ROLE_BY_ID[a.role].floorSlack
-    check(a.source === 'pin' || fit(a.primary, a.role, s) >= floor, 'an automatic primary meets the floor')
-    check(a.alternatives.every((x) => eligible(x.route, a.role) && fit(x.route, a.role, s) >= floor), 'alternatives qualify')
-    check(a.excluded.every((x) => x.reasons.length > 0 && !(eligible(x.route, a.role) && fit(x.route, a.role, s) >= floor)), 'exclusions are justified')
+    const floorOf = (routes: Route[]) => Math.max(...routes.map((r) => fit(r, a.role, s))) - ROLE_BY_ID[a.role].floorSlack
+    const floor = floorOf(usable)
+    // On a balanced budget, a paid route never disqualifies an included one.
+    const included = usable.filter((r) => s.budget === 'balanced' && ACCESSES.find((x) => x.id === r.accessId)!.kind !== 'api')
+    const qualifies = (r: Route) => fit(r, a.role, s) >= floor || (included.includes(r) && fit(r, a.role, s) >= floorOf(included))
+    check(a.source === 'pin' || qualifies(a.primary), 'an automatic primary meets the floor')
+    check(a.alternatives.every((x) => eligible(x.route, a.role) && qualifies(x.route)), 'alternatives qualify')
+    check(a.excluded.every((x) => x.reasons.length > 0 && !(eligible(x.route, a.role) && qualifies(x.route))), 'exclusions are justified')
     check(MODEL_BY_ID.get(a.primary.modelId)!.efforts.includes(a.effort), 'effort is supported')
 
-    const pools = [a.primary.pool, ...a.fallbacks.map((f) => f.route.pool)]
+    const pools = [a.primary.pool, ...a.fallbacks.filter((f) => !f.sameQuota).map((f) => f.route.pool)]
+    const otherPools = unique(usable.map((r) => r.pool)).length - 1
     check(unique(pools).length === pools.length && a.fallbacks.length <= 2, 'fallbacks use distinct pools')
-    check(a.fallbacks.length === Math.min(2, unique(usable.map((r) => r.pool)).length - 1), 'fallbacks are found when they exist')
+    check(pools.length - 1 === Math.min(2, otherPools), 'fallbacks are found when they exist')
+    check(a.fallbacks.every((f) => f.sameQuota === (f.route.pool === a.primary.pool) && f.route.id !== a.primary.id), 'a shared quota is declared')
+    check(otherPools > 0 || a.fallbacks.length === Math.min(1, usable.length - 1), 'another model covers an outage when no other quota can')
     for (const f of a.fallbacks) {
       const paid = ACCESSES.find((x) => x.id === f.route.accessId)!.kind === 'api'
       check(eligible(f.route, a.role), 'fallback passes the hard filters')
@@ -61,8 +70,8 @@ function violations(plan: OrchestrationPlan): string[] {
       check(MODEL_BY_ID.get(f.route.modelId)!.efforts.includes(f.effort), 'fallback effort is supported')
     }
 
-    const strong = a.fallbacks.filter((f) => !f.degraded).map((f) => f.route)
-    check(!paysTooEarly([a.primary, ...strong], a.alternatives.map((x) => x.route)), 'an included quota comes before a paid fallback')
+    const good = a.fallbacks.map((f) => f.route).filter(qualifies)
+    check(!paysTooEarly([a.primary, ...good], a.alternatives.map((x) => x.route)), 'an included quota comes before a paid fallback')
     check(a.reasons.length >= 1 && a.reasons.length <= 3, 'one to three reasons')
     check(a.source === 'pin' || a.autoRouteId === a.primary.id, 'automatic route is its own default')
     check(a.source === 'pin' || a.alternatives.every((x) => x.effect !== 'better'), 'only a pin can be beaten')
@@ -242,6 +251,30 @@ describe('plan invariants', () => {
     expect(backward).toEqual(forward)
     expect(optimize(input)).toEqual(optimize(input))
   })
+
+  it('never lower the value of the plan when an access is added', () => {
+    const random = seeded(41)
+    const worse: string[] = []
+    const valueOf = (plan: OrchestrationPlan) => {
+      const ctx = buildContext(plan.selection)
+      const load = new Map<string, number>()
+      let value = 0
+      for (const { role, primary } of plan.assignments) {
+        value += ctx.goal.roleImportance[role] * utilityOf(primary, role, ctx)
+        load.set(primary.pool, (load.get(primary.pool) ?? 0) + ROLE_BY_ID[role].volume * entryOf(primary, ctx).drain)
+      }
+      for (const [pool, units] of load) value -= Math.floor(Math.max(0, units - poolCapacity(pool, ctx)) ** 2 / 25)
+      return value
+    }
+    for (let n = 0; n < 1500; n++) {
+      const accessIds = random.sample(ACCESS_IDS, random.pick([2, 3, 4, 5]))
+      const s = select({ goal: random.pick(GOALS).id, harness: random.pick(HARNESSES).id, budget: random.pick(['free-only', 'balanced'] as const) })
+      const before = optimize({ ...s, accessIds: accessIds.slice(1) })
+      const after = optimize({ ...s, accessIds })
+      if (before.assignments.length === after.assignments.length && valueOf(after) < valueOf(before)) worse.push(`${accessIds[0]} added: ${JSON.stringify(before.selection)}`)
+    }
+    expect(worse.slice(0, 3)).toEqual([])
+  }, 20_000)
 
   it('never lower the best available fit or the coverage when an access is added', () => {
     const random = seeded(7)

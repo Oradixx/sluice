@@ -6,6 +6,7 @@ import {
   HARNESSES,
   MAX_CUSTOM_MODELS,
   SAFE_MODEL_ID_PATTERN,
+  customKey,
 } from '../catalog/index.ts'
 import { normalizeSelection } from '../engine/index.ts'
 import type { UserSelection } from '../types.ts'
@@ -76,18 +77,22 @@ export function encodeSelection(selection: UserSelection): string {
 }
 
 /**
- * Whoever wrote the link cannot vouch for the recipient's data. Only the catalog may
- * clear a route for sensitive data here: opt-outs must be confirmed again, and a
- * custom model counts as a remote model with an unknown policy. Applied when encoding, so
- * the sender's clearances never leave, and when decoding, against hand-written links.
+ * Whoever wrote the link cannot vouch for the recipient's data or money. Only the catalog
+ * may clear a route here: opt-outs must be confirmed again, and a custom model counts as a
+ * paid remote model with an unknown policy. Applied when encoding, so the sender's
+ * clearances never leave, and when decoding, against hand-written links. A pin on a deleted
+ * custom model goes too, because it would still reveal the model's ID.
  */
 function withoutClearance(selection: UserSelection): UserSelection {
+  const shared = new Set(selection.customModels.map((c) => `${customKey(c.id)}/${customKey(c.id)}`))
+  const pins = Object.entries(selection.pinnedRoutes).filter(([, id]) => !id.startsWith('custom:') || shared.has(id))
   return {
     ...selection,
+    pinnedRoutes: Object.fromEntries(pins),
     trainingOptOutIds: [],
     customModels: selection.customModels.map((c) => ({
       ...c,
-      kind: c.kind === 'local' ? 'api' : c.kind,
+      kind: 'api' as const,
       trainsOnData: c.trainsOnData === 'no' ? 'unknown' : c.trainsOnData,
     })),
   }

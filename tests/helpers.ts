@@ -27,8 +27,10 @@ export function violatesPolicy(route: Route, s: UserSelection): boolean {
   const access = ACCESS_BY_ID.get(route.accessId)!
   if (s.privacy === 'local-only' && access.kind !== 'local') return true
   if (s.privacy === 'no-training') {
-    const confirmed = access.trainsOnData === 'opt-out' && s.trainingOptOutIds.includes(access.id)
-    if (access.trainsOnData !== 'no' && !confirmed) return true
+    // A preview model has its own policy, which no opt-out changes.
+    const policy = access.models.find((m) => m.modelId === route.modelId)!.trainsOnData ?? access.trainsOnData
+    const confirmed = policy === 'opt-out' && s.trainingOptOutIds.includes(access.id)
+    if (policy !== 'no' && !confirmed) return true
   }
   return s.budget === 'free-only' && access.kind === 'api'
 }

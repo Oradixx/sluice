@@ -47,7 +47,7 @@ export const GOALS: GoalProfile[] = [
   },
   {
     id: 'privacy',
-    label: 'Privacy / Local-first',
+    label: 'Privacy',
     description: 'Balanced work where data handling comes first.',
     dimensionMultiplier: {},
     roleImportance: BASE,

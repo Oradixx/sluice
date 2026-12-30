@@ -5,9 +5,9 @@ import { CATALOG_DATE } from './meta.ts'
 /**
  * Custom IDs end up in files that agents obey, and share links are untrusted.
  * No spaces, quotes, backticks, brackets or newlines: an ID cannot close a code
- * span or a marker comment.
+ * span or a marker comment. No leading dash: a CLI would read the ID as an option.
  */
-export const SAFE_MODEL_ID_PATTERN = /^[A-Za-z0-9._:/#-]{1,80}$/
+export const SAFE_MODEL_ID_PATTERN = /^[A-Za-z0-9._:/#][A-Za-z0-9._:/#-]{0,79}$/
 
 export const MAX_CUSTOM_MODELS = 12
 

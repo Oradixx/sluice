@@ -80,7 +80,7 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
     kind: 'classify', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null, askFirst: orchestratorAsks,
     title: classification.triaged ? 'Orchestrator triages the request' : `Classified as ${ROLE_BY_ID[role].label}`,
     detail: classification.triaged
-      ? `No specialist is a clear match, so the orchestrator handles it directly.${takeover}`
+      ? `No keyword points to a specialist, so this preview keeps the task here. Your agent reads the routing table itself and may still delegate it.${takeover}`
       : `Matched ${terms} with ${classification.confidence} confidence.${takeover}`,
   })
 

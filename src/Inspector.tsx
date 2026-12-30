@@ -351,6 +351,7 @@ export function Inspector({
                 {routeLabel(f.route)}
                 {f.askFirst ? ' · ask first' : ''}
                 {f.degraded ? ' · reduced fit' : ''}
+                {f.sameQuota ? ' · same quota, for an outage only' : ''}
               </span>
             </p>
           ))

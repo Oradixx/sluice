@@ -1,7 +1,7 @@
-import { ROLE_BY_ID } from '../catalog/index.ts'
-import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers } from '../engine/index.ts'
+import { ACCESS_BY_ID, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
+import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
-import { MARKER_END, agentTargets, describeEffort, describeTarget, markerStart, targetModel } from './common.ts'
+import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, targetModel } from './common.ts'
 
 /**
  * Instructions for the agent, not a report for the user: every line costs context
@@ -22,6 +22,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
           ...(f.effort === a.effort ? [] : [describeEffort(f.route, f.effort, plan)]),
           ...(f.askFirst ? ['ask first'] : []),
           ...(f.degraded ? ['weaker'] : []),
+          ...(f.sameQuota ? ['same quota: only if the model itself is down'] : []),
         ]
         return `${nameTarget(f.route, a.role)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
       })
@@ -86,6 +87,8 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '',
     '- After a quota error, skip every model on the same line below, through that access, for the rest of the session.',
     ...quotaLines(plan),
+    ...signInLines(plan),
+    ...paidWork(plan),
     paidRule(plan),
     '',
     '### Delegation brief',
@@ -128,14 +131,27 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   function quotaLines(p: OrchestrationPlan): string[] {
     const pools = new Map<string, Set<string>>()
-    // Every route these instructions name, so the protected ones too.
-    const inUse = [
-      ...p.assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]),
-      ...p.review.flatMap((r) => r.reviewers),
-      ...p.protectedLane,
-    ]
-    for (const route of inUse) pools.set(route.pool, (pools.get(route.pool) ?? new Set()).add(`\`${targetModel(route, p)}\``))
+    for (const route of routesInUse(p)) pools.set(route.pool, (pools.get(route.pool) ?? new Set()).add(`\`${targetModel(route, p)}\``))
     return [...pools].map(([pool, models]) => `- ${poolMarkdown(pool)}: ${[...models].join(', ')}`)
+  }
+
+  /** Without this, a switch to the "other" access would silently stay on the same account. */
+  function signInLines(p: OrchestrationPlan): string[] {
+    const names = (ids: string[], word: string) => ids.map((id) => ACCESS_BY_ID.get(id)!.label).join(` ${word} `)
+    return sharedSignIns(p).map(({ tool, accessIds, excludedIds }) => {
+      const [current, ...others] = accessIds
+      const never = excludedIds.length > 0 ? ` Never use it with ${names(excludedIds, 'or')}, which may train on the data.` : ''
+      if (harnessOf(p).multipleSignIns) {
+        return `- ${names([...accessIds, ...excludedIds], 'and')} need separate ${tool} instances. Use the one signed in with the access named above.${never} If you cannot tell them apart, ask the user.`
+      }
+      const change = others.length > 0 ? ` Before any work on ${names(others, 'or')}, stop and ask the user to switch it.` : ''
+      return `- ${tool} holds one sign-in at a time, for ${names([current!], 'or')}.${change}${never}`
+    })
+  }
+
+  function paidWork(p: OrchestrationPlan): string[] {
+    const planned = p.diagnostics.warnings.find((w) => w.code === 'PAID_PRIMARY')
+    return planned ? [`- Pay-per-use from the start: ${planned.roles.map((r) => ROLE_BY_ID[r].label).join(', ')}. Tell the user before the first use.`] : []
   }
 
   function paidRule(p: OrchestrationPlan): string {
@@ -150,7 +166,3 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return text.charAt(0).toUpperCase() + text.slice(1)
   }
 }
-
-/** Specific rows come before general ones, because the first match wins. */
-const ROUTING_ORDER: Assignment['role'][] = ['mechanical', 'architecture', 'complex', 'design', 'writing', 'research', 'coding']
-

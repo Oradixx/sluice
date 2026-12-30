@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Hand, Pin, Plug, Terminal, TriangleAlert } from 'lucide-react'
 import { fallbackNode, laneLabel, ORCHESTRATOR_NODE, workNode, type layoutGraph } from './graph'
 import { accessLabel, DISPATCH_LABEL, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
-import { classifyTask, NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
+import { classifyTask, mentionsSensitiveData, NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
 import { FamilyMark } from './FamilyMark'
 import { ReviewMatrix } from './ReviewMatrix'
 import { TaskBar } from './TaskBar'
@@ -382,7 +382,12 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
             reset()
             setScenario(next)
           }}
-          note={note}
+          note={
+            note ||
+            (mentionsSensitiveData(task) && !scenario.sensitiveInput
+              ? 'This task mentions sensitive data. Select Sensitive input to follow the rule that your export sets for it.'
+              : '')
+          }
           playback={playback}
           setPlayback={setPlayback}
           start={() => start()}

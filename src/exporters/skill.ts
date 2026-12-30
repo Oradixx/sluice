@@ -1,7 +1,7 @@
 import { ACCESS_BY_ID } from '../catalog/index.ts'
-import { DISPATCH_LABEL, accessLabel } from '../engine/index.ts'
+import { DISPATCH_LABEL, accessLabel, modelLabel } from '../engine/index.ts'
 import type { ExportFile, OrchestrationPlan, Route } from '../types.ts'
-import { MARKER_END, SKILL_NAME, agentFile, agentTargets, harnessOf, markerStart, ruleOf, targetModel } from './common.ts'
+import { MARKER_END, SKILL_NAME, agentFile, agentTargets, harnessOf, keepAgentsRules, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
 export function buildSkill(plan: OrchestrationPlan): string {
   const harness = harnessOf(plan)
@@ -43,7 +43,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 
 ## 2. Preflight
 
-1. List the models in \`assets/orchestration.json\` under \`roles\` and \`review\`.
+1. List the models in \`assets/orchestration.json\` under \`roles\`, \`review\` and \`protectedLane\`.
 2. For each one, check that the harness or CLI in \`references/harness.md\` can reach it. Use model lists, version commands and status commands only.
 3. If a check would show a credential, skip it and ask the user to confirm access instead.
 4. Report each model as available, missing or not checked.
@@ -69,7 +69,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 ## 5. Back up and write
 
 1. Copy each file you will change to \`<name>.sluice-backup-<timestamp>\`, next to the original.
-2. Count the markers again, as in step 1. For an update, replace everything from the start marker to the end marker, both included. For a new installation, append the block to the end of the file, and create the file if needed. ${unsafeMarkers}
+2. Count the markers again, as in step 1. For an update, replace everything from the start marker to the end marker, both included. For a new installation, append the block to the end of the file, and create the file if needed.${keepAgentsRules(plan)} ${unsafeMarkers}
 3. Keep exactly one block, starting with \`${markerStart(plan.catalogDate)}\`.
 ${
   agents.length > 0
@@ -112,9 +112,7 @@ function verifyReview({ review, selection }: OrchestrationPlan): string {
 /** Setup facts for the chosen harness only. */
 export function buildHarnessReference(plan: OrchestrationPlan): string {
   const harness = harnessOf(plan)
-  const routes = new Map<string, Route>()
-  for (const a of plan.assignments) for (const r of [a.primary, ...a.fallbacks.map((f) => f.route)]) routes.set(r.id, r)
-  for (const entry of plan.review) for (const r of entry.reviewers) routes.set(r.id, r)
+  const routes = new Map(routesInUse(plan).map((r) => [r.id, r]))
   const byAccess = new Map<string, Route[]>()
   for (const r of routes.values()) byAccess.set(r.accessId, [...(byAccess.get(r.accessId) ?? []), r])
 
@@ -140,17 +138,21 @@ export function buildHarnessReference(plan: OrchestrationPlan): string {
     }),
     '',
     'Model IDs come from the Sluice catalog. If a tool lists the same model under another ID, use the ID from the tool.',
-    ...trainingNotes([...byAccess.keys()]),
+    ...trainingNotes([...routes.values()]),
     ...(harness.sources.length > 0 ? ['', '## Documentation', '', ...harness.sources.map((s) => `- ${s}`)] : []),
     '',
   ].join('\n')
 }
 
-function trainingNotes(accessIds: string[]): string[] {
-  const notes = accessIds.flatMap((id) => {
-    const access = ACCESS_BY_ID.get(id)
-    return access && access.trainsOnData !== 'no' ? [`- ${access.label}: ${access.trainingNote}`] : []
-  })
+function trainingNotes(routes: Route[]): string[] {
+  const notes = [...new Set(routes.flatMap((r) => {
+    const access = ACCESS_BY_ID.get(r.accessId)
+    const ownPolicy = access?.models.find((m) => m.modelId === r.modelId)?.trainsOnData
+    return [
+      ...(access && access.trainsOnData !== 'no' ? [`- ${access.label}: ${access.trainingNote}`] : []),
+      ...(ownPolicy === 'yes' ? [`- ${modelLabel(r)} through ${accessLabel(r)}: a preview that may train on your data, even after an opt-out.`] : []),
+    ]
+  }))]
   return notes.length > 0 ? ['', '## Training settings to check', '', ...notes] : []
 }
 

@@ -40,7 +40,7 @@ type Snapshot = { s: UserSelection; example: boolean }
 type History = Snapshot & { shared: boolean; past: Snapshot[]; label: string }
 function reducer(
   state: History,
-  action: { load?: History; patch?: Partial<UserSelection>; label: string },
+  action: { load?: History; patch?: Partial<UserSelection>; example?: boolean; label: string },
 ): History {
   if (action.load) return action.load
   const { past, s, example } = state
@@ -50,7 +50,7 @@ function reducer(
     s: action.patch ? normalizeSelection({ ...s, ...action.patch }) : (previous?.s ?? s),
     past: action.patch ? [...past.slice(-49), { s, example }] : past.slice(0, -1),
     shared: false,
-    example: action.patch ? false : (previous?.example ?? example),
+    example: action.patch ? !!action.example : (previous?.example ?? example),
     label: action.label,
   }
 }
@@ -296,8 +296,8 @@ export default function App() {
         <Gauge
           value={fallback.count}
           total={fallback.total}
-          name={`${fallback.count}/${fallback.total} roles with backup`}
-          label={<><span>Roles with </span>backup</>}
+          name={`${fallback.count}/${fallback.total} roles with a backup quota`}
+          label="Backup quotas"
           onClick={backups}
         />
       </div>
@@ -406,7 +406,10 @@ export default function App() {
             className="iconButton"
             aria-label="Reset"
             title="Reset"
-            onClick={() => update(DEFAULT_SELECTION, 'Example restored')}
+            onClick={() => {
+              setDraft(undefined)
+              dispatch({ patch: DEFAULT_SELECTION, example: true, label: 'Example restored' })
+            }}
           >
             <RotateCcw />
           </button>
