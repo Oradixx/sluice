@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { ACCESS_BY_ID, HARNESSES, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
+import { ACCESSES, ACCESS_BY_ID, GOALS, HARNESSES, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
-import { decodeSelection, encodeSelection } from '../src/state/index.ts'
+import { decodeSelection, encodeSelection, loadSelection } from '../src/state/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { custom, flatRatings, select } from './helpers.ts'
+import { custom, flatRatings, seeded, select } from './helpers.ts'
 
 /** One block per finding of the December 2026 audit of eb268cf. */
 
@@ -53,6 +53,18 @@ describe('a harness that sends every request through its own servers', () => {
     expect(line({})).toContain('In the Cursor model picker, select the closest match to `claude-opus-5-6`')
     expect(line({})).not.toMatch(/Claude Code CLI|Privacy Mode/)
     expect(line({ privacy: 'no-training', trainingOptOutIds: [...accessIds, 'cursor'] })).toContain('Keep Privacy Mode on.')
+  })
+
+  it('does not count its own session as one of the accounts of the user', () => {
+    const p = plan({ harness: 'cursor', goal: 'coding', accessIds: ['claude-pro', 'anthropic-api', 'openai-api'] })
+    // The picker reference comes from the API, while every delegated role runs on the plan.
+    expect(primary(p, 'orchestrator').accessId).toBe('anthropic-api')
+    expect(p.assignments.filter((a) => a.role !== 'orchestrator').every((a) => a.primary.accessId === 'claude-pro')).toBe(true)
+    expect(p.diagnostics.status).toBe('ready')
+    expect(warning(p, 'PAID_PRIMARY')!.roles).toEqual(['review'])
+    expect(buildExportArtifacts(p).instructions.content).not.toContain('Start with Anthropic API')
+    const both = { coding: 'claude-pro/claude-sonnet-5-6', design: 'anthropic-api/claude-opus-5-6' }
+    expect(warning(plan({ ...p.selection, pinnedRoutes: both }), 'SHARED_SIGN_IN')!.severity).toBe('critical')
   })
 
   it('keeps its own confirmation out of share links, and drops it with the harness', () => {
@@ -158,6 +170,26 @@ describe('an outage of one model', () => {
     expect(buildExportArtifacts(p).instructions.content).toContain('(same quota: only if the model itself is down)')
   })
 
+  it('uses the same routes for sensitive work when all of them are cleared', () => {
+    const random = seeded(63)
+    let compared = 0
+    for (let n = 0; n < 400; n++) {
+      const accessIds = random.sample(ACCESSES.filter((a) => a.trainsOnData === 'no' || a.trainsOnData === 'opt-out').map((a) => a.id), random.pick([2, 3, 4]))
+      const p = plan({ harness: random.pick(HARNESSES).id, goal: random.pick(GOALS).id, accessIds, trainingOptOutIds: accessIds })
+      const scenario = { primaryUnavailable: random.chance(0.5), quotaExhausted: random.chance(0.5) }
+      const { text } = random.pick(SAMPLE_TASKS)
+      const usual = simulate(p, text, scenario)
+      if (usual.status !== 'completed') continue
+      // Sensitive work may also use routes that the plan does not list, which can beat a weak fallback.
+      const planned = (role: string, id: string) => p.assignments.some((a) => a.role === role && [a.primary, ...a.alternatives.map((x) => x.route)].some((r) => r.id === id))
+      if (!planned('orchestrator', usual.orchestrator!.id) || !planned(usual.classification.role, usual.author!.id)) continue
+      const sensitive = simulate(p, text, { ...scenario, sensitiveInput: true })
+      expect([sensitive.orchestrator?.id, sensitive.author?.id, sensitive.reviewer?.id], JSON.stringify(p.selection)).toEqual([usual.orchestrator!.id, usual.author!.id, usual.reviewer!.id])
+      compared++
+    }
+    expect(compared).toBeGreaterThan(100)
+  })
+
   it('never blocks a task that the sensitive scenario, which is stricter, lets through', () => {
     for (const { id: harness } of HARNESSES) {
       for (const accessIds of [['claude-pro', 'chatgpt-plus'], ['claude-max', 'google-ai-pro'], ['copilot-pro', 'claude-pro'], ['local-qwen4', 'local-muse-glimmer']]) {
@@ -197,7 +229,11 @@ describe('the task simulator', () => {
 describe('installation', () => {
   it('keeps the AGENTS.md rules that a new CLAUDE.md would hide', () => {
     const guide = (s: Partial<UserSelection>) => exported(s).files.find((f) => f.path === 'INSTALL.md')!.content
-    for (const text of [guide({ harness: 'claude-code' }), exported({ harness: 'claude-code' }).skill.content]) expect(text).toContain('put `@AGENTS.md` on the first line')
+    expect(guide({ harness: 'claude-code' })).toContain('put `@AGENTS.md` on the first line')
+    // In the diff that the user approves, not slipped in afterwards.
+    const steps = exported({ harness: 'claude-code' }).skill.content.split(/^## /m)
+    expect(steps.filter((x) => x.includes('put `@AGENTS.md` on the first line')).map((x) => x.split('\n')[0])).toEqual(['4. Show the diff and wait for approval'])
+    expect(steps.find((x) => x.startsWith('6. '))).toContain('apart from an approved `@AGENTS.md` line')
     expect(guide({ harness: 'opencode' })).not.toContain('@AGENTS.md')
   })
 
@@ -242,6 +278,12 @@ describe('share links', () => {
   })
 
   it('cannot carry a model ID that a command line would read as an option', () => {
-    expect(() => encodeSelection(select({ customModels: [custom({ id: '--dangerously-skip-permissions' })] }))).toThrow()
+    const option = custom({ id: '--dangerously-skip-permissions' })
+    const hash = encodeSelection(select({ customModels: [option, free] }))
+    expect(decodeSelection(hash)!.customModels.map((c) => c.id)).toEqual([free.id])
+    // Saved by an older version: only that model goes, not the plan around it.
+    const saved = select({ budget: 'performance', accessIds: ['claude-pro'], customModels: [option, free] })
+    const store = { getItem: () => JSON.stringify(saved), setItem: () => {}, removeItem: () => {} }
+    expect(loadSelection(store)).toEqual({ ...saved, customModels: [free] })
   })
 })

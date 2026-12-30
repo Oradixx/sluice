@@ -1,5 +1,5 @@
 import { ACCESS_BY_ID, HARNESS_BY_ID, dispatchRule } from '../catalog/index.ts'
-import type { DispatchRule, OrchestrationPlan, UserSelection } from '../types.ts'
+import type { Assignment, DispatchRule, HarnessId, OrchestrationPlan, UserSelection } from '../types.ts'
 
 /** Accesses that one tool can only reach by changing its sign-in. */
 export interface SharedSignIn {
@@ -32,14 +32,22 @@ function excludedBy(accessId: string, { privacy, budget, trainingOptOutIds }: Us
   return budget === 'free-only' && kind === 'api' ? 'billing' : null
 }
 
+/**
+ * Assignments that use the user's own accounts. A harness with a cloud session runs the
+ * orchestrator from its own picker and bill, so that route is only a reference.
+ */
+export const onOwnAccounts = (assignments: Assignment[], harness: HarnessId): Assignment[] =>
+  HARNESS_BY_ID[harness].cloudSession ? assignments.filter((a) => a.role !== 'orchestrator') : assignments
+
 type PlanParts = Pick<OrchestrationPlan, 'assignments' | 'review' | 'protectedLane' | 'selection'>
 
 export function sharedSignIns({ assignments, review, protectedLane, selection }: PlanParts): SharedSignIn[] {
   const harness = HARNESS_BY_ID[selection.harness]
+  const own = onOwnAccounts(assignments, selection.harness)
   const used = [
-    ...assignments.map((a) => a.primary),
+    ...own.map((a) => a.primary),
     ...review.flatMap((r) => r.reviewers.slice(0, 1)),
-    ...assignments.flatMap((a) => a.fallbacks.map((f) => f.route)),
+    ...own.flatMap((a) => a.fallbacks.map((f) => f.route)),
     ...review.flatMap((r) => r.reviewers),
     ...protectedLane,
   ].map((r) => r.accessId)

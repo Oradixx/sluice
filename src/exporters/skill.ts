@@ -61,7 +61,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 
 ## 4. Show the diff and wait for approval
 
-1. Prepare the new content of \`${file}\` from \`assets/orchestration.md\`, with your substitutions.
+1. Prepare the new content of \`${file}\` from \`assets/orchestration.md\`, with your substitutions.${keepAgentsRules(plan)}
 2. Show the full diff${agents.length > 0 ? ', including the agent files' : ''}.
 ${
     agentDir
@@ -73,7 +73,7 @@ ${
 ## 5. Back up and write
 
 1. Copy each file you will change to \`<name>.sluice-backup-<timestamp>\`, next to the original.
-2. Count the markers again, as in step 1. For an update, replace everything from the start marker to the end marker, both included. For a new installation, append the block to the end of the file, and create the file if needed.${keepAgentsRules(plan)} ${unsafeMarkers}
+2. Count the markers again, as in step 1. For an update, replace everything from the start marker to the end marker, both included. For a new installation, append the block to the end of the file, and create the file if needed. ${unsafeMarkers}
 3. Keep exactly one block, starting with \`${markerStart(plan.catalogDate)}\`.
 ${
   agents.length > 0
@@ -82,7 +82,7 @@ ${
 }${agentDir ? `${agents.length > 0 ? 5 : 4}. Remove an outdated agent file only if the user approved it by name in step 4, after you back it up outside \`${agentDir}/\`.\n` : ''}
 ## 6. Verify
 
-1. Read the file again. Check that there is exactly one start marker, followed by exactly one end marker, and that the text outside them is unchanged.
+1. Read the file again. Check that there is exactly one start marker, followed by exactly one end marker, and that the text outside them is unchanged${keepAgentsRules(plan) ? ', apart from an approved `@AGENTS.md` line' : ''}.
 2. Run one harmless delegation, such as "Reply with the name of your model".
 3. ${verifyReview(plan)}
 4. Tell the user what worked, what failed and what you did not test.

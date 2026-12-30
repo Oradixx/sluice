@@ -16,7 +16,7 @@ import { type AssignResult, poolCapacity } from './assign.ts'
 import { type EngineContext, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { hardExclusions } from './eligibility.ts'
 import { modelLabel, poolLabel, routeLabel } from './explain.ts'
-import { sharedSignIns } from './signIn.ts'
+import { onOwnAccounts, sharedSignIns } from './signIn.ts'
 
 const FAMILY_LABEL: Record<Family, string> = {
   anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', mistral: 'Mistral',
@@ -165,7 +165,8 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
     })
   }
   const reviewerOf = (a: Assignment) => review.find((r) => r.authorFamily === a.primary.family)?.reviewers[0]
-  const work = assignments.flatMap((a): { role: RoleId; route: Route; units: number }[] => {
+  const own = onOwnAccounts(assignments, selection.harness)
+  const work = own.flatMap((a): { role: RoleId; route: Route; units: number }[] => {
     const { volume } = ROLE_BY_ID[a.role]
     const reviewer = REVIEWED_ROLES.includes(a.role) ? reviewerOf(a) : undefined
     return [
@@ -189,12 +190,12 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
 
   // Accounts and payments
   const firstReviewers = unique(assignments.flatMap((a) => reviewerOf(a) ?? []))
-  const planned = [...assignments.map((a) => a.primary), ...firstReviewers]
+  const planned = [...own.map((a) => a.primary), ...firstReviewers]
   const alreadyIncluded = [...ctx.accesses.values()].some((a) => a.kind !== 'api')
   const paid = planned.filter((r) => isPaidPerUse(r, ctx))
   if (selection.budget === 'balanced' && alreadyIncluded && paid.length > 0) {
     const roles: RoleId[] = [
-      ...assignments.filter((a) => isPaidPerUse(a.primary, ctx)).map((a) => a.role),
+      ...own.filter((a) => isPaidPerUse(a.primary, ctx)).map((a) => a.role),
       ...(firstReviewers.some((r) => isPaidPerUse(r, ctx)) ? ['review' as const] : []),
     ]
     add({
@@ -214,7 +215,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
     add({
       code: 'SHARED_SIGN_IN',
       severity: together && !separable ? 'critical' : 'warning',
-      roles: assignments.filter((a) => uses(a.primary) || a.fallbacks.some((f) => uses(f.route))).map((a) => a.role),
+      roles: own.filter((a) => uses(a.primary) || a.fallbacks.some((f) => uses(f.route))).map((a) => a.role),
       routeIds: unique(ctx.routes.filter(uses).map((r) => r.id)),
       message: `${names([...accessIds, ...excluded.map((x) => x.accessId)])} share one sign-in in ${tool}, so nothing in a request tells them apart.`,
       remedy: separable

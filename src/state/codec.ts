@@ -5,7 +5,6 @@ import {
   GOALS,
   HARNESSES,
   MAX_CUSTOM_MODELS,
-  SAFE_MODEL_ID_PATTERN,
   customKey,
 } from '../catalog/index.ts'
 import { normalizeSelection } from '../engine/index.ts'
@@ -19,7 +18,11 @@ const MAX_ENCODED_LENGTH = 16_000
 
 const ids = <T extends string>(items: { id: T }[]) => items.map((i) => i.id) as [T, ...T[]]
 
-const id = z.string().check(z.regex(SAFE_MODEL_ID_PATTERN))
+/**
+ * Also accepts a leading dash, which older versions saved. `normalizeSelection` then drops
+ * that model alone: rejecting the ID here would throw away the whole saved plan.
+ */
+const id = z.string().check(z.regex(/^[A-Za-z0-9._:/#-]{1,80}$/))
 /** A custom access ID is a model ID behind the `custom:` namespace. */
 const accessId = z.string().check(z.regex(/^(?:custom:)?[A-Za-z0-9._:/#-]{1,80}$/))
 /** `accessId/modelId`, and both halves are namespaced for a custom model. */

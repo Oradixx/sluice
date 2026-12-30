@@ -171,9 +171,11 @@ function candidateRoutes(a: Assignment, { sensitiveInput }: SimulationScenario):
   const listed = a.fallbacks.map((f) => f.route)
   if (!sensitiveInput) return listed
   // usable() removes only the failed route on an outage, or its entire pool on exhaustion.
-  const qualified = a.fallbacks.filter((f) => !f.degraded).map((f) => f.route)
-  const degraded = a.fallbacks.filter((f) => f.degraded).map((f) => f.route)
-  const extra = a.alternatives.map((x) => x.route).filter((r) => !listed.includes(r))
+  // `degraded` compares with paid routes too, so it would push an included fallback behind them.
+  const qualifies = (r: Route) => a.alternatives.some((x) => x.route.id === r.id)
+  const qualified = listed.filter(qualifies)
+  const degraded = listed.filter((r) => !qualifies(r))
+  const extra = a.alternatives.map((x) => x.route).filter((r) => !listed.some((l) => l.id === r.id))
   const belowFloor = a.excluded.filter((x) => x.reasons.every((r) => r.kind === 'quality-floor')).map((x) => x.route)
   return [...qualified, ...extra, ...degraded, ...belowFloor.filter((r) => !listed.includes(r))]
 }
