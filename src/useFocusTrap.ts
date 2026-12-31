@@ -2,12 +2,15 @@ import { useEffect, type RefObject } from 'react'
 
 /**
  * Moves focus into a panel when it opens, and back to the control named by `returnTo` when
- * it closes. A modal panel also keeps Tab inside.
+ * it closes with the focus inside. A modal panel also keeps Tab inside.
  */
 export function useFocusTrap(ref: RefObject<HTMLElement | null>, returnTo: string, modal: boolean) {
   useEffect(() => {
     ref.current?.querySelector('button')?.focus()
-    return () => document.getElementById(returnTo)?.focus()
+    return () => {
+      // The panel is gone by now. If the focus was elsewhere, on the control that closed it, leave it there.
+      if (document.activeElement === document.body) document.getElementById(returnTo)?.focus()
+    }
   }, [ref, returnTo])
   useEffect(() => {
     if (!modal) return

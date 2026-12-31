@@ -216,6 +216,18 @@ test('Reset closes the inspector when a repeated basin disappears', () => {
   expect(document.activeElement).toBe(reset)
 })
 
+test.each(['#chip-goal', '[id="role:complex"]'])('Reset keeps the focus when %s, which opened the panel, stays', (opener) => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  renderExample()
+  fireEvent.click(document.querySelector(opener)!)
+  const reset = screen.getByLabelText('Reset')
+  reset.focus()
+  fireEvent.click(reset)
+  expect(document.querySelector('.popover,.inspector')).toBeNull()
+  expect(document.activeElement).toBe(reset)
+})
+
 test('the simulator sends any task to the chosen type of work', () => {
   renderExample()
   fireEvent.click(screen.getByText('Simulate a task'))
