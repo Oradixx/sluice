@@ -58,10 +58,16 @@ function violations(plan: OrchestrationPlan): string[] {
 
     const pools = [a.primary.pool, ...a.fallbacks.filter((f) => !f.sameQuota).map((f) => f.route.pool)]
     const otherPools = unique(usable.map((r) => r.pool)).length - 1
-    check(unique(pools).length === pools.length && a.fallbacks.length <= 2, 'fallbacks use distinct pools')
+    check(unique(pools).length === pools.length && pools.length <= 3, 'fallbacks use distinct pools')
     check(pools.length - 1 === Math.min(2, otherPools), 'fallbacks are found when they exist')
     check(a.fallbacks.every((f) => f.sameQuota === (f.route.pool === a.primary.pool) && f.route.id !== a.primary.id), 'a shared quota is declared')
-    check(otherPools > 0 || a.fallbacks.length === Math.min(1, usable.length - 1), 'another model covers an outage when no other quota can')
+    const siblings = a.fallbacks.filter((f) => f.sameQuota)
+    const samePool = usable.filter((r) => r.pool === a.primary.pool && r.id !== a.primary.id)
+    const weakElsewhere = a.fallbacks.every((f) => f.sameQuota || f.degraded)
+    const wanted = otherPools === 0 ? samePool.length > 0 : weakElsewhere && samePool.some((r) => fit(r, a.role, s) >= floor)
+    check(siblings.length === (wanted ? 1 : 0), 'another model of the plan covers an outage when no other quota has a good one')
+    check(siblings.length === 0 || a.fallbacks[0] === siblings[0], 'the outage backup comes first')
+    check(otherPools === 0 || siblings.every((f) => !f.degraded), 'an outage backup next to another quota is never weak')
     for (const f of a.fallbacks) {
       const paid = ACCESSES.find((x) => x.id === f.route.accessId)!.kind === 'api'
       check(eligible(f.route, a.role), 'fallback passes the hard filters')

@@ -1,10 +1,11 @@
 import { ACCESS_BY_ID } from '../catalog/index.ts'
 import { DISPATCH_LABEL, accessLabel } from '../engine/index.ts'
 import type { ExportFile, OrchestrationPlan, Route } from '../types.ts'
-import { MARKER_END, SKILL_NAME, agentFile, agentTargets, harnessOf, keepAgentsRules, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
+import { MARKER_END, SKILL_NAME, agentFile, agentName, agentTargets, harnessOf, keepAgentsRules, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
 export function buildSkill(plan: OrchestrationPlan): string {
   const harness = harnessOf(plan)
+  const name = agentName(harness)
   const agents = agentTargets(plan)
   const file = harness.instructionFile
   const draft = plan.diagnostics.status === 'draft'
@@ -13,7 +14,7 @@ export function buildSkill(plan: OrchestrationPlan): string {
 
   return `---
 name: ${SKILL_NAME}
-description: Installs, updates or removes the user's Sluice multi-agent orchestration for ${harness.label}. Use when asked to set up, apply, update, verify or uninstall a Sluice configuration.
+description: Installs, updates or removes the user's Sluice multi-agent orchestration for ${name}. Use when asked to set up, apply, update, verify or uninstall a Sluice configuration.
 metadata:
   schema-version: "1"
   catalog-date: "${plan.catalogDate}"
@@ -22,7 +23,7 @@ metadata:
 
 # Sluice setup
 
-Install the orchestration in \`assets/orchestration.md\` for **${harness.label}**. The procedure is idempotent: a second run updates the same block.
+Install the orchestration in \`assets/orchestration.md\` for **${name}**. The procedure is idempotent: a second run updates the same block.
 ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are unresolved (see `warnings` in `assets/orchestration.json`) and ask whether to continue.\n' : ''}
 ## Rules
 
@@ -33,7 +34,9 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 
 ## 1. Detect
 
-1. Confirm that you are running in ${harness.label}. If not, stop and tell the user: the routes were built for that harness.
+1. ${harness.id === 'generic'
+    ? `Confirm that you load \`${file}\`. If not, stop and tell the user. Every route is a manual handoff, so this works in any such agent.`
+    : `Confirm that you are running in ${harness.label}. If not, stop and tell the user: the routes were built for that harness.`}
 2. Ask for the scope if it is unclear: this project (default) or all projects.
 3. Find the existing instruction files (\`AGENTS.md\`, \`CLAUDE.md\`) and note which ones your harness loads. Read \`references/harness.md\` for the details.
 4. In the instruction file, count the lines that start with \`<!-- sluice:start\` and the lines that are exactly \`${MARKER_END}\`.
@@ -83,7 +86,7 @@ ${
 ## 6. Verify
 
 1. Read the file again. Check that there is exactly one start marker, followed by exactly one end marker, and that the text outside them is unchanged${keepAgentsRules(plan) ? ', apart from an approved `@AGENTS.md` line' : ''}.
-2. Run one harmless delegation, such as "Reply with the name of your model".
+2. Run one harmless delegation, such as "Reply with the name of your model".${agents.length > 0 ? ' Agent files load when a session starts, so this session has none of the new ones, or still has their old versions. If you wrote any, ask the user to open a new session in the project, and to run steps 2 and 3 there.' : ''}
 3. ${verifyReview(plan)}
 4. Tell the user what worked, what failed and what you did not test.
 
@@ -121,7 +124,7 @@ export function buildHarnessReference(plan: OrchestrationPlan): string {
   for (const r of routes.values()) byAccess.set(r.accessId, [...(byAccess.get(r.accessId) ?? []), r])
 
   return [
-    `# ${harness.label}`,
+    `# ${harness.id === 'generic' ? 'Any agent that reads `AGENTS.md`' : harness.label}`,
     '',
     `Instruction file: \`${harness.instructionFile}\``,
     ...(harness.agentDir ? [`Agent files: \`${harness.agentDir}/\``] : []),

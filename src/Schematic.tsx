@@ -210,6 +210,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     )
   }
   function backup(n: GraphNode) {
+    const name = n.outageOnly ? 'Outage backup' : 'Backup'
     const replacing = n.active && !!run?.usedFallback
     if (!show && !replacing) return null
     const quiet = n.role === 'orchestrator' && !replacing
@@ -218,8 +219,8 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
         id={n.id}
         className={classes('node fallback', replacing && 'replacing', !n.route && 'empty', run && !n.active && 'idle', activeId === n.id && 'active')}
         aria-pressed={selected === n.id}
-        aria-label={quiet ? `Backup for Direct work: ${n.route ? modelLabel(n.route) : 'none'}` : undefined}
-        title={`${roleName(n.role)} · Backup · ${n.route ? routeLabel(n.route) : 'None available'}`}
+        aria-label={quiet ? `${name} for Direct work: ${n.route ? modelLabel(n.route) : 'none'}` : undefined}
+        title={`${roleName(n.role)} · ${name} · ${n.route ? routeLabel(n.route) : 'None available'}${n.outageOnly ? ' · Same quota, for an outage only' : ''}${n.extraCount ? ` · ${n.extraCount} more` : ''}`}
         onClick={() => inspect(n.id)}
       >
         {ring(n.id, map.captions[workNode(n.role)])}
@@ -232,7 +233,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
                 {asksFor(workNode(n.role), n.route)}
               </>
             ) : n.route ? (
-              `Backup ${modelLabel(n.route)}`
+              `${name} ${modelLabel(n.route)}`
             ) : (
               'No backup'
             )}

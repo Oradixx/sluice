@@ -262,11 +262,14 @@ export function Inspector({
     a = plan.assignments.find((x) => x.role === n.role),
     route = n.kind === 'junction' ? a?.primary : n.route
   const excluded = a?.excluded ?? plan.uncovered.find((u) => u.role === n.role)?.excluded
-  const review = plan.review.find((r) => r.roles.includes(n.role) && (!a || r.authorFamily === a.primary.family))
+  const reviewOf = (author?: Route) => plan.review.find((r) => r.roles.includes(n.role) && (!author || r.authorFamily === author.family))
+  const planned = reviewOf(a?.primary)
   const runner = a?.alternatives.find((x) => x.closeCall) ?? a?.alternatives[0]
   const simulated = run?.classification.role === n.role ? run : undefined
   // The plan's reviewer belongs to the primary. A run may use another one.
-  const replanned = !!simulated && (simulated.usedFallback || simulated.reviewer?.id !== review?.reviewers[0]?.id)
+  const replanned = !!simulated && (simulated.usedFallback || simulated.reviewer?.id !== planned?.reviewers[0]?.id)
+  const forBackup = n.kind === 'fallback' && !!route && !replanned
+  const review = forBackup ? reviewOf(route) : planned
   const optOuts = pendingOptOuts(s).filter(
     (o) =>
       route?.accessId === o.id ||
@@ -372,7 +375,7 @@ export function Inspector({
           </>
         )}
         <strong>
-          {replanned ? 'Planned review for the primary' : 'Review'} · {review?.status ?? 'none'}
+          {replanned ? 'Planned review for the primary' : forBackup ? 'Review if this backup writes' : 'Review'} · {review?.status ?? 'none'}
         </strong>
         {review?.reviewers.map((r) => (
           <p key={r.id} className="route">

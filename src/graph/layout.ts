@@ -121,6 +121,7 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
       effort: null,
       pinned: false,
       extraCount: 0,
+      outageOnly: false,
       active: activeNodes.has(n.id),
       ...n,
     })
@@ -194,6 +195,7 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
           route: fallback,
           effort: assignment.fallbacks.find((f) => f.route.id === fallback?.id)?.effort ?? (fallback ? effortOn(plan, fallback, role) : null),
           extraCount: Math.max(0, assignment.fallbacks.length - 1),
+          outageOnly: fallback?.pool === assignment.primary.pool,
         },
         FALLBACKS,
       ),

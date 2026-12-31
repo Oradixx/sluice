@@ -7,6 +7,8 @@ export const MARKER_END = '<!-- sluice:end -->'
 export const markerStart = (catalogDate: string): string => `<!-- sluice:start v1 catalog=${catalogDate} -->`
 
 export const harnessOf = (plan: OrchestrationPlan): HarnessSpec => HARNESS_BY_ID[plan.selection.harness]
+/** Generic stands for any agent that reads `AGENTS.md`, so its label names no tool. */
+export const agentName = (harness: HarnessSpec): string => (harness.id === 'generic' ? 'your agent' : harness.label)
 export const ruleOf = (route: Route, plan: OrchestrationPlan): DispatchRule => dispatchRule(plan.selection.harness, route.accessId)
 
 /**
@@ -62,6 +64,8 @@ export interface AgentTarget {
   role: AuthorRoleId | 'review'
   route: Route
   effort: Effort
+  /** When a fallback agent may run. */
+  only?: string
 }
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -76,6 +80,9 @@ export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
       { name: `sluice-${a.role}`, kind: 'author', role: a.role, route: a.primary, effort: a.effort },
       ...a.fallbacks.map((f, i): AgentTarget => ({
         name: `sluice-${a.role}-fallback-${i + 1}`, kind: 'author', role: a.role, route: f.route, effort: f.effort,
+        only: f.sameQuota
+          ? `Only when the model of \`sluice-${a.role}\` is down. It shares the same quota, so never use it after a quota error.`
+          : 'Only when the previous route is unavailable.',
       })),
     ])
   const reviewers = new Map<string, AgentTarget>()
@@ -102,7 +109,7 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
   const role = ROLE_BY_ID[target.role]
   const model = targetModel(target.route, plan)
   const shared = sharedSignIns(plan).find((s) => !s.separable && s.accessIds.length > 1 && s.accessIds.includes(target.route.accessId))
-  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}${shared ? ` Works only while ${shared.tool} is signed in with ${accessLabel(target.route)}. If you are not sure, ask the user.` : ''}`
+  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${target.only ? ` ${target.only}` : ''}${shared ? ` Works only while ${shared.tool} is signed in with ${accessLabel(target.route)}. If you are not sure, ask the user.` : ''}`
   const q = JSON.stringify
   const frontmatter =
     plan.selection.harness === 'opencode'
@@ -112,7 +119,7 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
           `description: ${q(description)}`,
           `model: ${q(model)}`,
           `effort: ${target.effort}`,
-          ...(target.kind === 'review' ? ['disallowedTools: Write, Edit, NotebookEdit'] : []),
+          `disallowedTools: ${target.kind === 'review' ? 'Write, Edit, NotebookEdit, ' : ''}Agent`,
         ]
   const body =
     target.kind === 'review'

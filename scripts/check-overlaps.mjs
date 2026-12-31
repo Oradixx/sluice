@@ -211,6 +211,7 @@ const rated = (n) => ({ reasoning: n, coding: n, agentic: n, design: n, writing:
 const long = (family, n) => ({ id: `acme-corporation/${family}-super-long-custom-model-identifier-with-eighty-characters:v${n}`.slice(0, 80), family, kind: 'api', contextTokens: 200000, capabilities: rated(5), trainsOnData: 'unknown' })
 const LONG = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'local-muse-glimmer'], customModels: [long('other', 1), long('qwen', 2)] }
 const MANY = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'mistral-api', 'deepseek-api', 'local-muse-glimmer', 'local-qwen4'], pinnedRoutes: { writing: 'mistral-api/mistral-large-4-0', mechanical: 'deepseek-api/deepseek-flash', research: 'google-ai-pro/gemini-4-carbon' } }
+const OUTAGE = { ...base, harness: 't3-code', accessIds: ['claude-max', 'local-muse-glimmer'], requireIndependentReview: false }
 const DRAFT = { ...base, privacy: 'no-training' }
 const EMPTY = { ...base, accessIds: [] }
 
@@ -241,6 +242,8 @@ const cases = [
   ['1440x900', 'long-names', LONG, []],
   ['1440x900', 'long-names-simulation', LONG, [gate('Complex coding'), ...steps(3)]],
   ['1440x900', 'many-families', MANY, []],
+  ['1440x900', 'outage-backup', OUTAGE, []],
+  ['1440x900', 'outage-backup-inspector', OUTAGE, [click('[id="role:complex"]')]],
   ['1440x900', 'empty', EMPTY, []],
   ['1280x800', 'start', START, []],
   ['1280x800', 'workspace', base, []],
@@ -250,6 +253,7 @@ const cases = [
   ['1280x800', 'long-names', LONG, []],
   ['1024x768', 'start', START, []],
   ['1024x768', 'workspace', base, []],
+  ['1024x768', 'outage-backup', OUTAGE, []],
   ['1024x768', 'long-names', LONG, []],
   ['1024x768', 'many-families', MANY, []],
   ['1024x768', 'simulation', base, [gate('Design & UI'), ...steps(3)]],
@@ -266,6 +270,7 @@ const cases = [
     [size, 'simulation', { ...base, harness: 't3-code' }, [gate('Complex coding'), ...steps(3)]],
     [size, 'simulation-direct', { ...base, harness: 't3-code' }, [gate('Direct work'), ...steps(3)]],
     [size, 'long-names', LONG, []],
+    [size, 'outage-backup', OUTAGE, []],
     [size, 'many-families', MANY, []],
     [size, 'matrix', base, [press('Reviews')]],
     [size, 'export-ready', base, [press('Export')]],

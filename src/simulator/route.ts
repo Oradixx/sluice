@@ -143,7 +143,8 @@ export function simulate(
     })
     return result({ status: 'blocked', orchestrator, author, usedFallback })
   }
-  const reviewerAsks = needsApproval(reviewer, listedFor(assignment.primary.family)[0])
+  // Usual for the work as planned, and for whoever wrote it: the export marks its backups the same way.
+  const reviewerAsks = [assignment.primary, author].some((r) => needsApproval(reviewer, listedFor(r.family)[0]))
   add({
     ...reviewStep, kind: 'review', route: reviewer, askFirst: reviewerAsks,
     title: `${modelLabel(reviewer)} reviews the result`,
