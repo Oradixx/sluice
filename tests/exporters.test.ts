@@ -194,3 +194,39 @@ describe('security', () => {
     expect(prompt).toContain('wait for my approval')
   })
 })
+
+/** Found by installing the default bundles in a throwaway project, with Claude Code 2.1.352 and Codex CLI 0.180.0. */
+describe('a real installation', () => {
+  const bundle = (harness: HarnessId) => {
+    const { files, setupPrompt } = artifacts({ harness, accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro'] })
+    const at = (path: string) => files.find((f) => f.path === path)!.content
+    return { files, setupPrompt, install: at('INSTALL.md'), skill: at('sluice-setup/SKILL.md') }
+  }
+
+  it('takes the delegation tool away from Claude Code agents, which must never delegate', () => {
+    const agents = bundle('claude-code').files.filter((f) => f.path.includes('/agents/'))
+    expect(agents).toHaveLength(8)
+    for (const { path, content } of agents) {
+      expect(content, path).toContain(`disallowedTools: ${path.includes('sluice-review-') ? 'Write, Edit, NotebookEdit, Agent' : 'Agent'}\n`)
+    }
+  })
+
+  it('verifies new agent files in a new session, because the current one does not know them', () => {
+    for (const h of ['claude-code', 'opencode'] as const) expect(bundle(h).skill).toContain('ask the user to open a new one in the project')
+    for (const h of ['t3-code', 'generic'] as const) expect(bundle(h).skill).not.toContain('open a new one')
+  })
+
+  it('lets any agent, such as Codex, set up the Generic bundle', () => {
+    const { setupPrompt, install, skill } = bundle('generic')
+    for (const text of [setupPrompt, install, skill]) expect(text).not.toMatch(/\bGeneric\b/)
+    expect(skill).toContain('1. Confirm that you load `AGENTS.md`.')
+    expect(install).toContain('2. Open your agent in the project')
+    expect(bundle('claude-code').skill).toContain('1. Confirm that you are running in Claude Code.')
+  })
+
+  it('names the effort option that Codex CLI accepts without a deprecation warning', () => {
+    const json = artifacts({ harness: 'claude-code', accessIds: ['claude-pro', 'chatgpt-plus'] }).json.content
+    expect(json).toContain('"via": "Codex CLI"')
+    expect(json).not.toContain('model_reasoning_effort')
+  })
+})

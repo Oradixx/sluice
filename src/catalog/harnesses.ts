@@ -9,7 +9,7 @@ const MANUAL = manual('Open the tool yourself, paste the delegation brief, and b
 
 /** Command-line agents a harness with a shell can call. */
 const CLAUDE_CLI = cli({ via: 'Claude Code CLI', effortOption: 'effort', requirement: 'Claude Code installed and signed in (`claude -p`).' })
-const CODEX_CLI = cli({ via: 'Codex CLI', effortOption: 'model_reasoning_effort', requirement: 'Codex CLI installed and signed in (`codex exec`).' })
+const CODEX_CLI = cli({ via: 'Codex CLI', effortOption: 'effort', requirement: 'Codex CLI installed and signed in (`codex exec`).' })
 const CLAUDE_CLI_API = cli({ ...CLAUDE_CLI, requirement: 'Claude Code installed and configured for API billing, not a Claude plan (`claude -p`).' })
 const CODEX_CLI_API = cli({ ...CODEX_CLI, requirement: 'Codex CLI installed and configured for API billing, not a ChatGPT plan (`codex exec`).' })
 const ANTIGRAVITY_CLI = cli({ via: 'Antigravity CLI', effortOption: 'effort', requirement: 'Antigravity CLI installed and signed in (`agy -p`). Test it once from a subprocess first.' })

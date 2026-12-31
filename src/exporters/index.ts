@@ -1,5 +1,5 @@
 import type { ExportArtifacts, ExportFile, OrchestrationPlan } from '../types.ts'
-import { SKILL_NAME, agentTargets, harnessOf, keepAgentsRules } from './common.ts'
+import { SKILL_NAME, agentName, agentTargets, harnessOf, keepAgentsRules } from './common.ts'
 import { buildJson } from './json.ts'
 import { buildInstructions } from './markdown.ts'
 import { buildAgentFiles, buildHarnessReference, buildSkill } from './skill.ts'
@@ -36,8 +36,9 @@ export function buildExportArtifacts(plan: OrchestrationPlan): ExportArtifacts {
 
 /** Paste into the agent after unzipping the bundle. */
 export function getSetupPrompt(plan: OrchestrationPlan): string {
+  const harness = harnessOf(plan)
   return [
-    `Read \`${SKILL_NAME}/SKILL.md\` and follow it to set up my Sluice orchestration in ${harnessOf(plan).label}.`,
+    `Read \`${SKILL_NAME}/SKILL.md\` and follow it to set up my Sluice orchestration${harness.id === 'generic' ? '' : ` in ${harness.label}`}.`,
     'Check which models are available without reading or printing any credential.',
     'Show me the full diff and wait for my approval before you change a file.',
   ].join('\n')
@@ -48,10 +49,10 @@ function buildInstallGuide(plan: OrchestrationPlan, setupPrompt: string): string
   const manual = agentTargets(plan).length > 0 ? ` and copy \`${SKILL_NAME}/assets/agents/\` to \`${harness.agentDir}/\`` : ''
   return `# Install your Sluice orchestration
 
-For ${harness.label}. Catalog verified on ${plan.catalogDate}.${plan.diagnostics.status === 'draft' ? '\n\n**This plan is a draft.** Resolve its critical warnings in Sluice before you rely on it.' : ''}
+For ${harness.id === 'generic' ? 'any agent that reads `AGENTS.md`' : harness.label}. Catalog verified on ${plan.catalogDate}.${plan.diagnostics.status === 'draft' ? '\n\n**This plan is a draft.** Resolve its critical warnings in Sluice before you rely on it.' : ''}
 
 1. Unzip the bundle outside your project, then copy the \`${SKILL_NAME}\` folder into the project.
-2. Open ${harness.label} in the project and paste this prompt:
+2. Open ${agentName(harness)} in the project and paste this prompt:
 
    \`\`\`text
 ${setupPrompt.replace(/^/gm, '   ')}

@@ -7,6 +7,8 @@ export const MARKER_END = '<!-- sluice:end -->'
 export const markerStart = (catalogDate: string): string => `<!-- sluice:start v1 catalog=${catalogDate} -->`
 
 export const harnessOf = (plan: OrchestrationPlan): HarnessSpec => HARNESS_BY_ID[plan.selection.harness]
+/** Generic stands for any agent that reads `AGENTS.md`, so its label names no tool. */
+export const agentName = (harness: HarnessSpec): string => (harness.id === 'generic' ? 'your agent' : harness.label)
 export const ruleOf = (route: Route, plan: OrchestrationPlan): DispatchRule => dispatchRule(plan.selection.harness, route.accessId)
 
 /**
@@ -117,7 +119,7 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
           `description: ${q(description)}`,
           `model: ${q(model)}`,
           `effort: ${target.effort}`,
-          ...(target.kind === 'review' ? ['disallowedTools: Write, Edit, NotebookEdit'] : []),
+          `disallowedTools: ${target.kind === 'review' ? 'Write, Edit, NotebookEdit, ' : ''}Agent`,
         ]
   const body =
     target.kind === 'review'
