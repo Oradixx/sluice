@@ -244,6 +244,23 @@ test.each(['#chip-stack', '[id="role:complex"]'])('Escape from outside a panel r
   expect(document.activeElement).toBe(outside)
 })
 
+test.each([
+  ['#chip-stack', 'Export'],
+  ['[id="role:complex"]', 'Reviews'],
+])('Escape leaves the focus alone once %s is gone, after a click on %s', (opener, name) => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  renderExample()
+  fireEvent.click(document.querySelector(opener)!)
+  const current = screen.getByText(name)
+  current.focus()
+  fireEvent.click(current)
+  expect(document.querySelector(`:not([hidden] *)${opener}`)).toBeNull()
+  fireEvent.keyDown(current, { key: 'Escape' })
+  expect(document.querySelector('.popover,.inspector')).toBeNull()
+  expect(document.activeElement).toBe(current)
+})
+
 test('the simulator sends any task to the chosen type of work', () => {
   renderExample()
   fireEvent.click(screen.getByText('Simulate a task'))

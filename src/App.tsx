@@ -159,8 +159,9 @@ export default function App() {
     function escape(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
       if (modal) return setModal('')
-      // Wherever the focus went since, Escape gives it back to the opener.
-      if (panel || selected) (document.activeElement as HTMLElement | null)?.blur()
+      // Wherever the focus went since, Escape gives it back to the opener, if that is still on screen.
+      const opener = document.getElementById(panel ? 'chip-' + panel : (selected ?? ''))
+      if (!opener?.closest('[hidden]')) opener?.focus()
       leave()
     }
     window.addEventListener('keydown', escape)
