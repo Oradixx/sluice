@@ -330,7 +330,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
         {mode === 'reviews' ? (
           <div className="matrixView">
             {gauges}
-            <ReviewMatrix plan={plan} />
+            <ReviewMatrix plan={plan} light={light} hidden={hidden} inspect={inspect} selected={selected} />
           </div>
         ) : (
           <>

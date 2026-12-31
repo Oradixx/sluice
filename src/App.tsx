@@ -103,7 +103,7 @@ export default function App() {
     [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
   const [width, setWidth] = useState(innerWidth)
   const [latest, setLatest] = useState<Playback>()
-  const [mode, setMode] = useState<SchematicMode>('routes')
+  const [mode, changeMode] = useState<SchematicMode>('routes')
   const [light, toggleLight] = useLight()
   const overlay = width < 1400
   // The stack is wide: it moves the table aside whenever two tiers still fit beside it.
@@ -211,6 +211,10 @@ export default function App() {
   function openConfig(id?: PanelId) {
     inspect(undefined)
     configure(id)
+  }
+  function setMode(next: SchematicMode) {
+    if (mode !== next) inspect(undefined)
+    changeMode(next)
   }
   function matrix() {
     setModal('')
@@ -460,12 +464,10 @@ export default function App() {
                 Reviews
               </button>
             </div>
-            {mode === 'routes' && (
-              <button className="switch" role="switch" aria-checked={show} onClick={flip}>
-                <i />
-                Backups
-              </button>
-            )}
+            <button className="switch" role="switch" aria-checked={show} aria-hidden={mode === 'reviews'} disabled={mode === 'reviews'} onClick={flip}>
+              <i />
+              Backups
+            </button>
             <button className="primary" aria-expanded={simulating} onClick={() => simulator(!simulating)}>
               {simulating ? 'Close simulator' : 'Simulate a task'}
             </button>
@@ -511,6 +513,7 @@ export default function App() {
                 key={selected}
                 family={reviewed}
                 returnTo={selected}
+                matrix={mode === 'reviews'}
                 traced={selected === tracedBasin}
                 modal={overlay}
                 plan={plan}

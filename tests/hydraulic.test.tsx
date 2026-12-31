@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../src/App'
 import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
-import { optimize, routeLabel } from '../src/engine'
+import { modelLabel, optimize, routeLabel } from '../src/engine'
 import { layoutGraph, workNode } from '../src/graph'
 import { DYES } from '../src/hydraulic/dyes'
 import {
@@ -23,7 +23,7 @@ import {
 import { createRelief } from '../src/hydraulic/relief'
 import { SAMPLE_TASKS, simulate } from '../src/simulator'
 import { loadSelection, saveSelection } from '../src/state'
-import type { AuthorRoleId, OrchestrationPlan, SimulationResult } from '../src/types'
+import type { AuthorRoleId, OrchestrationPlan, SimulationResult, UserSelection } from '../src/types'
 import { custom } from './helpers'
 
 afterEach(() => {
@@ -300,6 +300,102 @@ describe('simulation state', () => {
     expect(screen.getByText(/^Planned review for the primary/).nextElementSibling?.textContent).toContain(routeLabel(planned))
     fireEvent.click(document.getElementById('role:writing')!)
     expect(screen.queryByText('Active review')).toBeNull()
+  })
+})
+
+describe('review basins', () => {
+  function reviews(patch: Partial<UserSelection> = {}) {
+    saveSelection({ ...DEFAULT_SELECTION, ...patch })
+    render(<App />)
+    fireEvent.click(screen.getByText('Reviews'))
+    return screen.getByLabelText('Review Matrix')
+  }
+
+  test.each([390, 1440])('opens the selected reviewer and restores focus to that basin at %i px', (width) => {
+    vi.stubGlobal('innerWidth', width)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
+    const matrix = reviews()
+    expect(within(matrix).getAllByText('All reviews are independent.')).toHaveLength(1)
+    expect(matrix.querySelector('.relief[data-renderer="svg"] .relief-bed path')).toBeTruthy()
+    const first = optimize(DEFAULT_SELECTION).review[0]!
+    const row = matrix.querySelector('article')!
+    const buttons = within(row).getAllByRole('button')
+    expect(buttons).toHaveLength(3)
+    expect(buttons[1].textContent).toContain('Preferred reviewer')
+    expect(buttons[2].textContent).toContain('Next in line')
+    for (const [i, button] of buttons.entries()) {
+      fireEvent.click(button)
+      const inspector = screen.getByLabelText('Route inspector')
+      expect(inspector.querySelector('.headline')?.textContent).toBe(modelLabel(first.reviewers[i === 2 ? 1 : 0]))
+      expect(document.activeElement).toBe(within(inspector).getByLabelText('Close inspector'))
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      expect(document.activeElement).toBe(button)
+    }
+  })
+
+  test('a family that only writes as a backup still has a reviewer', () => {
+    const matrix = reviews({ accessIds: ['claude-max', 'local-qwen3.8'] })
+    expect(within(matrix).getByText(/much weaker/)).toBeTruthy()
+    const writer = matrix.querySelector('article[aria-label="Qwen work"] .writer')!
+    expect(writer.textContent).toMatch(/writesBackup only.*Research/)
+    expect(writer.closest('article')!.querySelector('.preferred')).toBeTruthy()
+  })
+
+  test('same-model review needs a fresh context and an optional independence rule', () => {
+    const matrix = reviews({ accessIds: ['local-qwen4'], requireIndependentReview: false })
+    expect(within(matrix).getByText(/same model reviews its own work.*fresh context/)).toBeTruthy()
+    expect(within(matrix).getByRole('button', { name: /Same-family reviewer/ })).toBeTruthy()
+    expect(matrix.querySelector('.preferred .ring')?.getAttribute('data-family')).toBe('qwen')
+    expect(matrix.querySelector('.alternate')).toBeNull()
+  })
+
+  test.each([true, false])('an independent review blocked by limits keeps the policy visible (required %s)', (required) => {
+    const matrix = reviews({ accessIds: ['local-qwen4', 'chatgpt-plus'], privacy: 'local-only', requireIndependentReview: required })
+    expect(within(matrix).getByText(/Independent review blocked/)).toBeTruthy()
+    expect(!!within(matrix).queryByText(/Ineligible/)).toBe(required)
+    expect(matrix.querySelector('.preferred .ring')?.hasAttribute('data-family')).toBe(!required)
+    expect(within(matrix).queryByRole('button', { name: /Preferred reviewer|Next in line/ })).toBeNull()
+    const reviewer = within(matrix).getByRole('button', { name: required ? /Ineligible: same family/ : /Same-family reviewer/ })
+    fireEvent.click(reviewer)
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.textContent).not.toMatch(/Preferred reviewer|Next in line/)
+    expect(inspector.textContent).toContain(required ? 'Ineligible: same family' : 'Same-family reviewer')
+  })
+
+  test('same-family candidates cannot run when independence is required', () => {
+    const matrix = reviews({ accessIds: ['claude-max'], requireIndependentReview: true })
+    expect(within(matrix).getAllByText(/Ineligible/)).toHaveLength(2)
+    expect(matrix.querySelectorAll('.reviewers [data-family]')).toHaveLength(0)
+    expect(matrix.textContent).not.toMatch(/Preferred reviewer|Next in line|reviews its own work|fresh context/)
+    fireEvent.click(within(matrix).getAllByRole('button', { name: /Ineligible: same family/ })[1])
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.textContent).not.toMatch(/Preferred reviewer|Next in line|fresh context/)
+    expect(inspector.textContent).toContain('Have a person review this work')
+  })
+
+  test.each([
+    ['balanced', false, true],
+    ['performance', false, true],
+    ['performance', true, false],
+  ] as const)('the planned paid reviewer discloses approval for %s with paid fallback %s', (budget, allowPaidFallback, approval) => {
+    const matrix = reviews({ accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api'], budget, allowPaidFallback })
+    fireEvent.click(within(matrix).getByRole('button', { name: /Next in line.*OpenAI API/ }))
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.querySelector('.inspector-head')?.textContent).toContain('OpenAI API')
+    expect(!!within(inspector).queryByText('Payment approval required to switch')).toBe(approval)
+  })
+
+  test('a dry basin opens even when there are no candidates', () => {
+    const matrix = reviews({ harness: 'opencode', accessIds: ['local-qwen4'], localContextTokens: 32768 })
+    fireEvent.click(within(matrix).getByRole('button', { name: /No reviewer/ }))
+    expect(screen.getByLabelText('Route inspector').textContent).toContain('Nothing in your stack can review this work.')
+    expect(screen.getByLabelText('Route inspector').textContent).not.toContain('fresh context')
+  })
+
+  test('no families means no basins', () => {
+    const matrix = reviews({ accessIds: [] })
+    expect(matrix.textContent).toContain('No assigned families to review.')
+    expect(matrix.querySelector('article,.relief')).toBeNull()
   })
 })
 

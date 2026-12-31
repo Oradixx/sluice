@@ -1,69 +1,107 @@
-import type { CSSProperties } from 'react'
+import { useRef } from 'react'
 import { ROLE_BY_ID } from './catalog'
-import { accessLabel, familyLabel, modelLabel } from './engine'
+import { accessLabel, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
 import { FamilyMark } from './FamilyMark'
-import { dyeOf } from './hydraulic/dyes'
-import type { OrchestrationPlan, ReviewMatrixEntry } from './types'
+import { reviewBasin } from './hydraulic/geometry'
+import { useReviewScene } from './hydraulic/useReviewScene'
+import { HydraulicCanvas } from './hydraulic/HydraulicCanvas'
+import type { Light } from './hydraulic/lighting'
+import type { AuthorRoleId, OrchestrationPlan, ReviewMatrixEntry } from './types'
 
-const STATUS: Record<ReviewMatrixEntry['status'], [label: string, detail: string]> = {
-  independent: ['Independent', 'Another family checks this work.'],
-  'same-family': ['Same family', 'Only another model of this family can review. Use a fresh context.'],
-  blocked: ['Blocked', 'Another family is in your stack, but your limits exclude it.'],
-  none: ['No reviewer', 'Nothing in your stack can review this work.'],
+const roles = (ids: AuthorRoleId[]) => ids.map((id) => ROLE_BY_ID[id].label).join(', ')
+
+type Props = {
+  plan: OrchestrationPlan
+  light: Light
+  hidden: boolean
+  inspect: (id: string) => void
+  selected?: string | undefined
 }
 
-/** Every author family, and the basins its work drains into. */
-export function ReviewMatrix({ plan }: { plan: OrchestrationPlan }) {
+/** One fork per author family, even when it only writes as a fallback. */
+export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) {
+  const table = useRef<HTMLDivElement>(null)
+  const scene = useReviewScene(table, plan, hidden)
+  const independent = plan.review.filter((entry) => entry.independent).length
+  function row(entry: ReviewMatrixEntry) {
+    const { authorFamily, reviewers, status } = entry
+    const name = familyLabel(authorFamily)
+    const id = reviewBasin(authorFamily)
+    const primary = entry.roles.filter((role) => plan.assignments.some((a) => a.role === role && a.primary.family === authorFamily))
+    const backup = entry.roles.filter((role) => !primary.includes(role))
+    const ineligible = !entry.independent && plan.selection.requireIndependentReview
+    const self = status === 'same-family' && !!reviewers[0] && plan.assignments.some((a) =>
+      [a.primary, ...a.fallbacks.map((f) => f.route)].some((route) => route.modelId === reviewers[0].modelId && route.family === authorFamily),
+    )
+    function target(part: string) {
+      const key = id + ':' + part
+      return { id: key, 'aria-pressed': selected === key, onClick: () => inspect(key) }
+    }
+    return (
+      <article key={id} aria-label={name + ' work'} className={status}>
+        <button className="node writer" {...target('author')}>
+          <i className="ring" data-family={authorFamily} />
+          <span>
+            <strong>
+              <span aria-hidden="true"><FamilyMark family={authorFamily} /></span> {name} writes
+            </strong>
+            {primary.length > 0 && <span>{roles(primary)}</span>}
+            {backup.length > 0 && <span><b>Backup only</b> · {roles(backup)}</span>}
+          </span>
+        </button>
+        <div className="reviewers">
+          {status === 'blocked' && (
+            <p className="alert"><b>Independent review blocked.</b> Your limits exclude the other families in your stack.</p>
+          )}
+          {status === 'same-family' && ineligible && (
+            <p className="alert"><b>Independent review required.</b> Add another model family to review this work.</p>
+          )}
+          {status === 'same-family' && !ineligible && (
+            <p className="alert">
+              <b>Same family.</b> {self ? 'The same model reviews its own work.' : 'Only another model in this family can review.'} Use a fresh context.
+            </p>
+          )}
+          {reviewers.map((route, i) => (
+            <button
+              key={route.id}
+              className={'node ' + (i ? 'alternate' : 'preferred')}
+              {...target(i ? 'next' : 'preferred')}
+              title={routeLabel(route)}
+              aria-description={`For ${name} work${entry.independent ? ' · Independent review' : ''}`}
+            >
+              <i className="ring" data-family={ineligible ? undefined : route.family} />
+              <span>
+                {!ineligible && <span className="role">{i ? 'Next in line' : entry.independent ? 'Preferred reviewer' : 'Same-family reviewer'}</span>}
+                <strong>{modelLabel(route)}</strong>
+                <FamilyMark family={route.family} /> {accessLabel(route)} · {effortOn(plan, route, 'review')} effort
+                {ineligible && <span className="alert">Ineligible: same family</span>}
+                {!i && entry.weak && <span className="alert">This reviewer is much weaker than your best one.</span>}
+              </span>
+            </button>
+          ))}
+          {!reviewers.length && (
+            <button className="node" {...target('dry')}>
+              <i className="ring" />
+              <span><strong>No reviewer</strong>Nothing in your stack can review this work.</span>
+            </button>
+          )}
+        </div>
+      </article>
+    )
+  }
   return (
     <section className="matrix" aria-label="Review Matrix">
-      <h2>Who reviews whose work</h2>
-      <p>Only critical work, or what you ask for, gets a review. Includes families that only write as a fallback. The first reviewer is preferred.</p>
-      {plan.review.length === 0 && <p>No assigned families to review.</p>}
-      {plan.review.map((r) => {
-        const [label, statusDetail] = STATUS[r.status]
-        const writers = new Set(
-          plan.assignments
-            .filter((a) => r.roles.includes(a.role))
-            .flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)])
-            .filter((t) => t.family === r.authorFamily)
-            .map((t) => t.modelId),
-        )
-        const selfReview = !!r.reviewers[0] && writers.has(r.reviewers[0].modelId)
-        const ineligible = r.status === 'blocked' && plan.selection.requireIndependentReview
-        const detail =
-          r.status === 'same-family' && selfReview ? 'The same model reviews its own work. Use a fresh context.' : statusDetail
-        const dye = { '--dye': dyeOf(r.authorFamily) } as CSSProperties
-        return (
-          <article key={r.authorFamily} className={r.status} style={dye}>
-            <div className="basin author">
-              <FamilyMark family={r.authorFamily} />
-              <h3>{familyLabel(r.authorFamily)} writes</h3>
-              <small>{r.roles.map((id) => ROLE_BY_ID[id].label).join(', ')}</small>
-            </div>
-            <div className="channel">
-              <strong>{label}</strong>
-              <i className="water" aria-hidden="true" />
-              <small>
-                {detail}
-                {r.weak && ' This reviewer is much weaker than your best one.'}
-              </small>
-            </div>
-            <ol className="reviewers">
-              {r.reviewers.map((t) => (
-                <li key={t.id} className="basin" style={{ '--dye': dyeOf(t.family) } as CSSProperties}>
-                  <FamilyMark family={t.family} />
-                  <strong>{modelLabel(t)}</strong>
-                  <small>
-                    {accessLabel(t)} · {r.effort} effort
-                  </small>
-                  {ineligible && <b className="badge out">Ineligible: same family</b>}
-                </li>
-              ))}
-              {r.reviewers.length === 0 && <li className="basin dry">Dry basin</li>}
-            </ol>
-          </article>
-        )
-      })}
+      <div className="review-intro">
+        <h2>Who reviews whose work</h2>
+        <p>Reviews run only for critical work or on request.</p>
+        {independent > 0 && <p>{independent === plan.review.length ? 'All reviews are independent.' : 'Independent reviewers come from a different family.'}</p>}
+      </div>
+      {plan.review.length ? (
+        <div className="review-table" ref={table}>
+          {scene && <HydraulicCanvas scene={scene} light={light} paused={hidden} />}
+          {plan.review.map(row)}
+        </div>
+      ) : <p>No assigned families to review.</p>}
     </section>
   )
 }

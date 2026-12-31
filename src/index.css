@@ -1266,79 +1266,150 @@ details[open] > summary .lucide-chevron-right {
 }
 
 /* ------------------------------------------------------------------ matrix */
+.switch[aria-hidden='true'] {
+  visibility: hidden;
+}
+.matrixView,
 .matrix {
-  width: min(1060px, 100%);
+  display: flex;
+  flex-direction: column;
+}
+.matrixView {
+  min-height: 100%;
+}
+.matrix {
+  flex: 1;
+  text-align: center;
+  text-shadow: 0 1px var(--groove);
+}
+.review-intro {
+  padding: 10px 16px 6px;
+}
+.review-intro h2 {
+  margin-bottom: 5px;
+  font-size: clamp(20px, 2cqw, 26px);
+}
+.review-table {
+  position: relative;
+  display: grid;
+  align-content: space-evenly;
+  flex: 1;
+  width: min(100%, 1240px);
   margin: 0 auto;
-  padding: 6px 18px 20px;
+  padding: 18px 26px 26px;
+  gap: 30px;
 }
 .matrix article {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(130px, 0.8fr) minmax(0, 1.5fr);
-  align-items: center;
-  margin-top: 14px;
-}
-.basin {
   position: relative;
-  padding: 10px 14px 10px 18px;
-  border-radius: 18px;
-  background: var(--well);
-  box-shadow: var(--well-shadow);
-  overflow: hidden;
-}
-.basin::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 8px;
-  background: var(--dye);
-}
-.basin h3,
-.basin strong {
-  display: inline;
-  margin-left: 7px;
-  font-size: 15.5px;
-  font-weight: 640;
-}
-.matrix .channel {
-  text-align: center;
-}
-.matrix .channel strong {
-  font-size: 13px;
-}
-.matrix .channel small {
-  padding: 0 10px;
-  font-size: 12px;
-}
-.water {
-  display: block;
-  height: 13px;
-  margin: 4px 0;
-  background: var(--dye);
-  box-shadow: inset 0 3px 4px rgb(0 0 0 / 35%), 0 1px 0 var(--groove);
-}
-.matrix .same-family .water {
-  background: repeating-linear-gradient(90deg, var(--dye) 0 16px, var(--well) 16px 24px);
-}
-.matrix :is(.blocked, .none) .water {
-  background: linear-gradient(90deg, var(--dye) 34%, var(--ink) 34% 36%, var(--well) 36%);
-}
-.matrix :is(.blocked, .none) .channel strong {
-  color: var(--alert);
+  display: grid;
+  grid-template-columns: 41% 39%;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
 }
 .reviewers {
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 8px;
-  padding: 0;
-  list-style: none;
+  gap: 14px;
 }
-.basin.dry {
-  color: var(--ink2);
+.matrix .node {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  text-align: left;
+  min-height: 48px;
+  font-size: 13px;
+  font-stretch: 94%;
+  text-shadow: inherit;
 }
-.basin.dry::before {
-  display: none;
+.matrix .node > span {
+  min-width: 0;
 }
-
+.matrix .writer {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.matrix .ring {
+  position: static;
+  flex: none;
+  width: clamp(82px, 9cqw, 114px);
+  height: 50px;
+}
+.matrix .node strong {
+  margin: 2px 0 4px;
+  font-size: clamp(18px, 1.65cqw, 23px);
+  font-stretch: 91%;
+}
+.matrix .writer strong .mark {
+  vertical-align: 3px;
+}
+.matrix .writer > span > span,
+.matrix .alert {
+  display: block;
+  margin-top: 3px;
+}
+.matrix b {
+  color: var(--ink);
+  font-weight: 610;
+}
+.matrix .alternate strong {
+  font-size: 17px;
+  margin: 1px 0;
+}
+.matrix .alternate .ring {
+  width: clamp(56px, 6cqw, 78px);
+  height: 34px;
+  margin-left: clamp(26px, 3cqw, 36px);
+}
+.matrix .alert,
+.matrix .alert b {
+  color: var(--alert);
+  text-align: left;
+}
+@container (min-width: 960px) {
+  .matrixView {
+    position: relative;
+  }
+  .matrixView > .gauges {
+    position: absolute;
+    inset: 0 0 auto;
+    pointer-events: none;
+  }
+  .review-intro {
+    width: 48%;
+    margin: 0 auto;
+  }
+}
+@container (max-width: 759px) {
+  .review-table {
+    padding: 12px 16px 28px;
+  }
+  .matrix article {
+    grid-template-columns: 100%;
+    gap: 14px;
+  }
+  .matrix .writer {
+    flex-direction: row;
+    text-align: left;
+  }
+  .matrix .node {
+    gap: 10px;
+  }
+  .matrix .ring {
+    width: 66px;
+    height: 38px;
+  }
+  .matrix .alternate .ring {
+    width: 48px;
+    height: 30px;
+    margin-left: 18px;
+  }
+  .reviewers {
+    padding-left: 34px;
+    gap: 10px;
+  }
+}
 /* --------------------------------------------------------------- simulator */
 .simulator {
   flex: none;
@@ -1952,12 +2023,6 @@ dialog > .issue {
     bottom: calc(66px + env(safe-area-inset-bottom));
     width: max-content;
     border-radius: 18px;
-  }
-  .matrix article {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .matrix .channel {
-    padding: 6px 0;
   }
   .outlet {
     height: 130px;

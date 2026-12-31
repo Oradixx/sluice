@@ -67,7 +67,13 @@ Below 960px of table width, the two tiers become one **vertical river**. A trunk
 
 **Text never meets water.** `Schematic.tsx` measures the height of every caption with the real font, and the layout places tiers and canals around it. A longer name makes the table taller, never denser. `scripts/check-overlaps.mjs` checks this and tests the rendered review paths for intersections in Chrome.
 
-Reviews shows each author family and who checks its work, with its real status: independent, same-family, blocked or none. Reviewers cannot be pinned, so nothing there suggests it.
+## Reviews
+
+The same plaster carries one fork per author family, including families that only write as a backup. Read from left to right, or down the page below 760px of table width. The author lists primary roles first and separates backup-only roles. A filled canal leads to the preferred reviewer. A narrower dry branch leads to the smaller basin marked Next in line. Its dye identifies the replacement. The Backups switch leaves its space in the strip so the layout selector stays put.
+
+Reviews run only for critical work or on request. State independence once and put exceptions beside the affected reviewer. Call out same-family or self-review, weak reviewers and limits that block other families. Leave ineligible candidates and missing reviewers dry. Every basin opens the family inspector, including a dry basin. Selecting the replacement shows its own model, effort and access. Reviewers cannot be pinned.
+
+The buttons wrap naturally. `useReviewScene.ts` measures their focus rings and places a single relief underneath them. The rings and the text share the same keyboard and pointer targets.
 
 ## Start and Export
 

@@ -3,6 +3,7 @@ import { X, Pin, ShieldCheck } from 'lucide-react'
 import { ROLE_BY_ID, MODEL_BY_ID, dispatchRule, customModel } from './catalog'
 import {
   routeLabel,
+  asksFirst,
   effortOn,
   explainEffect,
   explainExclusion,
@@ -139,6 +140,7 @@ const REVIEW_STATUS: Record<ReviewMatrixEntry['status'], string> = {
 export function ReviewInspector({
   family,
   returnTo,
+  matrix,
   traced,
   modal,
   plan,
@@ -150,6 +152,7 @@ export function ReviewInspector({
   family: Family
   /** The clicked basin, when it is a repeat of the family's first one. */
   returnTo?: string | undefined
+  matrix: boolean
   traced: boolean
   modal: boolean
   plan: OrchestrationPlan
@@ -162,7 +165,13 @@ export function ReviewInspector({
   const planned = entry?.reviewers[0]
   const step = run?.author?.family === family ? run.steps.find((x) => x.nodeId?.startsWith('reviewer:')) : undefined
   // The simulation details belong to the family, but the header belongs to the clicked basin.
-  const route = traced && step ? step.route : planned
+  const next = matrix && returnTo?.endsWith(':next')
+  const ineligible = matrix && !!planned && !entry.independent && plan.selection.requireIndependentReview
+  const kind = next ? 'Next in line' : 'Reviewer'
+  const firstLabel = matrix && !entry?.independent ? 'Same-family reviewer' : 'Preferred reviewer'
+  const sameFamilyDetail = ineligible ? 'Independent review requires another model family.' : 'Only this family can review. Use a fresh context.'
+  const needsPerson = matrix && (!planned || ineligible)
+  const route = next ? entry?.reviewers[1] : traced && step ? step.route : planned
   const warnings = plan.diagnostics.warnings.filter((w) => w.code.startsWith('REVIEW') && w.message.includes(familyLabel(family) + ' work'))
   const writes = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)?.primary.family === family
   return (
@@ -170,7 +179,7 @@ export function ReviewInspector({
       basin={returnTo ?? reviewBasin(family)}
       modal={modal}
       title={`${familyLabel(family)} work`}
-      kind={'Reviewer' + (!entry ? ' · simulation only' : entry.status !== 'independent' ? ' · ' + entry.status : '')}
+      kind={ineligible ? 'Ineligible: same family' : kind + (!entry ? ' · simulation only' : entry.status !== 'independent' ? ' · ' + entry.status : '')}
       route={route}
       effort={route && effortOn(plan, route, 'review')}
       close={close}
@@ -186,7 +195,7 @@ export function ReviewInspector({
                 {step.askFirst && <b className="badge ask">Payment approval required</b>}
               </dd>
             </div>
-            {entry && step.route?.id !== planned?.id && (
+            {entry && !ineligible && step.route?.id !== planned?.id && (
               <div>
                 <dt>Planned review</dt>
                 <dd>{planned ? <Named route={planned} /> : 'No reviewer'}</dd>
@@ -200,12 +209,15 @@ export function ReviewInspector({
         <h3>Who checks this work?</h3>
         {entry ? (
           <>
-            <p>{REVIEW_STATUS[entry.status]}</p>
+            <p>{matrix && entry.status === 'same-family' ? sameFamilyDetail : REVIEW_STATUS[entry.status]}</p>
             {entry.weak && <p>This reviewer is much weaker than your best one.</p>}
             {entry.reviewers.map((r, i) => (
               <div key={r.id}>
-                <strong>{i ? 'Next in line' : 'Preferred reviewer'}</strong>
+                <strong>{ineligible ? 'Ineligible: same family' : i ? 'Next in line' : firstLabel}</strong>
                 <Named route={r} />
+                {matrix && i > 0 && !ineligible && asksFirst(r, plan.selection) && (
+                  <b className="badge ask">Payment approval required to switch</b>
+                )}
               </div>
             ))}
           </>
@@ -214,7 +226,10 @@ export function ReviewInspector({
         )}
         {warnings.map((w, i) => (
           <p key={i} className="alert">
-            {w.message} {w.remedy}
+            {matrix && entry?.status === 'same-family' ? null : w.message}{' '}
+            {needsPerson && w.code === 'REVIEW_NOT_INDEPENDENT'
+              ? 'Have a person review this work until an eligible model from another family is available.'
+              : w.remedy}
           </p>
         ))}
       </section>
