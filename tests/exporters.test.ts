@@ -212,8 +212,8 @@ describe('a real installation', () => {
   })
 
   it('verifies new agent files in a new session, because the current one does not know them', () => {
-    for (const h of ['claude-code', 'opencode'] as const) expect(bundle(h).skill).toContain('ask the user to open a new one in the project')
-    for (const h of ['t3-code', 'generic'] as const) expect(bundle(h).skill).not.toContain('open a new one')
+    for (const h of ['claude-code', 'opencode'] as const) expect(bundle(h).skill).toContain('or still has their old versions. If you wrote any, ask the user to open a new session in the project')
+    for (const h of ['t3-code', 'generic'] as const) expect(bundle(h).skill).not.toContain('open a new session')
   })
 
   it('lets any agent, such as Codex, set up the Generic bundle', () => {

@@ -86,7 +86,7 @@ ${
 ## 6. Verify
 
 1. Read the file again. Check that there is exactly one start marker, followed by exactly one end marker, and that the text outside them is unchanged${keepAgentsRules(plan) ? ', apart from an approved `@AGENTS.md` line' : ''}.
-2. Run one harmless delegation, such as "Reply with the name of your model".${agents.length > 0 ? ' Agent files load when a session starts. If this session does not know the new ones, ask the user to open a new one in the project, and to run steps 2 and 3 there.' : ''}
+2. Run one harmless delegation, such as "Reply with the name of your model".${agents.length > 0 ? ' Agent files load when a session starts, so this session has none of the new ones, or still has their old versions. If you wrote any, ask the user to open a new session in the project, and to run steps 2 and 3 there.' : ''}
 3. ${verifyReview(plan)}
 4. Tell the user what worked, what failed and what you did not test.
 
