@@ -511,6 +511,8 @@ export interface GraphNode {
   pinned: boolean
   /** Fallbacks beyond the one shown ("+1"). */
   extraCount: number
+  /** Fallback that shares the primary's quota, so it does not help when that quota is empty. */
+  outageOnly: boolean
   /** On the simulated path. */
   active: boolean
 }

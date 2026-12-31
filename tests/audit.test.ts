@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ACCESSES, ACCESS_BY_ID, GOALS, HARNESSES, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
+import { layoutGraph } from '../src/graph/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import { decodeSelection, encodeSelection, loadSelection } from '../src/state/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
@@ -168,6 +169,41 @@ describe('an outage of one model', () => {
     expect(p.diagnostics.fallbackCoverage.count).toBe(0)
     expect(warning(p, 'NO_FALLBACK')!.roles).toHaveLength(8)
     expect(buildExportArtifacts(p).instructions.content).toContain('(same quota: only if the model itself is down)')
+  })
+
+  it('goes to a strong model of the same plan before a weak one of another quota', () => {
+    const p = plan({ accessIds: ['claude-max', 'local-muse-glimmer'] })
+    const complex = p.assignments.find((a) => a.role === 'complex')!
+    expect(complex.fallbacks).toMatchObject([
+      { sameQuota: true, degraded: false, route: { pool: 'claude-max' } },
+      { sameQuota: false, degraded: true, route: { accessId: 'local-muse-glimmer' } },
+    ])
+    const [sibling, weak] = complex.fallbacks.map((f) => f.route)
+    expect(simulate(p, '', { primaryUnavailable: true }, 'complex').author).toEqual(sibling)
+    expect(simulate(p, '', { quotaExhausted: true }, 'complex').author).toEqual(weak)
+    expect(simulate(p, '', { primaryUnavailable: true, quotaExhausted: true }, 'complex').author).toEqual(weak)
+    // The strong model shares the quota, so the role still has no equivalent backup quota.
+    expect(warning(p, 'NO_FALLBACK')!.roles).toContain('complex')
+    expect(p.diagnostics.fallbackCoverage.missing).toContain('complex')
+    const node = layoutGraph(p).nodes.find((n) => n.id === 'fallback:complex')!
+    expect(node).toMatchObject({ outageOnly: true, extraCount: 1 })
+    expect(layoutGraph(p, simulate(p, '', { quotaExhausted: true }, 'complex')).nodes.find((n) => n.id === 'fallback:complex')).toMatchObject({ route: weak, outageOnly: false })
+  })
+
+  it('is told apart from an empty quota in the exported files', () => {
+    const { files, instructions, json } = exported({ harness: 'claude-code', accessIds: ['claude-max', 'local-muse-glimmer'] })
+    const row = instructions.content.split('\n').find((l) => l.includes('`sluice-complex`'))!
+    expect(row).toMatch(/`sluice-complex-fallback-1` .*\(same quota: only if the model itself is down\), then .*muse-glimmer.*\(.*weaker\)/)
+    const agent = files.find((f) => f.path.endsWith('sluice-complex-fallback-1.md'))!.content
+    expect(agent).toContain('Only when the model of `sluice-complex` is down. It shares the same quota, so never use it after a quota error.')
+    const role = JSON.parse(json.content).roles.find((r: { role: string }) => r.role === 'complex')
+    expect(role.fallbacks.map((f: { sameQuota: boolean }) => f.sameQuota)).toEqual([true, false])
+  })
+
+  it('adds nothing when another quota has an equivalent model', () => {
+    const p = plan({ accessIds: ['claude-max', 'chatgpt-plus'] })
+    for (const a of p.assignments.filter((a) => a.fallbacks.some((f) => !f.sameQuota && !f.degraded))) expect(a.fallbacks.some((f) => f.sameQuota), a.role).toBe(false)
+    expect(p.assignments.some((a) => a.fallbacks.some((f) => !f.sameQuota && !f.degraded))).toBe(true)
   })
 
   it('uses the same routes for sensitive work when all of them are cleared', () => {

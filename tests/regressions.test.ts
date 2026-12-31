@@ -488,7 +488,7 @@ describe('cost and quality decisions', () => {
   it('uses another qualified protected Claude before degraded Qwen unless the pool is empty', () => {
     const plan = optimize(select({ accessIds: ['claude-max', 'local-qwen4'], trainingOptOutIds: ['claude-max'] }))
     const role = plan.assignments.find((a) => a.role === 'complex')!
-    expect(role.fallbacks[0]?.degraded).toBe(true)
+    expect(role.fallbacks.find((f) => f.route.accessId === 'local-qwen4')?.degraded).toBe(true)
     const run = simulate(plan, COMPLEX, { sensitiveInput: true, primaryUnavailable: true })
     expect(run.author?.accessId).toBe('claude-max')
     expect(run.author?.id).not.toBe(role.primary.id)

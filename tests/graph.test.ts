@@ -97,7 +97,7 @@ describe('replacement orchestrator', () => {
   it('runs at an effort its own model supports, not the primary\'s', () => {
     const current = optimize(select({ accessIds: ['mistral-api', 'openai-api'] }))
     const assigned = current.assignments.find((a) => a.role === 'orchestrator')!
-    const run = simulate(current, SAMPLE_TASKS[0].text, { primaryUnavailable: true })
+    const run = simulate(current, SAMPLE_TASKS[0].text, { quotaExhausted: true })
     const node = layoutGraph(current, run).nodes.find((n) => n.id === 'orchestrator')!
     expect(run.orchestrator!.id).toBe('mistral-api/mistral-5-flash')
     expect(assigned.effort).toBe('medium')

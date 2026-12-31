@@ -8,9 +8,10 @@ import { byUtility, routeFit } from './score.ts'
 const MAX_FALLBACKS = 2
 
 /**
- * Each fallback uses another quota pool: one on the same exhausted subscription
- * is useless. Routes above the quality floor come first; weaker ones are flagged.
- * Without another pool, a second model of the same one still covers an outage.
+ * Backups for an empty quota: each one uses another pool, because one on the same exhausted
+ * subscription is useless. Routes above the quality floor come first; weaker ones are flagged.
+ * When none of them is above the floor, a model of the primary's own quota that is comes first,
+ * flagged `sameQuota`: it covers an outage. Without another pool, even a weak one does.
  */
 export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidates, primary: Route, ctx: EngineContext): Fallback[] {
   const belowFloor = eligible.filter((r) => !qualified.includes(r)).sort(byUtility(role, ctx))
@@ -30,8 +31,10 @@ export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidate
     usedPools.add(route.pool)
     result.push(fallback(route))
   }
-  const sibling = ranked.find((r) => r.id !== primary.id)
-  return result.length > 0 || !sibling ? result : [fallback(sibling)]
+  if (result.some((f) => !f.degraded)) return result
+  const siblings = ranked.filter((r) => r.pool === primary.pool && r.id !== primary.id).map(fallback)
+  const sibling = siblings.find((f) => !f.degraded) ?? (result.length === 0 ? siblings[0] : undefined)
+  return sibling ? [sibling, ...result] : result
 }
 
 /**
