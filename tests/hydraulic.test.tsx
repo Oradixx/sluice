@@ -344,6 +344,7 @@ describe('review basins', () => {
   test('same-model review needs a fresh context and an optional independence rule', () => {
     const matrix = reviews({ accessIds: ['local-qwen4'], requireIndependentReview: false })
     expect(within(matrix).getByText(/same model reviews its own work.*fresh context/)).toBeTruthy()
+    expect(within(matrix).getByRole('button', { name: /Same-family reviewer/ })).toBeTruthy()
     expect(matrix.querySelector('.preferred .ring')?.getAttribute('data-family')).toBe('qwen')
     expect(matrix.querySelector('.alternate')).toBeNull()
   })
@@ -353,12 +354,21 @@ describe('review basins', () => {
     expect(within(matrix).getByText(/Independent review blocked/)).toBeTruthy()
     expect(!!within(matrix).queryByText(/Ineligible/)).toBe(required)
     expect(matrix.querySelector('.preferred .ring')?.hasAttribute('data-family')).toBe(!required)
+    expect(within(matrix).queryByRole('button', { name: /Preferred reviewer|Next in line/ })).toBeNull()
+    const reviewer = within(matrix).getByRole('button', { name: required ? /Ineligible: same family/ : /Same-family reviewer/ })
+    fireEvent.click(reviewer)
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.textContent).not.toMatch(/Preferred reviewer|Next in line/)
+    expect(inspector.textContent).toContain(required ? 'Ineligible: same family' : 'Same-family reviewer')
   })
 
   test('same-family candidates cannot run when independence is required', () => {
     const matrix = reviews({ accessIds: ['claude-max'], requireIndependentReview: true })
     expect(within(matrix).getAllByText(/Ineligible/)).toHaveLength(2)
     expect(matrix.querySelectorAll('.reviewers [data-family]')).toHaveLength(0)
+    expect(matrix.textContent).not.toMatch(/Preferred reviewer|Next in line|reviews its own work/)
+    fireEvent.click(within(matrix).getAllByRole('button', { name: /Ineligible: same family/ })[1])
+    expect(screen.getByLabelText('Route inspector').textContent).not.toMatch(/Preferred reviewer|Next in line/)
   })
 
   test('a dry basin opens even when there are no candidates', () => {

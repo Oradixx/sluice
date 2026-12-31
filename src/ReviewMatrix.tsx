@@ -53,7 +53,10 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
           {status === 'blocked' && (
             <p className="alert"><b>Independent review blocked.</b> Your limits exclude the other families in your stack.</p>
           )}
-          {status === 'same-family' && (
+          {status === 'same-family' && ineligible && (
+            <p className="alert"><b>Independent review required.</b> Add another model family to review this work.</p>
+          )}
+          {status === 'same-family' && !ineligible && (
             <p className="alert">
               <b>Same family.</b> {self ? 'The same model reviews its own work.' : 'Only another model in this family can review.'} Use a fresh context.
             </p>
@@ -68,7 +71,7 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
             >
               <i className="ring" data-family={ineligible ? undefined : route.family} />
               <span>
-                <span className="role">{i ? 'Next in line' : 'Preferred reviewer'}</span>
+                {!ineligible && <span className="role">{i ? 'Next in line' : entry.independent ? 'Preferred reviewer' : 'Same-family reviewer'}</span>}
                 <strong>{modelLabel(route)}</strong>
                 <FamilyMark family={route.family} /> {accessLabel(route)} · {effortOn(plan, route, 'review')} effort
                 {ineligible && <span className="alert">Ineligible: same family</span>}
