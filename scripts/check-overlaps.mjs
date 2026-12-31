@@ -257,7 +257,13 @@ const checkJump = `(()=>{
   const reviewers = [...document.querySelectorAll('.table .node.reviewer')]
   if (document.activeElement !== reviewers[0]) throw Error('Focus missed the first review basin')
   const viewport = document.querySelector('.viewport').getBoundingClientRect()
-  if (reviewers.some(b=>b.getBoundingClientRect().bottom > viewport.bottom + 1 || b.querySelector('.ring').getBoundingClientRect().top < viewport.top - 1)) throw Error('Review basins still clipped')
+  const targets = document.querySelector('.table.tall') ? reviewers.slice(0, 1) : reviewers
+  for (const basin of targets) {
+    for (const el of [basin, basin.querySelector('.ring')]) {
+      const box = el.getBoundingClientRect()
+      if (box.top < viewport.top - 1 || box.bottom > viewport.bottom + 1) throw Error('Clipped review target '+box.top+'–'+box.bottom+' in '+viewport.top+'–'+viewport.bottom)
+    }
+  }
   if (document.querySelector('footer .review-jump') || !document.querySelector('footer .hint')) throw Error('Shortcut still showing')
 })()`
 const START = null
@@ -301,6 +307,13 @@ const cases = [
   ['1024x768', 'start', START, []],
   ['1024x768', 'workspace', base, []],
   ['1024x768', 'review-jump', base, [jumpToReviews, checkJump]],
+  ['844x390', 'review-jump-short', base, [press('Simulate a task'), jumpToReviews, checkJump]],
+  ['844x320', 'review-jump-tall-caption', base, [press('Simulate a task'), jumpToReviews, `(()=>{
+    const first = document.querySelector('.table .node.reviewer')
+    const viewport = document.querySelector('.viewport').getBoundingClientRect()
+    if (document.activeElement !== first || Math.abs(first.getBoundingClientRect().top - viewport.top) > 1) throw Error('Missed the start of the caption')
+    if (document.querySelector('footer .review-jump')) throw Error('Redundant jump when the caption alone exceeds the viewport')
+  })()`]],
   ['320x700', 'gauges-small', base, [checkGauges(2)]],
   ['360x800', 'gauges-small', base, [checkGauges(2)]],
   ['390x844', 'gauges-compact', base, [checkGauges(1)]],

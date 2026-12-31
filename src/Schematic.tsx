@@ -25,6 +25,25 @@ const EMPTY: Partial<Record<GraphNode['state'], string>> = {
 const roleName = (role: AuthorRoleId) => (role === 'orchestrator' ? 'Direct work' : laneLabel(role))
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
+// The usual 100px scroll margin can fill the space left by the simulator.
+// Keep the caption and basin together, with a small inset when both fit.
+function reviewOffset(frame: Element, first: Element) {
+  const label = first.getBoundingClientRect()
+  const basin = first.querySelector('.ring')?.getBoundingClientRect() ?? label
+  const top = Math.min(label.top, basin.top)
+  const height = Math.max(label.bottom, basin.bottom) - top
+  const inset = Math.max(0, Math.min(8, (frame.clientHeight - height) / 2))
+  return top - frame.getBoundingClientRect().top - inset
+}
+
+export function jumpToReviews() {
+  const first = document.querySelector<HTMLButtonElement>('.table .node.reviewer')
+  const frame = first?.closest('.viewport')
+  if (!first || !frame) return
+  first.focus({ preventScroll: true })
+  frame.scrollTop += reviewOffset(frame, first)
+}
+
 /** Caption heights with the real font, so the canals can keep clear of every line. */
 function useCaptionHeights(table: RefObject<HTMLElement | null>) {
   const [heights, setHeights] = useState<Record<string, number>>({})
@@ -125,7 +144,8 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     const update = () => {
       const bottom = frame.getBoundingClientRect().bottom
       const below = targets.some((el) => el.getBoundingClientRect().bottom > bottom)
-      onReviewOverflow(below ? basins.length : 0)
+      // If the row itself is taller than the viewport, stop offering a jump to the same spot.
+      onReviewOverflow(below && reviewOffset(frame, basins[0]) > 0.5 ? basins.length : 0)
     }
     update()
     frame.addEventListener('scroll', update)

@@ -17,7 +17,7 @@ import { ConfigureChips, ConfigurePanel, type PanelId } from './Configure'
 import { Inspector, ReviewInspector } from './Inspector'
 import { optOutsOf, pendingOptOuts } from './optOuts'
 import type { Playback } from './playback'
-import { Schematic, type SchematicMode } from './Schematic'
+import { jumpToReviews, Schematic, type SchematicMode } from './Schematic'
 import { Start } from './Start'
 import { Studio } from './Studio'
 import { basinFamily, WIDE } from './hydraulic/geometry'
@@ -554,11 +554,7 @@ export default function App() {
           )}
         </button>
         {view === 'schematic' && mode === 'routes' && (offscreenReviews ? (
-          <button className="review-jump" onClick={() => {
-            const first = document.querySelector<HTMLButtonElement>('.table .node.reviewer')
-            first?.focus({ preventScroll: true })
-            first?.scrollIntoView({ block: 'start' })
-          }}>
+          <button className="review-jump" onClick={jumpToReviews}>
             {offscreenReviews} review basin{offscreenReviews === 1 ? '' : 's'}
             <ArrowDown aria-hidden="true" />
           </button>
