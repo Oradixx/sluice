@@ -257,6 +257,10 @@ const cases = [
   ...['preset', 'goal', 'harness', 'stack', 'limits'].map((p) => ['1440x900', 'panel-' + p, base, [click('#chip-' + p)]]),
   ['1440x900', 'matrix', base, [press('Reviews')]],
   ['1440x900', 'matrix-uv', base, [press('Reviews')], 'uv'],
+  ['1440x900', 'matrix-next', base, [press('Reviews'), click('.matrix .alternate')]],
+  ['1024x768', 'matrix', base, [press('Reviews')]],
+  ['390x844', 'matrix-long', LONG, [press('Reviews')], 'uv'],
+  ['390x844', 'matrix-blocked', { ...base, accessIds: ['local-qwen4', 'chatgpt-plus'], privacy: 'local-only' }, [press('Reviews')]],
   ['1440x900', 'export-ready', base, [press('Export')]],
   ['1440x900', 'export-draft', DRAFT, [press('Export')]],
   ['1440x900', 'long-names', LONG, []],
@@ -310,11 +314,18 @@ async function check({ send, js }, [size, label, selection, actions, light]) {
   await send('Page.navigate', { url: `${origin}/${light ? '?light=' + light : ''}` })
   await wait(500)
   await js('document.fonts.ready.then(()=>1)')
+  const matrix = label.startsWith('matrix')
+  const switchPosition = 'JSON.stringify(document.querySelector(".segments").getBoundingClientRect())'
+  const before = matrix && await js(switchPosition)
   for (const action of actions) {
     await js(action)
     await wait(60)
   }
   await wait(shots ? 1000 : 350)
+  if (matrix) {
+    if (before !== await js(switchPosition)) problems.push('Routes/Reviews moved')
+    if (!await js('document.querySelector(".matrix .relief[data-renderer]")?.checkVisibility()')) problems.push('Missing review relief')
+  }
   const result = await js(`(${measure})()`)
   if (shots) writeFileSync(join(shots, `${size}-${label}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
   if (selection === SEVEN && result.reviewers !== 7) problems.push('Expected seven reviewer basins')
