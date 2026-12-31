@@ -1,7 +1,7 @@
-import { ROLE_BY_ID } from '../catalog/index.ts'
-import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers } from '../engine/index.ts'
+import { ACCESS_BY_ID, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
+import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
-import { MARKER_END, agentTargets, describeEffort, describeTarget, markerStart, targetModel } from './common.ts'
+import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, targetModel } from './common.ts'
 
 /**
  * Instructions for the agent, not a report for the user: every line costs context
@@ -22,6 +22,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
           ...(f.effort === a.effort ? [] : [describeEffort(f.route, f.effort, plan)]),
           ...(f.askFirst ? ['ask first'] : []),
           ...(f.degraded ? ['weaker'] : []),
+          ...(f.sameQuota ? ['same quota: only if the model itself is down'] : []),
         ]
         return `${nameTarget(f.route, a.role)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
       })
@@ -36,11 +37,18 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   if (plan.diagnostics.status === 'draft') {
     lines.push('> **Draft.** This plan has unresolved requirements. Do not rely on it yet:')
-    for (const w of plan.diagnostics.warnings.filter((w) => w.severity === 'critical')) lines.push(`> - ${w.message}`)
+    for (const w of plan.diagnostics.warnings.filter((w) => w.severity === 'critical')) lines.push(`> - ${w.message} ${w.remedy ?? ''}`.trimEnd())
     lines.push('')
   }
 
-  if (orchestrator) {
+  if (orchestrator && harnessOf(plan).cloudSession) {
+    // The main session runs a model from the harness's own picker, never one of these routes.
+    const [first, ...others] = [orchestrator.primary, ...orchestrator.fallbacks.map((f) => f.route)].map((r) => `\`${targetModel(r, plan)}\``)
+    lines.push(
+      `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}, at \`${orchestrator.effort}\` effort.`,
+      ...(selection.privacy === 'no-training' ? ['Keep Privacy Mode on. If it is off, stop and tell the user.'] : []),
+    )
+  } else if (orchestrator) {
     lines.push(
       `You are the orchestrator. Run this session on ${describeTarget(orchestrator.primary, plan)} with effort set to \`${orchestrator.effort}\`.`,
       ...(orchestrator.fallbacks.length > 0 ? [`If it is unavailable: ${fallbacks(orchestrator)}.`] : []),
@@ -86,6 +94,8 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '',
     '- After a quota error, skip every model on the same line below, through that access, for the rest of the session.',
     ...quotaLines(plan),
+    ...signInLines(plan),
+    ...paidWork(plan),
     paidRule(plan),
     '',
     '### Delegation brief',
@@ -128,14 +138,27 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   function quotaLines(p: OrchestrationPlan): string[] {
     const pools = new Map<string, Set<string>>()
-    // Every route these instructions name, so the protected ones too.
-    const inUse = [
-      ...p.assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]),
-      ...p.review.flatMap((r) => r.reviewers),
-      ...p.protectedLane,
-    ]
-    for (const route of inUse) pools.set(route.pool, (pools.get(route.pool) ?? new Set()).add(`\`${targetModel(route, p)}\``))
+    for (const route of routesInUse(p)) pools.set(route.pool, (pools.get(route.pool) ?? new Set()).add(`\`${targetModel(route, p)}\``))
     return [...pools].map(([pool, models]) => `- ${poolMarkdown(pool)}: ${[...models].join(', ')}`)
+  }
+
+  /** Without this, a move to another access, or back, would silently stay on the same account. */
+  function signInLines(p: OrchestrationPlan): string[] {
+    const label = (id: string) => ACCESS_BY_ID.get(id)!.label
+    return sharedSignIns(p).map(({ tool, accessIds, excluded, separable }) => {
+      const names = accessIds.map(label)
+      const never = excluded.map((x) => ` Never use it with ${label(x.accessId)}, which ${x.why === 'training' ? 'may train on the data' : 'bills per use'}.`).join('')
+      if (separable) {
+        return `- ${[...names, ...excluded.map((x) => label(x.accessId))].join(' and ')} need separate ${tool} instances. Use the one signed in with the access named above.${never} If you cannot tell them apart, ask the user.`
+      }
+      const change = names.length > 1 ? ` Before you move between ${names.join(' and ')}, in either direction, stop and ask the user to switch it.` : ''
+      return `- ${tool} holds one sign-in at a time. Start with ${names[0]}.${change}${never}`
+    })
+  }
+
+  function paidWork(p: OrchestrationPlan): string[] {
+    const planned = p.diagnostics.warnings.find((w) => w.code === 'PAID_PRIMARY')
+    return planned ? [`- Pay-per-use from the start: ${planned.roles.map((r) => ROLE_BY_ID[r].label).join(', ')}. Tell the user before the first use.`] : []
   }
 
   function paidRule(p: OrchestrationPlan): string {
@@ -150,7 +173,3 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return text.charAt(0).toUpperCase() + text.slice(1)
   }
 }
-
-/** Specific rows come before general ones, because the first match wins. */
-const ROUTING_ORDER: Assignment['role'][] = ['mechanical', 'architecture', 'complex', 'design', 'writing', 'research', 'coding']
-

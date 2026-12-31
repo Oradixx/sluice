@@ -12,11 +12,13 @@ import {
 } from '../graph/ids.ts'
 import type {
   Assignment,
+  AuthorRoleId,
   OrchestrationPlan,
   Route,
   SimulationResult,
   SimulationScenario,
   SimulationStep,
+  TaskClassification,
 } from '../types.ts'
 import { classifyTask } from './classify.ts'
 
@@ -26,11 +28,19 @@ export const NO_SCENARIO: SimulationScenario = { primaryUnavailable: false, quot
 
 /**
  * Routing preview. It calls no model and spends no credits. It follows the same
- * rules as the exported instructions, so both tell the same story.
+ * rules as the exported instructions, so both tell the same story. Keywords only guess the
+ * type of work: `chosen` replaces them.
  */
-export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial<SimulationScenario> = {}): SimulationResult {
+export function simulate(
+  plan: OrchestrationPlan,
+  task: string,
+  toggles: Partial<SimulationScenario> = {},
+  chosen?: AuthorRoleId,
+): SimulationResult {
   const scenario = { ...NO_SCENARIO, ...toggles }
-  const classification = classifyTask(task)
+  const classification: TaskClassification = chosen
+    ? { chosen: true, role: chosen, confidence: 'high', triaged: false, matchedTerms: [] }
+    : classifyTask(task)
   const { role } = classification
   const assignment = plan.assignments.find((a) => a.role === role)
   const orchestration = plan.assignments.find((a) => a.role === 'orchestrator')
@@ -78,10 +88,14 @@ export function simulate(plan: OrchestrationPlan, task: string, toggles: Partial
   const terms = classification.matchedTerms.slice(0, 3).map((m) => `"${m.term}"`).join(', ')
   add({
     kind: 'classify', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null, askFirst: orchestratorAsks,
-    title: classification.triaged ? 'Orchestrator triages the request' : `Classified as ${ROLE_BY_ID[role].label}`,
-    detail: classification.triaged
-      ? `No specialist is a clear match, so the orchestrator handles it directly.${takeover}`
-      : `Matched ${terms} with ${classification.confidence} confidence.${takeover}`,
+    title: classification.triaged
+      ? 'Orchestrator triages the request'
+      : role === 'orchestrator' ? 'Orchestrator keeps the task' : `Classified as ${ROLE_BY_ID[role].label}`,
+    detail: (classification.chosen
+      ? 'You chose this type of work.'
+      : classification.triaged
+        ? 'No keyword points to a specialist, so this preview keeps the task here. Choose the type of work to test a specialist.'
+        : `Matched ${terms} with ${classification.confidence} confidence.`) + takeover,
   })
 
   // 2. A specialist takes the task, or a fallback replaces it.
@@ -157,9 +171,11 @@ function candidateRoutes(a: Assignment, { sensitiveInput }: SimulationScenario):
   const listed = a.fallbacks.map((f) => f.route)
   if (!sensitiveInput) return listed
   // usable() removes only the failed route on an outage, or its entire pool on exhaustion.
-  const qualified = a.fallbacks.filter((f) => !f.degraded).map((f) => f.route)
-  const degraded = a.fallbacks.filter((f) => f.degraded).map((f) => f.route)
-  const extra = a.alternatives.map((x) => x.route).filter((r) => !listed.includes(r))
+  // `degraded` compares with paid routes too, so it would push an included fallback behind them.
+  const qualifies = (r: Route) => a.alternatives.some((x) => x.route.id === r.id)
+  const qualified = listed.filter(qualifies)
+  const degraded = listed.filter((r) => !qualifies(r))
+  const extra = a.alternatives.map((x) => x.route).filter((r) => !listed.some((l) => l.id === r.id))
   const belowFloor = a.excluded.filter((x) => x.reasons.every((r) => r.kind === 'quality-floor')).map((x) => x.route)
   return [...qualified, ...extra, ...degraded, ...belowFloor.filter((r) => !listed.includes(r))]
 }

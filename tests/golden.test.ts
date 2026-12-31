@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESS_BY_ID, DEFAULT_SELECTION, GOALS, PRESETS } from '../src/catalog/index.ts'
+import { ACCESS_BY_ID, DEFAULT_SELECTION, GOALS, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
 import { explainReason, optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
@@ -111,6 +111,7 @@ describe('presets', () => {
     {
       "review": {
         "meta": "local-qwen4/qwen4:35b-a3b",
+        "qwen": "local-muse-glimmer/muse-glimmer-1.5:30b",
       },
       "roles": {
         "architecture": "local-muse-glimmer/muse-glimmer-1.5:30b @ high",
@@ -200,7 +201,7 @@ describe('light work goes to a cheaper model that is good enough', () => {
   it('explains the choice', () => {
     const p = plan(['claude-max'])
     const reasons = (role: string) => p.assignments.find((a) => a.role === role)!.reasons.map((r) => explainReason(r, p))
-    expect(reasons('coding')).toContain('Good enough for this role. A task with Claude Opus 5.6 costs about 2.2× as much.')
+    expect(reasons('coding')).toContain('Good enough for this role. A task with Claude Opus 5.6 costs about 2.2× as much at API prices.')
     expect(reasons('complex').join(' ')).not.toContain('Good enough')
   })
 
@@ -330,6 +331,7 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
     const p = plan({
       harness: 'generic', goal: 'budget', budget: 'performance', allowPaidFallback: true,
       accessIds: ['google-ai-pro', 'chatgpt-plus', 'copilot-pro', 'anthropic-api'], trainingOptOutIds: ['google-ai-pro'],
+      pinnedRoutes: { research: 'google-ai-pro/gemini-4-neon' },
     })
     const task = SAMPLE_TASKS.find((t) => t.id === 'summarize-document')!.text
     expect(simulate(p, task, { sensitiveInput: true, quotaExhausted: true }).author!.id).toBe('google-ai-pro/claude-sonnet-5-5')
@@ -346,9 +348,12 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
     for (const { id: goal } of GOALS) {
       for (const accessIds of [['google-ai-pro'], ['google-ai-ultra'], ['google-ai-pro', 'chatgpt-plus'], ['google-ai-pro', 'claude-pro']]) {
         const p = plan({ goal, accessIds, harness: 'generic' })
-        const claude = new Set(p.assignments.filter((a) => a.primary.pool.endsWith(':claude')).map((a) => a.role))
-        const over = p.diagnostics.warnings.filter((w) => w.code === 'POOL_OVERCOMMITTED' && w.roles.some((r) => claude.has(r as never)))
-        expect(over, `${goal} with ${accessIds.join(' + ')}`).toEqual([])
+        // Written work only: Claude is often the one reviewer of Gemini there, which the plan reports.
+        const used = p.assignments.filter((a) => a.primary.pool.endsWith(':claude')).reduce((sum, { role, primary }) => {
+          const access = ACCESS_BY_ID.get(primary.accessId)!
+          return sum + (ROLE_BY_ID[role].volume * access.models.find((m) => m.modelId === primary.modelId)!.drain) / access.capacity!
+        }, 0)
+        expect(used, `${goal} with ${accessIds.join(' + ')}`).toBeLessThanOrEqual(1)
       }
     }
   })
@@ -545,9 +550,10 @@ describe('simulator', () => {
     expect(run.author).toEqual(complex.primary)
   })
 
-  it('stops when the failed specialist is also the only listed Claude Code orchestrator', () => {
-    const run = simulate(optimize(preset('balanced-team')), task, { primaryUnavailable: true })
-    expect(run).toMatchObject({ status: 'blocked', orchestrator: null })
+  it('moves the Claude Code orchestrator to another Claude model in an outage, but not on an empty quota', () => {
+    const plan = optimize(preset('balanced-team'))
+    expect(simulate(plan, task, { primaryUnavailable: true })).toMatchObject({ status: 'completed', orchestrator: { id: 'claude-pro/claude-opus-5-5' } })
+    expect(simulate(plan, task, { quotaExhausted: true })).toMatchObject({ status: 'blocked', orchestrator: null })
   })
 
   it('primaryUnavailable activates the fallback and changes the reviewer to match', () => {

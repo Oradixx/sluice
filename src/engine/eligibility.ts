@@ -25,7 +25,9 @@ export function hardExclusions(route: Route, role: RoleId, ctx: EngineContext): 
   if (have < need) reasons.push({ kind: 'context', have, need })
 
   // The orchestrator is the harness's own main session, so it must run there natively.
-  if (role === 'orchestrator' && route.dispatch !== 'native' && HARNESS_BY_ID[selection.harness].requiresNativeOrchestrator) {
+  const harness = HARNESS_BY_ID[selection.harness]
+  const mustRunNatively = harness.requiresNativeOrchestrator && route.dispatch !== 'native'
+  if (role === 'orchestrator' && (mustRunNatively || !sessionAllowed(ctx))) {
     reasons.push({ kind: 'harness', harness: selection.harness })
   }
   return reasons
@@ -33,6 +35,15 @@ export function hardExclusions(route: Route, role: RoleId, ctx: EngineContext): 
 
 export function isEligible(route: Route, role: RoleId, ctx: EngineContext): boolean {
   return hardExclusions(route, role, ctx).length === 0
+}
+
+/**
+ * A harness that sends the main session through its own servers can never be local, and
+ * needs its own confirmation for "no training". No choice of model changes that.
+ */
+function sessionAllowed({ selection }: EngineContext): boolean {
+  if (!HARNESS_BY_ID[selection.harness].cloudSession || selection.privacy === 'standard') return true
+  return selection.privacy === 'no-training' && selection.trainingOptOutIds.includes(selection.harness)
 }
 
 /** Local, contractually excluded from training, or an opt-out the user confirmed. "unknown" fails. */

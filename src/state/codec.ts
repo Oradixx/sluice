@@ -5,7 +5,7 @@ import {
   GOALS,
   HARNESSES,
   MAX_CUSTOM_MODELS,
-  SAFE_MODEL_ID_PATTERN,
+  customKey,
 } from '../catalog/index.ts'
 import { normalizeSelection } from '../engine/index.ts'
 import type { UserSelection } from '../types.ts'
@@ -18,7 +18,11 @@ const MAX_ENCODED_LENGTH = 16_000
 
 const ids = <T extends string>(items: { id: T }[]) => items.map((i) => i.id) as [T, ...T[]]
 
-const id = z.string().check(z.regex(SAFE_MODEL_ID_PATTERN))
+/**
+ * Also accepts a leading dash, which older versions saved. `normalizeSelection` then drops
+ * that model alone: rejecting the ID here would throw away the whole saved plan.
+ */
+const id = z.string().check(z.regex(/^[A-Za-z0-9._:/#-]{1,80}$/))
 /** A custom access ID is a model ID behind the `custom:` namespace. */
 const accessId = z.string().check(z.regex(/^(?:custom:)?[A-Za-z0-9._:/#-]{1,80}$/))
 /** `accessId/modelId`, and both halves are namespaced for a custom model. */
@@ -76,18 +80,22 @@ export function encodeSelection(selection: UserSelection): string {
 }
 
 /**
- * Whoever wrote the link cannot vouch for the recipient's data. Only the catalog may
- * clear a route for sensitive data here: opt-outs must be confirmed again, and a
- * custom model counts as a remote model with an unknown policy. Applied when encoding, so
- * the sender's clearances never leave, and when decoding, against hand-written links.
+ * Whoever wrote the link cannot vouch for the recipient's data or money. Only the catalog
+ * may clear a route here: opt-outs must be confirmed again, and a custom model counts as a
+ * paid remote model with an unknown policy. Applied when encoding, so the sender's
+ * clearances never leave, and when decoding, against hand-written links. A pin on a deleted
+ * custom model goes too, because it would still reveal the model's ID.
  */
 function withoutClearance(selection: UserSelection): UserSelection {
+  const shared = new Set(selection.customModels.map((c) => `${customKey(c.id)}/${customKey(c.id)}`))
+  const pins = Object.entries(selection.pinnedRoutes).filter(([, id]) => !id.startsWith('custom:') || shared.has(id))
   return {
     ...selection,
+    pinnedRoutes: Object.fromEntries(pins),
     trainingOptOutIds: [],
     customModels: selection.customModels.map((c) => ({
       ...c,
-      kind: c.kind === 'local' ? 'api' : c.kind,
+      kind: 'api' as const,
       trainsOnData: c.trainsOnData === 'no' ? 'unknown' : c.trainsOnData,
     })),
   }

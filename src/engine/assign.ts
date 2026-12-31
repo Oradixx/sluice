@@ -20,6 +20,8 @@ export interface RoleCandidates {
   /** The `qualified` routes that enter the search, in the same order. */
   searched: Route[]
   excluded: ExcludedRoute[]
+  /** Quality floor against the whole stack, paid routes included. */
+  floor: number
 }
 
 export function candidatesFor(role: AuthorRoleId, ctx: EngineContext): RoleCandidates {
@@ -31,17 +33,21 @@ export function candidatesFor(role: AuthorRoleId, ctx: EngineContext): RoleCandi
     else eligible.push(route)
   }
 
-  const bestFit = Math.max(...eligible.map((r) => routeFit(r, role, ctx)))
-  const floor = bestFit - ROLE_BY_ID[role].floorSlack
+  const floorOf = (routes: Route[]) => Math.max(...routes.map((r) => routeFit(r, role, ctx))) - ROLE_BY_ID[role].floorSlack
+  const floor = floorOf(eligible)
+  // A paid API must win on value: owning one never removes an included route from the search.
+  const included = ctx.selection.budget === 'balanced' ? eligible.filter((r) => !isPaidPerUse(r, ctx)) : []
+  const includedFloor = floorOf(included)
   const qualified: Route[] = []
   for (const route of eligible) {
-    if (routeFit(route, role, ctx) >= floor) qualified.push(route)
+    const fit = routeFit(route, role, ctx)
+    if (fit >= floor || (included.includes(route) && fit >= includedFloor)) qualified.push(route)
     else excluded.push({ route, reasons: [{ kind: 'quality-floor' }] })
   }
   qualified.sort(byUtility(role, ctx))
 
   const searched = searchCandidates(qualified, ctx)
-  return { role, eligible, qualified, searched, excluded }
+  return { role, eligible, qualified, searched, excluded, floor }
 }
 
 // In utility order only a new minimum drain can improve a finite pool's contribution.

@@ -9,10 +9,11 @@ export type Playback = { plan: OrchestrationPlan; result: SimulationResult; inde
 
 export const isCustomTask = (task: string): boolean => task.trim() !== '' && !SAMPLE_TASKS.some((t) => t.text === task)
 
-/** A sample that reaches this role. A task the user typed always wins. */
-export function taskFor(role: AuthorRoleId, current: string): string {
-  if (isCustomTask(current) || classifyTask(current).role === role) return current
-  return SAMPLE_TASKS.find((t) => classifyTask(t.text).role === role)?.text ?? current
+/** What to simulate to reach this role: a matching sample, or the user's own task with the type of work set. */
+export function taskFor(role: AuthorRoleId, current: string): { task: string; work: AuthorRoleId | undefined } {
+  if (isCustomTask(current)) return { task: current, work: role }
+  if (classifyTask(current).role === role) return { task: current, work: undefined }
+  return { task: SAMPLE_TASKS.find((t) => classifyTask(t.text).role === role)?.text ?? current, work: undefined }
 }
 
 /** Why the planned primary does not run in this simulation. Null while it does. */

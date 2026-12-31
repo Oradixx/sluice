@@ -146,7 +146,7 @@ describe('JSON', () => {
     expect(data.roles.map((r: { role: string; primary: { model: string } }) => [r.role, r.primary.model])).toEqual(
       plan.assignments.map((a) => [a.role, a.primary.modelId]),
     )
-    expect(data.roles[0].primary).toMatchObject({ instance: 'claudeAgent', effortOption: 'effort', effort: 'medium' })
+    expect(data.roles[0].primary).toMatchObject({ instance: 'codex', effortOption: 'reasoningEffort', effort: 'medium' })
   })
 })
 

@@ -90,6 +90,8 @@ export interface AccessModelEntry {
   drain: number
   /** Utility points (0–2,000) charged to pay-per-use routes before the budget factor. */
   costPenalty: number
+  /** A data policy of its own that the user should know about. It never excludes the route. */
+  trainingNote?: string
 }
 
 /** Limits that an access applies to some of its models only. The capacity stays that of the plan. */
@@ -141,7 +143,7 @@ export interface GoalProfile {
   /** 1–5; 0 disables the role. */
   roleImportance: Record<RoleId, number>
   effortShift: Partial<Record<RoleId, -1 | 0 | 1>>
-  /** Constraints worth offering with this goal. The engine never applies them by itself. */
+  /** Constraints worth offering with this goal. Start applies the privacy one; the engine never does. */
   suggested?: { privacy?: PrivacyMode; budget?: BudgetMode }
 }
 
@@ -188,6 +190,10 @@ export interface HarnessSpec {
   agentDir?: string
   /** True when the main session can only run routes the harness dispatches natively. */
   requiresNativeOrchestrator: boolean
+  /** The main session always goes through the vendor's servers, whatever model it runs. */
+  cloudSession?: true
+  /** Several instances of one tool can each hold their own sign-in. */
+  multipleSignIns?: true
   /** Keyed by access ID: Claude through Copilot is not native in Claude Code. */
   dispatch: Record<string, DispatchRule>
   /** Applies to accesses missing from `dispatch`, custom models included. */
@@ -299,6 +305,8 @@ export interface Fallback {
   askFirst: boolean
   /** Below the role's quality floor. */
   degraded: boolean
+  /** Shares the primary's quota: helps when that model is down, not when the quota is empty. */
+  sameQuota: boolean
 }
 
 export interface Assignment {
@@ -350,6 +358,10 @@ export type WarningCode =
   | 'REVIEWER_WEAK'
   | 'NO_FALLBACK'
   | 'POOL_OVERCOMMITTED'
+  | 'PAID_PRIMARY'
+  | 'SHARED_SIGN_IN'
+  | 'CLOUD_SESSION'
+  | 'PREVIEW_TRAINING'
   | 'MANUAL_DISPATCH'
   | 'PIN_INELIGIBLE'
   | 'PIN_BELOW_FLOOR'
@@ -438,6 +450,8 @@ export interface MatchedTerm {
 }
 
 export interface TaskClassification {
+  /** True when the user picked the type of work instead of relying on keywords. */
+  chosen?: true
   role: AuthorRoleId
   confidence: Confidence
   /** True when confidence is low and the orchestrator triages the task itself. */

@@ -3,7 +3,7 @@ import { Pause, Play, RotateCcw, StepForward, X } from 'lucide-react'
 import { SAMPLE_TASKS } from './simulator'
 import { DYES } from './hydraulic/dyes'
 import { isCustomTask, type Playback } from './playback'
-import type { SimulationScenario } from './types'
+import type { AuthorRoleId, SimulationScenario } from './types'
 
 const SCENARIOS: [keyof SimulationScenario, string][] = [
   ['primaryUnavailable', 'Primary unavailable'],
@@ -15,16 +15,18 @@ type Props = {
   hidden: boolean
   task: string
   setTask: (task: string) => void
+  roles: [AuthorRoleId, string][]
+  work: AuthorRoleId | undefined
+  setWork: (role: AuthorRoleId | undefined) => void
   scenario: SimulationScenario
   setScenario: (scenario: SimulationScenario) => void
-  note: string
   playback?: Playback | undefined
   setPlayback: (next?: Playback) => void
   start: () => void
   close: () => void
 }
 /** Follows one task through the plan. It keeps its own height, so it never covers the table. */
-export function TaskBar({ hidden, task, setTask, scenario, setScenario, note, playback, setPlayback, start, close }: Props) {
+export function TaskBar({ hidden, task, setTask, roles, work, setWork, scenario, setScenario, playback, setPlayback, start, close }: Props) {
   const log = useRef<HTMLOListElement>(null)
   const steps = playback?.result.steps ?? []
   const index = playback?.index ?? 0
@@ -54,18 +56,35 @@ export function TaskBar({ hidden, task, setTask, scenario, setScenario, note, pl
       >
         <h2>Task simulator</h2>
         <p>Routing preview: no model calls or credits used.</p>
-        <select
-          aria-label="Sample task"
-          value={SAMPLE_TASKS.some((t) => t.text === task) ? task : ''}
-          onChange={(e) => setTask(e.target.value)}
-        >
-          {SAMPLE_TASKS.map((t) => (
-            <option key={t.id} value={t.text}>
-              {t.label}
-            </option>
-          ))}
-          {(isCustomTask(task) || !task.trim()) && <option value="">Your own task</option>}
-        </select>
+        <div className="picks">
+          <select
+            aria-label="Sample task"
+            value={SAMPLE_TASKS.some((t) => t.text === task) ? task : ''}
+            onChange={(e) => {
+              setTask(e.target.value)
+              setWork(undefined)
+            }}
+          >
+            {SAMPLE_TASKS.map((t) => (
+              <option key={t.id} value={t.text}>
+                {t.label}
+              </option>
+            ))}
+            {(isCustomTask(task) || !task.trim()) && <option value="">Your own task</option>}
+          </select>
+          <select
+            aria-label="Type of work"
+            value={work ?? ''}
+            onChange={(e) => setWork((e.target.value || undefined) as AuthorRoleId | undefined)}
+          >
+            <option value="">Auto-detect work</option>
+            {roles.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
         <textarea aria-label="Task" placeholder="Describe a task" rows={2} value={task} onChange={(e) => setTask(e.target.value)} />
         <div className="flags">
           {SCENARIOS.map(([k, label]) => (
@@ -101,11 +120,6 @@ export function TaskBar({ hidden, task, setTask, scenario, setScenario, note, pl
               ? current.detail
               : 'The dye shows which family is working. Close a gate on the table to see who takes over.'}
           </p>
-          {note && (
-            <p className="note" role="status">
-              {note}
-            </p>
-          )}
         </div>
         <div className="controls">
           <button className="primary" disabled={!task.trim()} onClick={start}>

@@ -85,4 +85,7 @@ export const ROLES: OrchestrationRole[] = [
 
 export const ROLE_BY_ID = Object.fromEntries(ROLES.map((r) => [r.id, r])) as Record<RoleId, OrchestrationRole>
 
+/** Specific work comes before general work, because the first match wins. Shared by the export and the simulator. */
+export const ROUTING_ORDER: Exclude<AuthorRoleId, 'orchestrator'>[] = ['mechanical', 'architecture', 'complex', 'design', 'writing', 'research', 'coding']
+
 export const AUTHOR_ROLE_IDS: AuthorRoleId[] = ROLES.map((r) => r.id).filter((id): id is AuthorRoleId => id !== 'review')

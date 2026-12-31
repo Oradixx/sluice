@@ -1,5 +1,5 @@
 import { HARNESS_BY_ID, ROLE_BY_ID, SAFE_MODEL_ID_PATTERN, dispatchRule } from '../catalog/index.ts'
-import { accessLabel } from '../engine/index.ts'
+import { accessLabel, sharedSignIns } from '../engine/index.ts'
 import type { AuthorRoleId, DispatchRule, Effort, HarnessSpec, OrchestrationPlan, Route } from '../types.ts'
 
 export const SKILL_NAME = 'sluice-setup'
@@ -38,6 +38,21 @@ export function describeEffort(route: Route, effort: Effort, plan: Orchestration
   const { instance, effortOption } = ruleOf(route, plan)
   return instance && effortOption ? `\`${effortOption}: ${effort}\`` : `\`${effort}\``
 }
+
+/** Every route these files can send work to, the protected ones too. */
+export const routesInUse = (plan: OrchestrationPlan): Route[] => [
+  ...plan.assignments.map((a) => a.primary),
+  ...plan.review.flatMap((r) => r.reviewers.slice(0, 1)),
+  ...plan.assignments.flatMap((a) => a.fallbacks.map((f) => f.route)),
+  ...plan.review.flatMap((r) => r.reviewers),
+  ...plan.protectedLane,
+]
+
+/** Claude Code stops reading `AGENTS.md` as soon as a `CLAUDE.md` exists next to it. */
+export const keepAgentsRules = (plan: OrchestrationPlan): string =>
+  plan.selection.harness === 'claude-code'
+    ? ' If the project has an `AGENTS.md` but no `CLAUDE.md`, put `@AGENTS.md` on the first line of the new `CLAUDE.md`, above the block. Otherwise Claude Code stops reading those rules.'
+    : ''
 
 // ------------------------------------------------------- native agent files
 
@@ -86,7 +101,8 @@ export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
 export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string {
   const role = ROLE_BY_ID[target.role]
   const model = targetModel(target.route, plan)
-  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}`
+  const shared = sharedSignIns(plan).find((s) => !s.separable && s.accessIds.length > 1 && s.accessIds.includes(target.route.accessId))
+  const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${/fallback/.test(target.name) ? ' Only when the previous route is unavailable.' : ''}${shared ? ` Works only while ${shared.tool} is signed in with ${accessLabel(target.route)}. If you are not sure, ask the user.` : ''}`
   const q = JSON.stringify
   const frontmatter =
     plan.selection.harness === 'opencode'

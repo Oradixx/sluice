@@ -23,7 +23,8 @@ describe.each([
     name: 'with ChatGPT Plus',
     accessIds: [...PAID, 'chatgpt-plus', 'opencode-free'],
     differences: {
-      orchestrator: 'claude-opus-5-6',
+      // As strong as Opus 5.6, cheaper per task, and light on quota by OpenAI's published limits.
+      orchestrator: 'gpt-6.3-astra',
       mechanical: 'gemini-helium', // Tied with DeepSeek Flash, and a stronger fit.
     },
   },

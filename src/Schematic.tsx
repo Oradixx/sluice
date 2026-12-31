@@ -2,11 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Hand, Pin, Plug, Terminal, TriangleAlert } from 'lucide-react'
 import { fallbackNode, laneLabel, ORCHESTRATOR_NODE, workNode, type layoutGraph } from './graph'
 import { accessLabel, DISPATCH_LABEL, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
-import { classifyTask, NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
+import { NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
 import { FamilyMark } from './FamilyMark'
 import { ReviewMatrix } from './ReviewMatrix'
 import { TaskBar } from './TaskBar'
-import { isCustomTask, primaryOutage, taskFor, type Playback } from './playback'
+import { primaryOutage, taskFor, type Playback } from './playback'
 import { HydraulicCanvas } from './hydraulic/HydraulicCanvas'
 import { basinFamily, layoutTable, pourTable, reviewBasin, svgPath, TABLE_ORDER, tableFamilies, viewId, type Basin } from './hydraulic/geometry'
 import { useSize } from './hydraulic/useSize'
@@ -67,7 +67,8 @@ type Props = {
 export function Schematic({ light, mode, setMode, graph, hidden, playback, setPlayback, plan, inspect, selected, show, simulating, setSimulating, gauges }: Props) {
   const [task, setTask] = useState(SAMPLE_TASKS[0].text)
   const [scenario, setScenario] = useState(NO_SCENARIO)
-  const [note, setNote] = useState('')
+  /** The type of work the user picked. Without it, keywords decide. */
+  const [work, setWork] = useState<AuthorRoleId>()
   const viewport = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLDivElement>(null)
   const size = useSize(viewport, { width: 1100, height: 640 })
@@ -111,28 +112,20 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     if (!hidden && activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [hidden, activeId, mode, run, map])
 
-  function reset() {
-    setPlayback(undefined)
-    setNote('')
-  }
-  function start(nextTask = task, nextScenario = scenario) {
+  const reset = () => setPlayback(undefined)
+  function start(next = { task, work }, nextScenario = scenario) {
     setMode('routes')
-    setPlayback({ plan, result: simulate(plan, nextTask, nextScenario), index: 0, playing: true })
+    setPlayback({ plan, result: simulate(plan, next.task, nextScenario, next.work), index: 0, playing: true })
   }
   function turnGate(role: AuthorRoleId, reopen: boolean) {
     const nextScenario = { ...scenario, primaryUnavailable: !reopen }
     setScenario(nextScenario)
     if (reopen) return reset()
-    const nextTask = taskFor(role, task)
-    const routed = classifyTask(nextTask).role
-    setTask(nextTask)
+    const next = taskFor(role, task)
+    setTask(next.task)
+    setWork(next.work)
     setSimulating(true)
-    setNote(
-      routed !== role && isCustomTask(nextTask)
-        ? `Your task goes to ${roleName(routed)}, so that gate closes. Pick a sample task to test ${roleName(role)}.`
-        : '',
-    )
-    start(nextTask, nextScenario)
+    start(next, nextScenario)
   }
 
   /** Follows the basin's outline, so that its water is a target too. */
@@ -377,12 +370,17 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
             reset()
             setTask(next)
           }}
+          roles={ROLES.map((role) => [role, roleName(role)])}
+          work={work}
+          setWork={(next) => {
+            reset()
+            setWork(next)
+          }}
           scenario={scenario}
           setScenario={(next) => {
             reset()
             setScenario(next)
           }}
-          note={note}
           playback={playback}
           setPlayback={setPlayback}
           start={() => start()}

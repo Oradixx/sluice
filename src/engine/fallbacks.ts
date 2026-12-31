@@ -3,30 +3,35 @@ import type { AccessKind, Fallback, Route, UserSelection } from '../types.ts'
 import type { RoleCandidates } from './assign.ts'
 import { type EngineContext, accessOf } from './context.ts'
 import { effortFor } from './effort.ts'
-import { byUtility } from './score.ts'
+import { byUtility, routeFit } from './score.ts'
 
 const MAX_FALLBACKS = 2
 
 /**
  * Each fallback uses another quota pool: one on the same exhausted subscription
  * is useless. Routes above the quality floor come first; weaker ones are flagged.
+ * Without another pool, a second model of the same one still covers an outage.
  */
-export function fallbacksFor({ role, eligible, qualified }: RoleCandidates, primary: Route, ctx: EngineContext): Fallback[] {
+export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidates, primary: Route, ctx: EngineContext): Fallback[] {
   const belowFloor = eligible.filter((r) => !qualified.includes(r)).sort(byUtility(role, ctx))
+  const fallback = (route: Route): Fallback => ({
+    route,
+    effort: effortFor(route, role, ctx),
+    askFirst: mustAskFirst(accessOf(route, ctx).kind, ctx.selection),
+    degraded: routeFit(route, role, ctx) < floor,
+    sameQuota: route.pool === primary.pool,
+  })
+  const ranked = [...includedQuotaFirst(qualified, primary, ctx.selection), ...belowFloor]
   const usedPools = new Set([primary.pool])
   const result: Fallback[] = []
-  for (const route of [...includedQuotaFirst(qualified, primary, ctx.selection), ...belowFloor]) {
+  for (const route of ranked) {
     if (result.length === MAX_FALLBACKS) break
     if (usedPools.has(route.pool)) continue
     usedPools.add(route.pool)
-    result.push({
-      route,
-      effort: effortFor(route, role, ctx),
-      askFirst: mustAskFirst(accessOf(route, ctx).kind, ctx.selection),
-      degraded: !qualified.includes(route),
-    })
+    result.push(fallback(route))
   }
-  return result
+  const sibling = ranked.find((r) => r.id !== primary.id)
+  return result.length > 0 || !sibling ? result : [fallback(sibling)]
 }
 
 /**

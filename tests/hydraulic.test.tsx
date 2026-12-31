@@ -41,6 +41,12 @@ function renderFailover() {
   render(<App />)
 }
 
+/** One model in the whole stack, so no fallback of any kind. */
+function renderSingleModel() {
+  saveSelection({ ...DEFAULT_SELECTION, harness: 'opencode', accessIds: ['opencode-free'], requireIndependentReview: false })
+  render(<App />)
+}
+
 function renderExample() {
   const view = render(<App />)
   fireEvent.click(screen.getByText(/Explore the balanced team preset/))
@@ -164,10 +170,9 @@ describe('sluice gates', () => {
     fireEvent.click(screen.getByText('Export'))
     fireEvent.click(screen.getByText('Start'))
     expect(document.querySelector('.relief')?.getAttribute('data-renderer')).toBe('svg')
-    // The example blocks Direct work instead of failing over.
+    // A single model has nobody to take over Direct work.
     cleanup()
-    localStorage.clear()
-    renderExample()
+    renderSingleModel()
     fireEvent.click(gate('Direct work'))
     expect(trace().getByText(/No orchestrator is available/)).toBeTruthy()
     fireEvent.click(document.getElementById('orchestrator')!)
@@ -195,11 +200,12 @@ describe('sluice gates', () => {
     fireEvent.click(gate('Writing'))
     expect(task().value).toBe('Implement a new API endpoint for refunds')
     expect(['Primary unavailable', 'Quota exhausted', 'Sensitive input'].map(checked)).toEqual([true, true, true])
-    expect(screen.getByText(/Your task goes to Standard coding/)).toBeTruthy()
+    expect((screen.getByLabelText('Type of work') as HTMLSelectElement).value).toBe('writing')
+    expect(gate('Writing').getAttribute('aria-pressed')).toBe('true')
   })
 
   test('the direct work gate shuts and reopens even when nobody can take over', () => {
-    renderExample()
+    renderSingleModel()
     fireEvent.click(gate('Direct work'))
     expect(trace().getByText(/No orchestrator is available/)).toBeTruthy()
     expect(gate('Direct work').getAttribute('aria-pressed')).toBe('true')
@@ -270,7 +276,7 @@ describe('simulation state', () => {
   })
 
   test('the inspector shows why orchestration is blocked', () => {
-    renderExample()
+    renderSingleModel()
     fireEvent.click(gate('Direct work'))
     fireEvent.click(document.getElementById('orchestrator')!)
     const orchestration = screen.getByLabelText('Orchestration in this simulation')

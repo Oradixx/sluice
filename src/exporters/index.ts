@@ -1,5 +1,5 @@
 import type { ExportArtifacts, ExportFile, OrchestrationPlan } from '../types.ts'
-import { SKILL_NAME, agentTargets, harnessOf } from './common.ts'
+import { SKILL_NAME, agentTargets, harnessOf, keepAgentsRules } from './common.ts'
 import { buildJson } from './json.ts'
 import { buildInstructions } from './markdown.ts'
 import { buildAgentFiles, buildHarnessReference, buildSkill } from './skill.ts'
@@ -59,7 +59,7 @@ ${setupPrompt.replace(/^/gm, '   ')}
 
 3. Review the diff and approve it. The agent then verifies the setup and reports what it tested.
 
-To install by hand instead, append the content of the bundled \`${harness.instructionFile}\` to your project's \`${harness.instructionFile}\`${manual}. Do not replace a file that already has your own rules.
+To install by hand instead, append the content of the bundled \`${harness.instructionFile}\` to your project's \`${harness.instructionFile}\`${manual}. Do not replace a file that already has your own rules.${keepAgentsRules(plan)}
 
 The bundle contains no scripts and no credentials.
 `

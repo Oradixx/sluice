@@ -125,7 +125,7 @@ test('exploring the example keeps the Start draft separate from saved work', () 
 test('suggested constraints change the export status and undo restores the prior policy', () => {
   renderExample()
   openPanel('goal')
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy / Local-first' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
   fireEvent.click(screen.getByText(/Apply suggested constraints/))
   expect(loadSelection()?.privacy).toBe('no-training')
   fireEvent.click(screen.getByText('Export'))
@@ -158,12 +158,86 @@ test('standard privacy accepts training confirmations for sensitive tasks', () =
   expect(loadSelection()?.trainingOptOutIds).toEqual([])
 })
 
+test('the privacy goal applies its constraint from Start, and another goal gives the old one back', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
+  fireEvent.click(screen.getByText('Build orchestration'))
+  expect(loadSelection()).toMatchObject({ goal: 'privacy', privacy: 'no-training' })
+  // Nothing is cleared until the user confirms the opt-out, so the plan must not look ready.
+  fireEvent.click(screen.getByText('Export'))
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Draft')
+  cleanup()
+  localStorage.clear()
+  render(<App />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
+  fireEvent.click(screen.getByText('Build orchestration'))
+  expect(loadSelection()).toMatchObject({ goal: 'coding', privacy: 'standard' })
+})
+
+test('the privacy level that the Privacy goal replaced survives a visit to another view', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
+  fireEvent.click(screen.getByText('Schematic'))
+  fireEvent.click(screen.getByText('Start'))
+  fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
+  fireEvent.click(screen.getByText('Build orchestration'))
+  expect(loadSelection()).toMatchObject({ goal: 'coding', privacy: 'standard' })
+})
+
+test('Reset restores the example instead of saving it as a personal setup', () => {
+  saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'], privacy: 'local-only' })
+  const view = render(<App />)
+  fireEvent.click(screen.getByLabelText('Reset'))
+  expect(screen.getByText('Example setup')).toBeTruthy()
+  expect(loadSelection()).toBeNull()
+  fireEvent.click(screen.getByLabelText('Undo'))
+  expect(loadSelection()?.privacy).toBe('local-only')
+  view.unmount()
+})
+
+test('the simulator sends any task to the chosen type of work', () => {
+  renderExample()
+  fireEvent.click(screen.getByText('Simulate a task'))
+  const work = screen.getByLabelText('Type of work') as HTMLSelectElement
+  expect([...work.options].map((o) => o.text)).toEqual([
+    'Auto-detect work', 'Direct work', 'Design & UI', 'Standard coding', 'Complex coding', 'Architecture', 'Writing', 'Research', 'Mechanical',
+  ])
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Corrige la fuite' } })
+  fireEvent.click(screen.getByText('Simulate'))
+  const trace = within(screen.getByLabelText('Simulation trace'))
+  expect(trace.getByText('Orchestrator triages the request')).toBeTruthy()
+  fireEvent.change(work, { target: { value: 'architecture' } })
+  expect(trace.queryByText('Orchestrator triages the request')).toBeNull()
+  fireEvent.click(screen.getByText('Simulate'))
+  expect(trace.getByText('Classified as Architecture')).toBeTruthy()
+  // A sample brings its own type of work.
+  const sample = screen.getByLabelText('Sample task') as HTMLSelectElement
+  fireEvent.change(sample, { target: { value: sample.options[0].value } })
+  expect(work.value).toBe('')
+})
+
+test('Cursor needs a Privacy Mode confirmation before a no-training plan is ready', () => {
+  const accessIds = ['claude-pro', 'chatgpt-plus']
+  saveSelection({ ...DEFAULT_SELECTION, harness: 'cursor', privacy: 'no-training', accessIds, trainingOptOutIds: accessIds })
+  render(<App />)
+  fireEvent.click(screen.getByText('Export'))
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Draft')
+  fireEvent.click(screen.getByText('I already disabled training for Cursor (Privacy Mode)'))
+  expect(loadSelection()?.trainingOptOutIds).toEqual([...accessIds, 'cursor'])
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('ready')
+})
+
 test('the privacy goal keeps a stricter local-only policy', () => {
   renderExample()
   openPanel('limits')
   fireEvent.change(screen.getByLabelText('Privacy'), { target: { value: 'local-only' } })
   openPanel('goal')
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy / Local-first' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
   expect(screen.queryByText(/Apply suggested constraints/)).toBeNull()
   expect(loadSelection()?.privacy).toBe('local-only')
 })
@@ -300,7 +374,7 @@ test('the backup gauge returns from Reviews with backups visible', () => {
     if (!initial) fireEvent.click(backups())
     expect(backups().getAttribute('aria-checked')).toBe(String(initial))
     fireEvent.click(screen.getByText('Reviews'))
-    fireEvent.click(screen.getByRole('button', { name: /roles with backup/ }))
+    fireEvent.click(screen.getByRole('button', { name: /roles with a backup quota/ }))
     expect(backups().getAttribute('aria-checked')).toBe('true')
     expect(screen.getByText('Routes').getAttribute('aria-pressed')).toBe('true')
     expect(document.querySelectorAll('.node.fallback').length).toBeGreaterThan(0)

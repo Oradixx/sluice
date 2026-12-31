@@ -8,9 +8,9 @@ export function blendedPrice(pricing: Pick<ModelPricing, 'input' | 'output'> | n
 }
 
 /**
- * Quota drain and cost penalty are *derived estimates*: providers don't publish
- * comparable quota units, so capacity comes from the plan price and drain from the
- * API price. Integers keep the optimizer exact.
+ * Quota drain and cost penalty are *derived estimates*. Most providers don't publish
+ * comparable quota units, so capacity comes from the plan price and drain from the API
+ * price, unless `drains` holds published limits. Integers keep the optimizer exact.
  */
 export function accessEntry(
   modelId: string,
@@ -65,6 +65,21 @@ const COPILOT_IDS = {
   'claude-haiku-5-5': 'claude-haiku-5.5',
 }
 
+/**
+ * OpenAI publishes local messages per 5 hours on ChatGPT Plus: Astra 18-150, Sol 17-180,
+ * Terra 35-285, Luna 350-3,000. Astra has four times the token price of Sol but uses about
+ * the same quota per message. Drain is the inverse of the middle of each range, scaled so
+ * that Sol keeps its price-based drain. ChatGPT Pro has no published count: same ratios.
+ */
+const CHATGPT_DRAINS = { 'gpt-6.3-astra': 47, 'gpt-6.2-sol': 40, 'gpt-6.1-terra': 25, 'gpt-6-luna': 2 }
+
+/**
+ * Mistral may train on data sent to Preview models, and an opt-out made for its other
+ * products does not apply to them (Commercial Terms, section 4.3).
+ */
+const MISTRAL_PREVIEW = { 'mistral-5-flash': 'Mistral 5 Flash is a public preview: Mistral may train on its data, even after an opt-out.' }
+const MISTRAL_TERMS = 'https://legal.mistral.ai/terms/commercial-terms-of-service'
+
 const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
 const API_NO_TRAINING = 'API inputs are not used for training by default.'
 const LOCAL = 'Nothing leaves your machine.'
@@ -83,6 +98,10 @@ interface AccessInput {
   pool?: string
   poolLabel?: string
   separateQuotas?: SeparateQuota[]
+  /** Replaces the price-based drain, by model ID. */
+  drains?: Record<string, number>
+  /** Data policies that differ from the access, by model ID. For information only. */
+  modelNotes?: Record<string, string>
   notes?: string[]
   confidence?: Confidence
   sources: string[]
@@ -104,7 +123,8 @@ function access(a: AccessInput): AccessSpec {
     models: a.models.map((id) => {
       const entry = accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, a.kind, a.nativeIds?.[id])
       const factor = a.separateQuotas?.find((q) => q.modelIds.includes(id))?.drainFactor ?? 1
-      return { ...entry, drain: entry.drain * factor }
+      const note = a.modelNotes?.[id]
+      return { ...entry, drain: (a.drains?.[id] ?? entry.drain) * factor, ...(note ? { trainingNote: note } : {}) }
     }),
     ...(a.notes ? { notes: a.notes } : {}),
     evidence: { confidence: a.confidence ?? 'high', asOf: CATALOG_DATE, sources: a.sources },
@@ -150,11 +170,11 @@ export const ACCESSES: AccessSpec[] = [
   }),
   access({
     id: 'chatgpt-plus', providerId: 'openai', label: 'ChatGPT Plus', kind: 'subscription', price: '$20/month',
-    capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, sources: CHATGPT_PLANS,
+    capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, drains: CHATGPT_DRAINS, sources: CHATGPT_PLANS,
   }),
   access({
     id: 'chatgpt-pro', providerId: 'openai', label: 'ChatGPT Pro', kind: 'subscription', price: 'from $100/month',
-    capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, sources: CHATGPT_PLANS,
+    capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, drains: CHATGPT_DRAINS, sources: CHATGPT_PLANS,
   }),
   access({
     id: 'openai-api', providerId: 'openai', label: 'OpenAI API', kind: 'api', price: 'pay per use',
@@ -206,14 +226,15 @@ export const ACCESSES: AccessSpec[] = [
   access({
     id: 'mistral-vibe-pro', providerId: 'mistral', label: 'Mistral Vibe Pro', kind: 'subscription',
     price: '$14.99/month', capacity: 450, training: 'opt-out', trainingNote: OPT_OUT,
-    models: ['mistral-5-flash', 'mistral-large-4-0'], confidence: 'medium',
-    sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt'],
+    models: ['mistral-5-flash', 'mistral-large-4-0'], modelNotes: MISTRAL_PREVIEW, confidence: 'medium',
+    sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt', MISTRAL_TERMS],
     notes: ['The Vibe CLI does not include Mistral Medium 3.5 on Free or Pro plans.'],
   }),
   access({
     id: 'mistral-api', providerId: 'mistral', label: 'Mistral API', kind: 'api', price: 'pay per use',
     capacity: null, training: 'no', trainingNote: API_NO_TRAINING,
-    models: ['mistral-5-flash', 'mistral-large-4-0', 'mistral-medium-latest'], sources: ['https://docs.mistral.ai/models'],
+    models: ['mistral-5-flash', 'mistral-large-4-0', 'mistral-medium-latest'], modelNotes: MISTRAL_PREVIEW,
+    sources: ['https://docs.mistral.ai/models', MISTRAL_TERMS],
   }),
   access({
     id: 'deepseek-api', providerId: 'deepseek', label: 'DeepSeek API', kind: 'api', price: 'pay per use',
