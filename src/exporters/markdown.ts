@@ -1,7 +1,7 @@
 import { ACCESS_BY_ID, CRITICAL_WORK, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
 import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
-import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, targetModel } from './common.ts'
+import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
 /**
  * Instructions for the agent, not a report for the user: every line costs context
@@ -15,6 +15,11 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     const agent = agents.get(`${role}/${route.id}`)
     return agent ? `agent \`${agent}\` (\`${targetModel(route, plan)}\` via ${accessLabel(route)})` : describeTarget(route, plan)
   }
+  /** Each instance names its effort option in its own way. Said once, it also covers backups at the usual level. */
+  const effortOptions = [...new Set(routesInUse(plan).flatMap((r) => {
+    const { instance, effortOption } = ruleOf(r, plan)
+    return instance && effortOption ? [`\`${effortOption}\` for \`${instance}\``] : []
+  }))]
   const fallbacks = (a: Assignment): string =>
     a.fallbacks
       .map((f) => {
@@ -43,9 +48,12 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   if (orchestrator && harnessOf(plan).cloudSession) {
     // The main session runs a model from the harness's own picker, never one of these routes.
-    const [first, ...others] = [orchestrator.primary, ...orchestrator.fallbacks.map((f) => f.route)].map((r) => `\`${targetModel(r, plan)}\``)
+    const [first, ...others] = [
+      `\`${targetModel(orchestrator.primary, plan)}\` at \`${orchestrator.effort}\` effort`,
+      ...orchestrator.fallbacks.map((f) => `\`${targetModel(f.route, plan)}\`${f.effort === orchestrator.effort ? '' : ` at \`${f.effort}\``}`),
+    ]
     lines.push(
-      `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}, at \`${orchestrator.effort}\` effort.`,
+      `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}.`,
       ...(selection.privacy === 'no-training' ? ['Keep Privacy Mode on. If it is off, stop and tell the user.'] : []),
     )
   } else if (orchestrator) {
@@ -65,7 +73,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '',
     '### Routing',
     '',
-    'The user requests this delegation, with these models, efforts and fallbacks. Always pass the effort. Never use another model unasked: if none is left, stop and ask.',
+    `The user requests this delegation, with these models, efforts and fallbacks. Always pass the effort${effortOptions.length > 1 ? ` (${effortOptions.join(', ')})` : ''}. Never use another model unasked: if none is left, stop and ask.`,
     '',
     '| When the task is… | Use | Effort | If unavailable |',
     '|---|---|---|---|',
@@ -81,7 +89,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '|---|---|---|---|',
     ...plan.review.map(({ authorFamily, reviewers, effort, independent, weak }) => {
       const [first, backup] = reviewers
-      const note = independent ? (weak ? ' (weaker: add a second pass)' : '') : ' (same family: use a fresh context)'
+      const note = independent ? (weak ? ' (weaker)' : '') : ' (same family: use a fresh context)'
       return first
         ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup) : 'Ask the user to review'} |`
         : `| ${familyLabel(authorFamily)} | Ask the user to review | – | – |`
@@ -126,7 +134,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     }))
     if (rows.every(({ listed, cleared }) => listed.map((r) => r.id).join() === cleared.map((r) => r.id).join())) return []
     return [
-      'For sensitive data, use these reviewers instead of the table:',
+      'For sensitive data, use these reviewers instead of the table, at the same effort:',
       '',
       ...rows.map(({ family, listed, cleared }) => {
         const reviewers = cleared.map(

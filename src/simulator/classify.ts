@@ -4,11 +4,15 @@ import type { Confidence, MatchedTerm, TaskClassification } from '../types.ts'
 type SpecialistId = (typeof ROUTING_ORDER)[number]
 
 /** Transparent keyword weights, in English. No model call: the same text always classifies the same way. */
-const TERMS: Record<SpecialistId, Record<string, number>> = {
+const TERMS: Record<'orchestrator' | SpecialistId, Record<string, number>> = {
+  // Questions, ideas and obvious edits stay with the orchestrator, unless a stronger clue says otherwise.
+  orchestrator: {
+    explain: 4, 'how does': 4, 'how do': 4, 'what is': 4, 'what does': 4, 'why is': 4, 'why does': 4, 'where is': 4, 'find where': 4,
+    idea: 5, brainstorm: 5, typo: 4,
+  },
   research: {
     research: 4, summarize: 4, summary: 3, compare: 2, sources: 3, investigate: 2, survey: 3, literature: 4,
     'long document': 4, report: 2, pdf: 2, analyze: 2, 'find out': 2, 'look up': 3, transcript: 3, papers: 3,
-    explain: 3, 'how does': 3, 'find where': 3, 'where is': 3,
   },
   coding: {
     implement: 4, 'add a feature': 4, feature: 2, endpoint: 3, api: 2, bug: 2, fix: 2, function: 3, component: 3,
@@ -35,7 +39,7 @@ const TERMS: Record<SpecialistId, Record<string, number>> = {
   },
   mechanical: {
     rename: 5, format: 2, formatting: 3, everywhere: 3, boilerplate: 5, 'bulk edit': 5, 'find and replace': 5,
-    lint: 4, 'sort imports': 5, typo: 4, 'bump version': 5, cleanup: 2,
+    lint: 4, 'sort imports': 5, 'bump version': 5, cleanup: 2,
     'unit test': 3, 'add test': 3,
   },
 }
@@ -52,7 +56,9 @@ const escape = (term: string): string => term.replace(/[.*+?^${}()|[\]\\-]/g, '\
 /** "rename" also matches "renaming", which drops the final "e". */
 const inflected = (term: string): string => (term.endsWith('e') ? `${escape(term.slice(0, -1))}(?:e|es|ed|ing)` : `${escape(term)}(?:s|es|ed|ing)?`)
 const wholeWord = (term: string): RegExp => new RegExp(`(?<![a-z0-9])${inflected(term)}(?![a-z0-9])`)
-const RULES = ROUTING_ORDER.flatMap((role) =>
+/** Direct work is checked before the table, as in the export. */
+const CHECK_ORDER = ['orchestrator', ...ROUTING_ORDER] as const
+const RULES = CHECK_ORDER.flatMap((role) =>
   Object.entries(TERMS[role]).map(([term, weight]) => ({ role, term, weight, pattern: wholeWord(term) })),
 )
 const REVIEW_PATTERNS = REVIEW_TERMS.map(wholeWord)
@@ -64,14 +70,14 @@ export const looksCritical = (task: string): boolean => REVIEW_PATTERNS.some((p)
 
 /**
  * The strongest single clue wins, then the total: generic words such as "fix" and "bug" add
- * up in any request, and must not outweigh "race condition". A tie follows `ROUTING_ORDER`,
- * like the first matching row of the exported table.
+ * up in any request, and must not outweigh "race condition". A tie goes to direct work,
+ * then follows `ROUTING_ORDER`, like the first matching row of the exported table.
  */
 export function classifyTask(task: string): TaskClassification {
   const text = normalize(task)
   const matches: MatchedTerm[] = RULES.filter((rule) => rule.pattern.test(text)).map(({ term, role, weight }) => ({ term, role, weight }))
 
-  const scores = ROUTING_ORDER.map((role) => {
+  const scores = CHECK_ORDER.map((role) => {
     const weights = matches.filter((m) => m.role === role).map((m) => m.weight)
     return { role, strongest: Math.max(0, ...weights), score: weights.reduce((sum, w) => sum + w, 0) }
   }).sort((a, b) => b.strongest - a.strongest || b.score - a.score) // stable: ties keep the routing order

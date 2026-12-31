@@ -78,6 +78,8 @@ export function simulate(
       title: 'No orchestrator is available',
       detail: scenario.sensitiveInput && orchestration
         ? 'No route cleared for sensitive data can run the main session. Stop and ask the user.'
+        : emptyPool && orchestration?.primary.pool === emptyPool
+          ? `${whySkipped(orchestration.primary, scenario, protectedIds)} No other route can run the main session. Stop and ask the user.`
         : 'No route can run the main session under these conditions. Stop and ask the user.',
     })
     return result({ status: 'blocked' })

@@ -148,7 +148,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
         code: 'REVIEWER_WEAK',
         severity: 'warning',
         message: `The independent reviewer for ${family} work, ${modelLabel(entry.reviewers[0]!)}, is much weaker than your best reviewer.`,
-        remedy: `Add a second pass by a ${family} model in a fresh context.`,
+        remedy: 'Add an access with a stronger model from another family.',
       })
     }
   }

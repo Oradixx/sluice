@@ -1,4 +1,5 @@
 import { CRITICAL_WORK, HARNESS_BY_ID } from '../catalog/index.ts'
+import { asksFirst } from '../engine/index.ts'
 import type { Effort, OrchestrationPlan, Route } from '../types.ts'
 import { ruleOf, targetModel } from './common.ts'
 
@@ -55,7 +56,7 @@ export function buildJson(plan: OrchestrationPlan): string {
       authorFamily: r.authorFamily,
       independent: r.independent,
       status: r.status,
-      reviewers: r.reviewers.map((route) => target(route, r.effort)),
+      reviewers: r.reviewers.map((route, i) => ({ ...target(route, r.effort), askFirst: i > 0 && asksFirst(route, selection) })),
     })),
     protectedLane: plan.protectedLane.map((route) => target(route)),
     warnings: diagnostics.warnings.map(({ code, severity, roles }) => ({ code, severity, roles })),

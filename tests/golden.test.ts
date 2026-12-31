@@ -566,7 +566,9 @@ describe('simulator', () => {
   it('moves the Claude Code orchestrator to another Claude model in an outage, but not on an empty quota', () => {
     const plan = optimize(preset('balanced-team'))
     expect(simulate(plan, task, { primaryUnavailable: true })).toMatchObject({ status: 'completed', orchestrator: { id: 'claude-pro/claude-opus-5-5' } })
-    expect(simulate(plan, task, { quotaExhausted: true })).toMatchObject({ status: 'blocked', orchestrator: null })
+    expect(simulate(plan, task, { quotaExhausted: true })).toMatchObject({
+      status: 'blocked', orchestrator: null, steps: [{ detail: expect.stringContaining('skipped until the reset, and the user is told') }],
+    })
   })
 
   it('reviews only critical work, or what the user asks for, like the export', () => {

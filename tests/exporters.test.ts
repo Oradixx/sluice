@@ -47,11 +47,17 @@ describe('instructions', () => {
       expect(content).not.toContain('50 lines')
       expect(content).toContain('Question, idea, or simple, obvious edit to one or two files? Do it yourself.')
       // Some agents refuse to delegate or to change model unless the user asked for it.
-      expect(content).toContain('The user requests this delegation, with these models, efforts and fallbacks. Always pass the effort. Never use another model unasked: if none is left, stop and ask.')
+      expect(content).toMatch(/The user requests this delegation, with these models, efforts and fallbacks\. Always pass the effort.*\. Never use another model unasked: if none is left, stop and ask\./)
+      expect(content).not.toContain('second pass')
       expect(content).toContain('Only for critical work (security, data loss, backups, concurrency, public release) or on request: one pass, real defects only. Otherwise, a passing test is enough.')
       expect(content).toContain('until the announced reset, or for the session. Tell the user.')
       expect(content).toContain('real result, no long logs. For research or review, add "change nothing". Then rerun the validation yourself.')
     }
+  })
+
+  it('name the effort option of every instance, because backups show only what differs', () => {
+    const { content } = artifacts({ harness: 't3-code', accessIds: stack }).instructions
+    expect(content).toContain('Always pass the effort (`reasoningEffort` for `codex`, `thought_level` for `antigravity`, `effort` for `claudeAgent`).')
   })
 
   it('stay short, because every session loads them', () => {

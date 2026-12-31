@@ -269,7 +269,12 @@ describe('the task simulator', () => {
     ['Fix an API endpoint bug with unknown root cause', 'complex'],
     ['Renaming all variables', 'mechanical'],
     ['Write a function that parses CSV files', 'coding'],
-    ['Fix a typo in the README', 'mechanical'],
+    ['Rename a variable everywhere and fix the typos', 'mechanical'],
+    // The exported rules keep questions, ideas and obvious edits with the orchestrator.
+    ['Fix a typo in the README', 'orchestrator'],
+    ['How does this function work?', 'orchestrator'],
+    ['Give me ideas for the checkout UI', 'orchestrator'],
+    ['Why is there a race condition here?', 'complex'],
   ])('lets the strongest clue win: %s', (text, role) => {
     expect(classifyTask(text).role).toBe(role)
   })
@@ -355,5 +360,7 @@ describe('a paid backup reviewer', () => {
     expect(run).toMatchObject({ author: { accessId: 'deepseek-api' }, reviewer: { accessId: 'mistral-api' } })
     expect(p.review.find((r) => r.authorFamily === 'deepseek')!.reviewers[0]!.id).not.toBe(run.reviewer!.id)
     expect(run.steps.find((s) => s.kind === 'review')!.askFirst).toBe(true)
+    const review = JSON.parse(buildExportArtifacts(p).json.content).review.find((r: { authorFamily: string }) => r.authorFamily === 'deepseek')
+    expect(review.reviewers.map((r: { askFirst: boolean }) => r.askFirst)).toEqual([false, true])
   })
 })
