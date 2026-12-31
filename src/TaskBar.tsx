@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { Pause, Play, RotateCcw, StepForward, X } from 'lucide-react'
+import { routeLabel } from './engine'
 import { SAMPLE_TASKS } from './simulator'
 import { DYES } from './hydraulic/dyes'
 import { isCustomTask, type Playback } from './playback'
@@ -32,6 +33,8 @@ export function TaskBar({ hidden, task, setTask, roles, work, setWork, scenario,
   const steps = playback?.result.steps ?? []
   const index = playback?.index ?? 0
   const current = playback && steps[index]
+  const gate = index === 0 && playback?.gate
+  const backup = gate ? steps.find((step) => step.kind === 'reroute') : undefined
   const last = index + 1 >= steps.length
   const playing = !!playback?.playing && !last
   useEffect(() => {
@@ -114,10 +117,12 @@ export function TaskBar({ hidden, task, setTask, roles, work, setWork, scenario,
           ))}
         </div>
         <div className={'moment' + (current?.kind === 'blocked' ? ' blocked' : '')}>
-          <h3>{current ? current.title : 'Pick a task and follow it'}</h3>
-          {current?.askFirst && <b className="badge ask">Asks before paying</b>}
+          <h3>{gate ? `${gate} · Primary unavailable` : current?.title ?? 'Pick a task and follow it'}</h3>
+          {current?.askFirst && <b className="badge ask">{gate ? 'Orchestrator asks before paying' : 'Asks before paying'}</b>}
           <p>
-            {current
+            {backup?.route ? (
+              <>Backup · {routeLabel(backup.route)} {backup.askFirst && <b className="badge ask">Backup asks before paying</b>}</>
+            ) : current
               ? current.detail
               : 'The dye shows which family is working. Close a gate on the table to see who takes over.'}
           </p>

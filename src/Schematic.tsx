@@ -25,6 +25,25 @@ const EMPTY: Partial<Record<GraphNode['state'], string>> = {
 const roleName = (role: AuthorRoleId) => (role === 'orchestrator' ? 'Direct work' : laneLabel(role))
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
+// The usual 100px scroll margin can fill the space left by the simulator.
+// Keep the caption and basin together, with a small inset when both fit.
+function reviewOffset(frame: Element, first: Element) {
+  const label = first.getBoundingClientRect()
+  const basin = first.querySelector('.ring')?.getBoundingClientRect() ?? label
+  const top = Math.min(label.top, basin.top)
+  const height = Math.max(label.bottom, basin.bottom) - top
+  const inset = Math.max(0, Math.min(8, (frame.clientHeight - height) / 2))
+  return top - frame.getBoundingClientRect().top - inset
+}
+
+export function jumpToReviews() {
+  const first = document.querySelector<HTMLButtonElement>('.table .node.reviewer')
+  const frame = first?.closest('.viewport')
+  if (!first || !frame) return
+  first.focus({ preventScroll: true })
+  frame.scrollTop += reviewOffset(frame, first)
+}
+
 /** Caption heights with the real font, so the canals can keep clear of every line. */
 function useCaptionHeights(table: RefObject<HTMLElement | null>) {
   const [heights, setHeights] = useState<Record<string, number>>({})
@@ -62,9 +81,10 @@ type Props = {
   simulating: boolean
   setSimulating: (open: boolean) => void
   gauges: ReactNode
+  onReviewOverflow: (count: number) => void
   renderReviewInspector: (tracedBasin: string | undefined) => ReactNode
 }
-export function Schematic({ light, mode, setMode, graph, hidden, playback, setPlayback, plan, inspect, selected, show, simulating, setSimulating, gauges, renderReviewInspector }: Props) {
+export function Schematic({ light, mode, setMode, graph, hidden, playback, setPlayback, plan, inspect, selected, show, simulating, setSimulating, gauges, onReviewOverflow, renderReviewInspector }: Props) {
   const [task, setTask] = useState(SAMPLE_TASKS[0].text)
   const [scenario, setScenario] = useState(NO_SCENARIO)
   /** The type of work the user picked. Without it, keywords decide. */
@@ -113,10 +133,36 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     if (!hidden && activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [hidden, activeId, mode, run, map])
 
+  useLayoutEffect(() => {
+    const frame = viewport.current
+    const river = table.current
+    if (!frame || !river || hidden || mode !== 'routes') return
+    const basins = [...river.querySelectorAll<HTMLElement>('.node.reviewer')]
+    // On the vertical river the reviewers are interleaved with authors. The shortcut
+    // leads to the first one, so retire it once that basin is in reach.
+    const targets = map.wide ? basins : basins.slice(0, 1)
+    const update = () => {
+      const bottom = frame.getBoundingClientRect().bottom
+      const below = targets.some((el) => el.getBoundingClientRect().bottom > bottom)
+      // If the row itself is taller than the viewport, stop offering a jump to the same spot.
+      onReviewOverflow(below && reviewOffset(frame, basins[0]) > 0.5 ? basins.length : 0)
+    }
+    update()
+    frame.addEventListener('scroll', update)
+    // Wrapping the gauges can push the entire river down without resizing the viewport.
+    const gauges = frame.querySelector(':scope > .gauges')
+    const observer = gauges && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    if (gauges) observer?.observe(gauges)
+    return () => {
+      frame.removeEventListener('scroll', update)
+      observer?.disconnect()
+    }
+  }, [map, hidden, mode, onReviewOverflow])
+
   const reset = () => setPlayback(undefined)
-  function start(next = { task, work }, nextScenario = scenario) {
+  function start(next = { task, work }, nextScenario = scenario, gate?: string) {
     setMode('routes')
-    setPlayback({ plan, result: simulate(plan, next.task, nextScenario, next.work), index: 0, playing: true })
+    setPlayback({ plan, gate, result: simulate(plan, next.task, nextScenario, next.work), index: 0, playing: true })
   }
   function turnGate(role: AuthorRoleId, reopen: boolean) {
     const nextScenario = { ...scenario, primaryUnavailable: !reopen }
@@ -126,7 +172,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     setTask(next.task)
     setWork(next.work)
     setSimulating(true)
-    start(next, nextScenario)
+    start(next, nextScenario, roleName(role))
   }
 
   /** Follows the basin's outline, so that its water is a target too. */
