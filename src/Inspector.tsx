@@ -139,6 +139,7 @@ const REVIEW_STATUS: Record<ReviewMatrixEntry['status'], string> = {
 export function ReviewInspector({
   family,
   returnTo,
+  traced,
   modal,
   plan,
   run,
@@ -149,6 +150,7 @@ export function ReviewInspector({
   family: Family
   /** The clicked basin, when it is a repeat of the family's first one. */
   returnTo?: string | undefined
+  traced: boolean
   modal: boolean
   plan: OrchestrationPlan
   run?: SimulationResult
@@ -159,7 +161,8 @@ export function ReviewInspector({
   const entry = plan.review.find((r) => r.authorFamily === family)
   const planned = entry?.reviewers[0]
   const step = run?.author?.family === family ? run.steps.find((x) => x.nodeId?.startsWith('reviewer:')) : undefined
-  const route = step ? step.route : planned
+  // The simulation details belong to the family, but the header belongs to the clicked basin.
+  const route = traced && step ? step.route : planned
   const warnings = plan.diagnostics.warnings.filter((w) => w.code.startsWith('REVIEW') && w.message.includes(familyLabel(family) + ' work'))
   const writes = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)?.primary.family === family
   return (

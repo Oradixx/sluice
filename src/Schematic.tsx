@@ -62,8 +62,9 @@ type Props = {
   simulating: boolean
   setSimulating: (open: boolean) => void
   gauges: ReactNode
+  renderReviewInspector: (tracedBasin: string | undefined) => ReactNode
 }
-export function Schematic({ light, mode, setMode, graph, hidden, playback, setPlayback, plan, inspect, selected, show, simulating, setSimulating, gauges }: Props) {
+export function Schematic({ light, mode, setMode, graph, hidden, playback, setPlayback, plan, inspect, selected, show, simulating, setSimulating, gauges, renderReviewInspector }: Props) {
   const [task, setTask] = useState(SAMPLE_TASKS[0].text)
   const [scenario, setScenario] = useState(NO_SCENARIO)
   /** The type of work the user picked. Without it, keywords decide. */
@@ -93,6 +94,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
       trace: run && { role: run.classification.role, family: run.author?.family, fallback: run.usedFallback },
     })
   }, [plan, run, size, show, heights])
+  const tracedBasin = simulated && map.reviews[simulated]
   const activeId = current?.nodeId ? viewId(current.nodeId, map) : undefined
   const scene = useMemo(
     () => ({ width: map.width, height: map.height, k: map.k, shapes: map.shapes, inks: pourTable(map, plan, run, index) }),
@@ -246,7 +248,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     const roles = TABLE_ORDER.filter((role) => map.reviews[role] === id)
     if (simulated === 'orchestrator' && map.reviews.orchestrator === id) roles.unshift(simulated)
     const entry = plan.review.find((r) => r.authorFamily === family)
-    const step = run?.author?.family === family && map.reviews[run.classification.role] === id ? run.steps.find((s) => s.nodeId?.startsWith('reviewer:')) : undefined
+    const step = run?.author?.family === family && tracedBasin === id ? run.steps.find((s) => s.nodeId?.startsWith('reviewer:')) : undefined
     const route = step ? step.route : entry?.reviewers[0]
     const same = route?.family === family
     const state = step ? 'blocked' : (entry?.status ?? 'none')
@@ -322,7 +324,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
       ),
     ]
   }
-  return (
+  const main = (
     <main>
       <div className="viewport" ref={viewport}>
         {mode === 'reviews' ? (
@@ -391,4 +393,5 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
       )}
     </main>
   )
+  return <>{main}{renderReviewInspector(tracedBasin)}</>
 }

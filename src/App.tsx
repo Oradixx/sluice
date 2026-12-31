@@ -502,6 +502,20 @@ export default function App() {
             simulating={simulating}
             setSimulating={simulator}
             gauges={gauges}
+            renderReviewInspector={(tracedBasin) => view === 'schematic' && inspecting && reviewed && (
+              <ReviewInspector
+                key={selected}
+                family={reviewed}
+                returnTo={selected}
+                traced={selected === tracedBasin}
+                modal={overlay}
+                plan={plan}
+                run={run}
+                inspect={focusRole}
+                openCatalog={() => setModal('Catalog methodology & sources')}
+                close={leave}
+              />
+            )}
           />
           {view === 'schematic' && active && (
             <Inspector
@@ -512,19 +526,6 @@ export default function App() {
               run={run}
               update={update}
               confirmOptOut={confirmOptOut}
-              openCatalog={() => setModal('Catalog methodology & sources')}
-              close={leave}
-            />
-          )}
-          {view === 'schematic' && inspecting && reviewed && (
-            <ReviewInspector
-              key={selected}
-              family={reviewed}
-              returnTo={selected}
-              modal={overlay}
-              plan={plan}
-              run={run}
-              inspect={focusRole}
               openCatalog={() => setModal('Catalog methodology & sources')}
               close={leave}
             />

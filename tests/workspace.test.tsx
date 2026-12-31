@@ -491,6 +491,27 @@ test.each([390, 1440])('repeated reviewers stay distinct and return focus at %i 
   expect(document.getElementById(repeat.id)?.getAttribute('aria-description')).toBe(repeat.getAttribute('aria-description'))
 })
 
+test.each([390, 1440])('a simulated reviewer only replaces the header of the basin reached at %i px', (width) => {
+  vi.stubGlobal('innerWidth', width)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
+  renderExample()
+  fireEvent.click(screen.getByText('Simulate a task'))
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Design a checkout page and review it before release.' } })
+  fireEvent.click(screen.getByLabelText(/Close Design & UI gate/))
+  const basins = [...document.querySelectorAll<HTMLElement>('.node.reviewer[id^="rev:anthropic"]')]
+  expect(basins).toHaveLength(2)
+  const names = basins.map((b) => b.querySelector('strong')!.textContent)
+  expect(names[0]).not.toBe(names[1])
+  for (const [i, basin] of basins.entries()) {
+    fireEvent.click(basin)
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.querySelector('.headline')?.textContent).toBe(names[i])
+    expect(within(inspector).getByLabelText('Review in this simulation').textContent).toContain(names[0])
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.activeElement).toBe(basin)
+  }
+})
+
 test('a reviewer that only a simulation reaches can be inspected', () => {
   saveSelection({
     ...DEFAULT_SELECTION,
