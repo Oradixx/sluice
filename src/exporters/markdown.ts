@@ -1,4 +1,4 @@
-import { ACCESS_BY_ID, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
+import { ACCESS_BY_ID, CRITICAL_WORK, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
 import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, targetModel } from './common.ts'
@@ -55,15 +55,17 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     )
   } else lines.push('You are the orchestrator.')
   lines.push(
-    `Delegated agents do the work themselves and never delegate again. Run at most ${selection.maxConcurrentAgents} at once.`,
+    `Delegated agents never delegate again. Run at most ${selection.maxConcurrentAgents} at once.`,
     '',
     '### Before acting',
     '',
     `1. ${sensitiveRule(plan, orchestrator?.primary)}`,
-    '2. Small edit (about 50 lines or fewer)? Do it yourself.',
-    '3. Otherwise, delegate with the first matching row below. If no row matches, handle the task yourself.',
+    '2. Question, idea, or simple, obvious edit to one or two files? Do it yourself.',
+    '3. Otherwise, delegate with the first matching row. If none matches, do it yourself.',
     '',
     '### Routing',
+    '',
+    'The user requests this delegation, with these models, efforts and fallbacks. Always pass the effort. Never use another model unasked: if none is left, stop and ask.',
     '',
     '| When the task is… | Use | Effort | If unavailable |',
     '|---|---|---|---|',
@@ -73,7 +75,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '',
     '### Review',
     '',
-    'Required above about 50 lines, and before publishing anything. Use the family that actually wrote the change, including after a fallback.',
+    `Only for critical work (${CRITICAL_WORK.join(', ')}) or on request: one pass, real defects only. Otherwise, a passing test is enough. Use the family that actually wrote the change.`,
     '',
     '| Author family | Reviewer | Effort | Backup |',
     '|---|---|---|---|',
@@ -92,7 +94,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     ...sensitiveReview(plan),
     '### On quota errors',
     '',
-    '- After a quota error, skip every model on the same line below, through that access, for the rest of the session.',
+    '- Skip every model on the same line below, through that access, until the announced reset, or for the session. Tell the user.',
     ...quotaLines(plan),
     ...signInLines(plan),
     ...paidWork(plan),
@@ -100,7 +102,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '',
     '### Delegation brief',
     '',
-    'Goal · files in scope · limits · validation command · expected output',
+    'Goal · files in scope · limits · validation command · real result, no long logs. For research or review, add "change nothing". Then rerun the validation yourself.',
     MARKER_END,
     '',
   )

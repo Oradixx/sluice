@@ -371,6 +371,19 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
     expect(run.steps.at(-1)).toMatchObject({ kind: 'blocked', role: 'review' })
   })
 
+  it('backs up a role with a quota that can hold its work', () => {
+    // Opus 5.5 rates higher, but complex work alone overloads the small Claude quota.
+    for (const other of ['claude-pro', 'chatgpt-plus']) {
+      const p = plan({ harness: 'generic', goal: 'coding', accessIds: ['google-ai-pro', other] })
+      for (const role of ['complex', 'coding']) {
+        expect(p.assignments.find((a) => a.role === role)!.fallbacks[0]!.route.id, `${other} ${role}`).toBe('google-ai-pro/gemini-4-neon')
+      }
+    }
+    // The bigger plan holds it, so the better fit keeps its place.
+    const ultra = plan({ harness: 'generic', goal: 'coding', accessIds: ['google-ai-ultra', 'claude-pro'] })
+    expect(ultra.assignments.find((a) => a.role === 'complex')!.fallbacks[0]!.route.id).toBe('google-ai-ultra/claude-opus-5-5')
+  })
+
   it('names each quota on its own line in the exported instructions', () => {
     const { content } = buildExportArtifacts(plan()).instructions
     const lines = content.split('### On quota errors')[1]!.split('\n').filter((l) => l.startsWith('- Google AI Pro'))
@@ -554,6 +567,22 @@ describe('simulator', () => {
     const plan = optimize(preset('balanced-team'))
     expect(simulate(plan, task, { primaryUnavailable: true })).toMatchObject({ status: 'completed', orchestrator: { id: 'claude-pro/claude-opus-5-5' } })
     expect(simulate(plan, task, { quotaExhausted: true })).toMatchObject({ status: 'blocked', orchestrator: null })
+  })
+
+  it('reviews only critical work, or what the user asks for, like the export', () => {
+    for (const { id, text } of SAMPLE_TASKS) {
+      const critical = ['concurrency-bug', 'announcement'].includes(id)
+      expect(simulate(plan, text).reviewNeeded, id).toBe(critical)
+      expect(simulate(plan, text, { reviewRequested: true }).steps.some((s) => s.kind === 'review'), id).toBe(true)
+    }
+    const run = simulate(plan, SAMPLE_TASKS.find((t) => t.id === 'add-feature')!.text)
+    expect(run).toMatchObject({ status: 'completed', reviewer: null })
+    expect(run.steps.map((s) => s.kind)).toEqual(['classify', 'execute', 'return'])
+    expect(run.steps.at(-1)!.detail).toContain('a passing test is enough')
+    // A missing reviewer blocks critical work only.
+    const alone = optimize(select({ accessIds: ['claude-max'], requireIndependentReview: true }))
+    expect(simulate(alone, '', {}, 'coding').status).toBe('completed')
+    expect(simulate(alone, '', { reviewRequested: true }, 'coding').status).toBe('blocked')
   })
 
   it('primaryUnavailable activates the fallback and changes the reviewer to match', () => {

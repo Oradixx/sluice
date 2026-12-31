@@ -20,11 +20,11 @@ import type {
   SimulationStep,
   TaskClassification,
 } from '../types.ts'
-import { classifyTask } from './classify.ts'
+import { classifyTask, looksCritical } from './classify.ts'
 
 const PAID = ' It is pay-per-use, so the orchestrator asks first.'
 
-export const NO_SCENARIO: SimulationScenario = { primaryUnavailable: false, quotaExhausted: false, sensitiveInput: false }
+export const NO_SCENARIO: SimulationScenario = { primaryUnavailable: false, quotaExhausted: false, sensitiveInput: false, reviewRequested: false }
 
 /**
  * Routing preview. It calls no model and spends no credits. It follows the same
@@ -42,13 +42,14 @@ export function simulate(
     ? { chosen: true, role: chosen, confidence: 'high', triaged: false, matchedTerms: [] }
     : classifyTask(task)
   const { role } = classification
+  const reviewNeeded = scenario.reviewRequested || looksCritical(task)
   const assignment = plan.assignments.find((a) => a.role === role)
   const orchestration = plan.assignments.find((a) => a.role === 'orchestrator')
   const steps: SimulationStep[] = []
   const add = (step: Omit<SimulationStep, 'index' | 'askFirst'> & { askFirst?: boolean }) =>
     steps.push({ index: steps.length + 1, askFirst: false, ...step })
   const result = (r: Partial<SimulationResult> & Pick<SimulationResult, 'status'>): SimulationResult => ({
-    task, scenario, classification, steps, orchestrator: null, author: null, reviewer: null,
+    task, scenario, classification, steps, orchestrator: null, author: null, reviewNeeded, reviewer: null,
     usedFallback: false, independentReview: false, ...r,
   })
 
@@ -128,7 +129,15 @@ export function simulate(
     detail: role === 'orchestrator' ? 'The orchestrator works directly, without delegating.' : `${ROLE_BY_ID[role].label} runs via ${routeLabel(author).split(' via ')[1]}.`,
   })
 
-  // 3. Another family reviews whoever actually wrote the work.
+  // 3. Another family reviews whoever actually wrote the work, if it is critical or the user asks.
+  if (!reviewNeeded) {
+    add({
+      kind: 'return', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null,
+      title: 'Orchestrator checks the result',
+      detail: 'Nothing here looks critical and nobody asked for a review, so a passing test is enough. It runs the validation again, then reports to the user.',
+    })
+    return result({ status: 'completed', orchestrator, author, usedFallback })
+  }
   const listedFor = (f: Route['family']) => plan.review.find((r) => r.authorFamily === f)?.reviewers ?? []
   const reviewers = (scenario.sensitiveInput ? protectedReviewers(plan, author.family) : listedFor(author.family)).filter(usable)
   const independent = reviewers.find((r) => r.family !== author.family)
@@ -159,7 +168,7 @@ export function simulate(
   add({
     kind: 'return', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null,
     title: 'Orchestrator receives the result',
-    detail: 'It handles the review remarks, then reports to the user.',
+    detail: 'It handles the review remarks, runs the validation again, then reports to the user.',
   })
   return result({ status: 'completed', orchestrator, author, reviewer, usedFallback, independentReview: Boolean(independent) })
 }
@@ -183,6 +192,6 @@ function candidateRoutes(a: Assignment, { sensitiveInput }: SimulationScenario):
 
 function whySkipped(primary: Route, scenario: SimulationScenario, protectedIds: Set<string>): string {
   if (scenario.sensitiveInput && !protectedIds.has(primary.id)) return `${routeLabel(primary)} is not cleared for sensitive data.`
-  if (scenario.quotaExhausted) return `${poolLabel(primary.pool)} is out of quota, so every route on it is skipped.`
+  if (scenario.quotaExhausted) return `${poolLabel(primary.pool)} is out of quota, so every route on it is skipped until the reset, and the user is told.`
   return `${routeLabel(primary)} is unavailable.`
 }

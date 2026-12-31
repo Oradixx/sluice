@@ -219,9 +219,9 @@ describe('6. the simulator follows the exported review rules', () => {
   it('keeps review available when the primary quota is exhausted', () => {
     const plan = optimize(select({ accessIds: ['deepseek-api', 'google-ai-pro'] }))
     for (const { text } of SAMPLE_TASKS) {
-      const run = simulate(plan, text, { quotaExhausted: true })
+      const run = simulate(plan, text, { quotaExhausted: true, reviewRequested: true })
       expect(run.status, text).not.toBe('blocked')
-      expect(run.reviewer, text).toBeDefined()
+      expect(run.reviewer, text).not.toBeNull()
     }
   })
 
@@ -246,7 +246,7 @@ describe('6. the simulator follows the exported review rules', () => {
       }))
       const review = buildExportArtifacts(plan).instructions.content.split('### Review')[1]!.split('### On quota')[0]!
       for (const scenario of SCENARIOS) {
-        const { author, reviewer } = simulate(plan, random.pick(SAMPLE_TASKS).text, scenario)
+        const { author, reviewer } = simulate(plan, random.pick(SAMPLE_TASKS).text, { ...scenario, reviewRequested: true })
         if (!author || !reviewer) continue
         const listed = scenario.sensitiveInput ? protectedReviewers(plan, author.family) : plan.review.find((r) => r.authorFamily === author.family)!.reviewers
         expect(listed.map((r) => r.id)).toContain(reviewer.id)

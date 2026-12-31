@@ -28,8 +28,8 @@ const FILTER_LABEL: Record<ExclusionReason['kind'], string> = {
   privacy: 'privacy setting', budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
 }
 
-/** Roles that change files, so the review rules apply to nearly all of their work. */
-const REVIEWED_ROLES: RoleId[] = ['coding', 'complex', 'design', 'architecture']
+/** Roles whose work is mostly critical, so the plan reviews nearly all of it. */
+const REVIEWED_ROLES: RoleId[] = ['complex', 'architecture']
 /** Quota that a review uses, compared with writing the change. An estimate: nobody publishes it. */
 const REVIEW_SHARE = 0.5
 

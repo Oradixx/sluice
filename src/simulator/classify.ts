@@ -40,14 +40,27 @@ const TERMS: Record<SpecialistId, Record<string, number>> = {
   },
 }
 
+/** Clues for `CRITICAL_WORK`, or for a review that the user asks for. */
+const REVIEW_TERMS = [
+  'security', 'vulnerability', 'password', 'data loss', 'data format', 'migration', 'migrate', 'backup',
+  'race condition', 'concurrency', 'concurrent', 'deadlock', 'publish', 'release', 'announcement', 'announcing', 'review',
+]
+
 const MIN_SCORE = 3
 
 const escape = (term: string): string => term.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')
 /** "rename" also matches "renaming", which drops the final "e". */
 const inflected = (term: string): string => (term.endsWith('e') ? `${escape(term.slice(0, -1))}(?:e|es|ed|ing)` : `${escape(term)}(?:s|es|ed|ing)?`)
+const wholeWord = (term: string): RegExp => new RegExp(`(?<![a-z0-9])${inflected(term)}(?![a-z0-9])`)
 const RULES = ROUTING_ORDER.flatMap((role) =>
-  Object.entries(TERMS[role]).map(([term, weight]) => ({ role, term, weight, pattern: new RegExp(`(?<![a-z0-9])${inflected(term)}(?![a-z0-9])`) })),
+  Object.entries(TERMS[role]).map(([term, weight]) => ({ role, term, weight, pattern: wholeWord(term) })),
 )
+const REVIEW_PATTERNS = REVIEW_TERMS.map(wholeWord)
+
+const normalize = (task: string): string => task.toLowerCase().replace(/\s+/g, ' ')
+
+/** Only a guess, like the type of work: your agent judges the task itself. */
+export const looksCritical = (task: string): boolean => REVIEW_PATTERNS.some((p) => p.test(normalize(task)))
 
 /**
  * The strongest single clue wins, then the total: generic words such as "fix" and "bug" add
@@ -55,7 +68,7 @@ const RULES = ROUTING_ORDER.flatMap((role) =>
  * like the first matching row of the exported table.
  */
 export function classifyTask(task: string): TaskClassification {
-  const text = task.toLowerCase().replace(/\s+/g, ' ')
+  const text = normalize(task)
   const matches: MatchedTerm[] = RULES.filter((rule) => rule.pattern.test(text)).map(({ term, role, weight }) => ({ term, role, weight }))
 
   const scores = ROUTING_ORDER.map((role) => {
