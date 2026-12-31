@@ -405,6 +405,7 @@ export default function App() {
             aria-label="Reset"
             title="Reset"
             onClick={() => {
+              leave()
               setDraft(undefined)
               dispatch({ patch: DEFAULT_SELECTION, example: true, label: 'Example restored' })
             }}

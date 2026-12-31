@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from '../src/App'
 import { modelLabel, optimize } from '../src/engine'
 import { encodeSelection, saveSelection, loadSelection } from '../src/state'
-import { DEFAULT_SELECTION } from '../src/catalog'
+import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
 
 afterEach(() => {
   cleanup()
@@ -198,6 +198,22 @@ test('Reset restores the example instead of saving it as a personal setup', () =
   fireEvent.click(screen.getByLabelText('Undo'))
   expect(loadSelection()?.privacy).toBe('local-only')
   view.unmount()
+})
+
+test('Reset closes the inspector when a repeated basin disappears', () => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  saveSelection(PRESETS.find((p) => p.id === 'research-desk')!.selection)
+  render(<App />)
+  const repeat = document.getElementById('rev:anthropic:2')!
+  fireEvent.click(repeat)
+  expect(screen.getByLabelText('Route inspector')).toBeTruthy()
+  const reset = screen.getByLabelText('Reset')
+  reset.focus()
+  fireEvent.click(reset)
+  expect(document.getElementById(repeat.id)).toBeNull()
+  expect(screen.queryByLabelText('Route inspector')).toBeNull()
+  expect(document.activeElement).toBe(reset)
 })
 
 test('the simulator sends any task to the chosen type of work', () => {
