@@ -1,5 +1,5 @@
 import { ACCESS_BY_ID, CRITICAL_WORK, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
-import { accessLabel, asksFirst, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
+import { accessLabel, asksFirst, effortOn, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
@@ -50,7 +50,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     // The main session runs a model from the harness's own picker, never one of these routes.
     const [first, ...others] = [
       `\`${targetModel(orchestrator.primary, plan)}\` at \`${orchestrator.effort}\` effort`,
-      ...orchestrator.fallbacks.map((f) => `\`${targetModel(f.route, plan)}\`${f.effort === orchestrator.effort ? '' : ` at \`${f.effort}\``}`),
+      ...orchestrator.fallbacks.map((f) => `\`${targetModel(f.route, plan)}\` at \`${f.effort}\``),
     ]
     lines.push(
       `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}.`,
@@ -134,11 +134,11 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     }))
     if (rows.every(({ listed, cleared }) => listed.map((r) => r.id).join() === cleared.map((r) => r.id).join())) return []
     return [
-      'For sensitive data, use these reviewers instead of the table, at the same effort:',
+      'For sensitive data, use these reviewers instead of the table:',
       '',
       ...rows.map(({ family, listed, cleared }) => {
         const reviewers = cleared.map(
-          (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)}${r.family === family ? ' (same family: use a fresh context)' : ''}`,
+          (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? ' (same family: use a fresh context)' : ''}`,
         )
         return `- ${familyLabel(family)} work: ${[...reviewers, 'ask the user to review'].join(', then ')}`
       }),

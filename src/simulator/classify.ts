@@ -46,7 +46,7 @@ const TERMS: Record<'orchestrator' | SpecialistId, Record<string, number>> = {
 
 /** Clues for `CRITICAL_WORK`, or for a review that the user asks for. */
 const REVIEW_TERMS = [
-  'security', 'vulnerability', 'password', 'data loss', 'data format', 'migration', 'migrate', 'backup',
+  'security', 'vulnerability', 'vulnerabilities', 'vulnerable', 'password', 'data loss', 'data format', 'migration', 'migrate', 'backup', 'back up', 'backed up', 'backing up',
   'race condition', 'concurrency', 'concurrent', 'deadlock', 'publish', 'release', 'announcement', 'announcing', 'review',
 ]
 
@@ -66,7 +66,11 @@ const REVIEW_PATTERNS = REVIEW_TERMS.map(wholeWord)
 const normalize = (task: string): string => task.toLowerCase().replace(/\s+/g, ' ')
 
 /** Only a guess, like the type of work: your agent judges the task itself. */
-export const looksCritical = (task: string): boolean => REVIEW_PATTERNS.some((p) => p.test(normalize(task)))
+export const looksCritical = (task: string): boolean => {
+  // "data-loss" counts as "data loss".
+  const text = normalize(task.replace(/-/g, ' '))
+  return REVIEW_PATTERNS.some((p) => p.test(text))
+}
 
 /**
  * The strongest single clue wins, then the total: generic words such as "fix" and "bug" add

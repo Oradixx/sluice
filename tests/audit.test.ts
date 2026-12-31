@@ -56,6 +56,11 @@ describe('a harness that sends every request through its own servers', () => {
     expect(line({ privacy: 'no-training', trainingOptOutIds: [...accessIds, 'cursor'] })).toContain('Keep Privacy Mode on.')
   })
 
+  it('gives each model of the picker its effort', () => {
+    const { content } = exported({ harness: 'cursor', accessIds: ['chatgpt-plus', 'deepseek-api'] }).instructions
+    expect(content).toContain('select the closest match to `gpt-6.3-astra` at `medium` effort, or else `gpt-6.2-sol` at `medium`, or else `deepseek/deepseek-flash` at `high`.')
+  })
+
   it('does not count its own session as one of the accounts of the user', () => {
     const p = plan({ harness: 'cursor', goal: 'coding', accessIds: ['claude-pro', 'anthropic-api', 'openai-api'] })
     // The picker reference comes from the API, while every delegated role runs on the plan.
@@ -277,6 +282,10 @@ describe('the task simulator', () => {
     ['Why is there a race condition here?', 'complex'],
   ])('lets the strongest clue win: %s', (text, role) => {
     expect(classifyTask(text).role).toBe(role)
+  })
+
+  it.each(['Back up the production database', 'Prevent data-loss on sync', 'Fix the vulnerabilities in the parser', 'Patch a race-condition'])('sees critical work: %s', (text) => {
+    expect(simulate(plan({}), text).reviewNeeded).toBe(true)
   })
 
   it('follows the type of work that the user chose, whatever the text says', () => {
