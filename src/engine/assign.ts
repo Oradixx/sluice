@@ -11,6 +11,12 @@ export const CLOSE_CALL_POINTS = 250
 /** Drain and capacity are stored ×10, so dividing by 25 equals 4 × overload². */
 const OVERLOAD_DIVISOR = 25
 
+/** Plan points lost when a quota carries more than it holds. */
+export function overloadOf(units: number, capacity: number): number {
+  const over = units - capacity
+  return over > 0 ? Math.floor((over * over) / OVERLOAD_DIVISOR) : 0
+}
+
 export interface RoleCandidates {
   role: AuthorRoleId
   /** Passed the hard filters. */
@@ -99,10 +105,7 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
   const poolIndex = active.map((s) => s.routes.map((r) => pools.indexOf(r.pool)))
   const forced = active.map((s) => s.routes.map(() => -Infinity))
   const current = active.map(() => 0)
-  const overload = (p: number, units: number): number => {
-    const over = units - capacity[p]!
-    return over > 0 ? Math.floor((over * over) / OVERLOAD_DIVISOR) : 0
-  }
+  const overload = (p: number, units: number): number => overloadOf(units, capacity[p]!)
   /**
    * Value minus the overload that the route causes alone. The penalty is convex, so a
    * shared pool never costs less than the sum of these: the bounds below stay exact.

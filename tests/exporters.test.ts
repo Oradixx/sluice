@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { HARNESSES, PRESETS } from '../src/catalog/index.ts'
+import { DEFAULT_SELECTION, HARNESSES, PRESETS } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts, buildZip, getSetupPrompt } from '../src/exporters/index.ts'
 import type { HarnessId, UserSelection } from '../src/types.ts'
@@ -39,6 +39,30 @@ describe('instructions', () => {
     expect(content).toContain('This session is not cleared')
     expect(content).not.toMatch(/\d\/5|score|points|undefined|null|NaN/i)
     expect(content.length).toBeLessThan(6000)
+  })
+
+  it('apply the same working rules in every harness', () => {
+    for (const { instructions } of everyExport) {
+      const { content } = instructions
+      expect(content).not.toContain('50 lines')
+      expect(content).toContain('Question, idea, or simple, obvious edit to one or two files? Do it yourself.')
+      // Some agents refuse to delegate or to change model unless the user asked for it.
+      expect(content).toMatch(/The user requests this delegation, with these models, efforts and fallbacks\. Always pass the effort.*\. Never use another model unasked: if none is left, stop and ask\./)
+      expect(content).not.toContain('second pass')
+      expect(content).toContain('Only for critical work (security, data loss, backups, concurrency, public release) or on request: one pass, real defects only. Otherwise, a passing test is enough.')
+      expect(content).toContain('until the announced reset, or for the session. Tell the user.')
+      expect(content).toContain('real result, no long logs. For research or review, add "change nothing". Then rerun the validation yourself.')
+    }
+  })
+
+  it('name the effort option of every instance, because backups show only what differs', () => {
+    const { content } = artifacts({ harness: 't3-code', accessIds: stack }).instructions
+    expect(content).toContain('Always pass the effort (`reasoningEffort` for `codex`, `thought_level` for `antigravity`, `effort` for `claudeAgent`).')
+  })
+
+  it('stay short, because every session loads them', () => {
+    // 10% above the 3,836 bytes of the default file before these rules.
+    expect(new TextEncoder().encode(buildExportArtifacts(optimize(DEFAULT_SELECTION)).instructions.content).length).toBeLessThanOrEqual(4219)
   })
 
   it('keep tables well formed', () => {
@@ -130,6 +154,17 @@ describe('setup skill', () => {
     expect(open.every((f) => f.content.includes('mode: subagent'))).toBe(true)
   })
 
+  it('gives agent files the rules of the delegation brief', () => {
+    const { files } = artifacts({ harness: 'claude-code', accessIds: ['claude-max'] })
+    const body = (name: string) => files.find((f) => f.path.endsWith(`/${name}.md`))!.content
+    expect(body('sluice-coding')).toContain('report its real result, without long logs')
+    expect(body('sluice-coding')).not.toContain('Do not change any file')
+    expect(body('sluice-research')).toContain('- Do not change any file. Cite your sources.')
+    const review = files.find((f) => f.path.includes('/sluice-review-'))!.content
+    expect(review).toContain('Report real defects only, not style')
+    expect(review).toContain('Use for reviewing critical work, reviewing on request.')
+  })
+
   it('names in the routing table match the generated agent files', () => {
     for (const { instructions, files } of everyExport) {
       const names = new Set(files.filter((f) => f.path.includes('/agents/')).map((f) => f.path.split('/').at(-1)!.replace('.md', '')))
@@ -146,6 +181,12 @@ describe('JSON', () => {
     expect(data.roles.map((r: { role: string; primary: { model: string } }) => [r.role, r.primary.model])).toEqual(
       plan.assignments.map((a) => [a.role, a.primary.modelId]),
     )
+    expect(data.rules).toEqual({
+      delegation: 'requested-by-user',
+      otherModels: 'ask-user',
+      review: { when: ['on request', 'security', 'data loss', 'backups', 'concurrency', 'public release'], passes: 1, otherwise: 'passing-test' },
+      onQuotaError: 'skip-quota-pool-until-reset',
+    })
     expect(data.roles[0].primary).toMatchObject({ instance: 'codex', effortOption: 'reasoningEffort', effort: 'medium' })
   })
 })
@@ -207,7 +248,7 @@ describe('a real installation', () => {
     const agents = bundle('claude-code').files.filter((f) => f.path.includes('/agents/'))
     expect(agents).toHaveLength(8)
     for (const { path, content } of agents) {
-      expect(content, path).toContain(`disallowedTools: ${path.includes('sluice-review-') ? 'Write, Edit, NotebookEdit, Agent' : 'Agent'}\n`)
+      expect(content, path).toContain(`disallowedTools: ${/sluice-(review|research)/.test(path) ? 'Write, Edit, NotebookEdit, Agent' : 'Agent'}\n`)
     }
   })
 

@@ -498,8 +498,8 @@ describe('table geometry', () => {
     expect(map.gates.orchestrator.x).toBeLessThan(source.x0)
     expect(map.edges['review:orchestrator']).toBeUndefined()
     for (const [scenario, edge] of [
-      [{}, 'review:orchestrator'],
-      [{ primaryUnavailable: true }, 'fallback-review:orchestrator'],
+      [{ reviewRequested: true }, 'review:orchestrator'],
+      [{ primaryUnavailable: true, reviewRequested: true }, 'fallback-review:orchestrator'],
     ] as const) {
       const run = simulate(plan, direct, scenario)
       expect(run.classification.role).toBe('orchestrator')

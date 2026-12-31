@@ -56,6 +56,11 @@ describe('a harness that sends every request through its own servers', () => {
     expect(line({ privacy: 'no-training', trainingOptOutIds: [...accessIds, 'cursor'] })).toContain('Keep Privacy Mode on.')
   })
 
+  it('gives each model of the picker its effort', () => {
+    const { content } = exported({ harness: 'cursor', accessIds: ['chatgpt-plus', 'deepseek-api'] }).instructions
+    expect(content).toContain('select the closest match to `gpt-6.3-astra` at `medium` effort, or else `gpt-6.2-sol` at `medium`, or else `deepseek/deepseek-flash` at `high`.')
+  })
+
   it('does not count its own session as one of the accounts of the user', () => {
     const p = plan({ harness: 'cursor', goal: 'coding', accessIds: ['claude-pro', 'anthropic-api', 'openai-api'] })
     // The picker reference comes from the API, while every delegated role runs on the plan.
@@ -130,11 +135,17 @@ describe('quotas', () => {
   })
 
   it('count the reviews', () => {
-    const p = optimize(PRESETS.find((x) => x.id === 'balanced-team')!.selection)
+    // Opus reviews what Astra writes on complex and architecture work, which is mostly critical.
+    const p = plan({ accessIds: ['claude-pro', 'chatgpt-plus'], pinnedRoutes: { orchestrator: 'claude-pro/claude-opus-5-6', complex: 'chatgpt-plus/gpt-6.3-astra', architecture: 'chatgpt-plus/gpt-6.3-astra', design: 'claude-pro/claude-opus-5-6', coding: 'claude-pro/claude-sonnet-5-6', writing: 'claude-pro/claude-sonnet-5-6', research: 'chatgpt-plus/gpt-6.2-sol', mechanical: 'chatgpt-plus/gpt-6.1-terra' } })
     const drainOf = (r: { accessId: string; modelId: string }) => ACCESS_BY_ID.get(r.accessId)!.models.find((m) => m.modelId === r.modelId)!.drain
     const written = p.assignments.filter((a) => a.primary.pool === 'claude-pro').reduce((sum, a) => sum + ROLE_BY_ID[a.role].volume * drainOf(a.primary), 0)
     expect(written).toBeLessThanOrEqual(ACCESS_BY_ID.get('claude-pro')!.capacity!)
     expect(warning(p, 'POOL_OVERCOMMITTED')).toMatchObject({ roles: expect.arrayContaining(['review']), message: expect.stringContaining('Claude Pro') })
+  })
+
+  it('do not count reviews of work that a passing test settles', () => {
+    // Opus is the reviewer of Sol and Astra here, but standard coding and design rarely need it.
+    expect(warning(optimize(PRESETS.find((x) => x.id === 'balanced-team')!.selection), 'POOL_OVERCOMMITTED')).toBeUndefined()
   })
 })
 
@@ -190,13 +201,20 @@ describe('an outage of one model', () => {
     expect(layoutGraph(p, simulate(p, '', { quotaExhausted: true }, 'complex')).nodes.find((n) => n.id === 'fallback:complex')).toMatchObject({ route: weak, outageOnly: false })
   })
 
-  it('says which plan lists no equivalent backup, without denying that one exists', () => {
-    // Two included backups, good enough for a balanced budget, come before a stronger paid one.
+  it('never lets two weak included backups hide an equivalent paid one', () => {
     const p = plan({ accessIds: ['anthropic-api', 'antigravity-free', 'copilot-pro', 'openai-api'] })
-    const complex = p.assignments.find((a) => a.role === 'complex')!
-    expect(complex.fallbacks.some((f) => !f.sameQuota && !f.degraded)).toBe(false)
-    expect(complex.alternatives.some((x) => x.route.accessId === 'openai-api')).toBe(true)
-    const w = warning(p, 'NO_FALLBACK')!
+    for (const role of ['complex', 'architecture']) {
+      // The included backup still comes first, because it costs nothing more.
+      expect(p.assignments.find((a) => a.role === role)!.fallbacks, role).toMatchObject([
+        { degraded: true, askFirst: false, sameQuota: false, route: { accessId: 'copilot-pro' } },
+        { degraded: false, askFirst: true, sameQuota: false, route: { id: 'openai-api/gpt-6.3-astra' } },
+      ])
+    }
+    expect(warning(p, 'NO_FALLBACK')).toBeUndefined()
+    // Nothing to reserve when no stronger route exists elsewhere.
+    const none = plan({ accessIds: ['anthropic-api', 'antigravity-free', 'copilot-pro'] })
+    expect(none.assignments.find((a) => a.role === 'complex')!.fallbacks.map((f) => f.route.accessId)).toEqual(['anthropic-api', 'copilot-pro', 'antigravity-free'])
+    const w = warning(none, 'NO_FALLBACK')!
     expect(w.roles).toContain('complex')
     expect(w.message).toMatch(/^This plan lists no equivalent fallback in another quota for /)
   })
@@ -206,7 +224,7 @@ describe('an outage of one model', () => {
     const row = instructions.content.split('\n').find((l) => l.includes('`sluice-complex`'))!
     expect(row).toMatch(/`sluice-complex-fallback-1` .*\(same quota: only if the model itself is down\), then .*muse-glimmer.*\(.*weaker\)/)
     const agent = files.find((f) => f.path.endsWith('sluice-complex-fallback-1.md'))!.content
-    expect(agent).toContain('Only when the model of `sluice-complex` is down. It shares the same quota, so never use it after a quota error.')
+    expect(agent).toContain('Only when the model of `sluice-complex` is down. It shares the same quota, so never use it while that quota is empty.')
     const role = JSON.parse(json.content).roles.find((r: { role: string }) => r.role === 'complex')
     expect(role.fallbacks.map((f: { sameQuota: boolean }) => f.sameQuota)).toEqual([true, false])
   })
@@ -223,7 +241,7 @@ describe('an outage of one model', () => {
     for (let n = 0; n < 400; n++) {
       const accessIds = random.sample(ACCESSES.filter((a) => a.trainsOnData === 'no' || a.trainsOnData === 'opt-out').map((a) => a.id), random.pick([2, 3, 4]))
       const p = plan({ harness: random.pick(HARNESSES).id, goal: random.pick(GOALS).id, accessIds, trainingOptOutIds: accessIds })
-      const scenario = { primaryUnavailable: random.chance(0.5), quotaExhausted: random.chance(0.5) }
+      const scenario = { primaryUnavailable: random.chance(0.5), quotaExhausted: random.chance(0.5), reviewRequested: true }
       const { text } = random.pick(SAMPLE_TASKS)
       const usual = simulate(p, text, scenario)
       if (usual.status !== 'completed') continue
@@ -256,9 +274,18 @@ describe('the task simulator', () => {
     ['Fix an API endpoint bug with unknown root cause', 'complex'],
     ['Renaming all variables', 'mechanical'],
     ['Write a function that parses CSV files', 'coding'],
-    ['Fix a typo in the README', 'mechanical'],
+    ['Rename a variable everywhere and fix the typos', 'mechanical'],
+    // The exported rules keep questions, ideas and obvious edits with the orchestrator.
+    ['Fix a typo in the README', 'orchestrator'],
+    ['How does this function work?', 'orchestrator'],
+    ['Give me ideas for the checkout UI', 'orchestrator'],
+    ['Why is there a race condition here?', 'complex'],
   ])('lets the strongest clue win: %s', (text, role) => {
     expect(classifyTask(text).role).toBe(role)
+  })
+
+  it.each(['Back up the production database', 'Prevent data-loss on sync', 'Fix the vulnerabilities in the parser', 'Patch a race-condition'])('sees critical work: %s', (text) => {
+    expect(simulate(plan({}), text).reviewNeeded).toBe(true)
   })
 
   it('follows the type of work that the user chose, whatever the text says', () => {
@@ -338,9 +365,11 @@ describe('share links', () => {
 describe('a paid backup reviewer', () => {
   it('asks first in the simulator whenever the exported table says so', () => {
     const p = plan({ accessIds: ['chatgpt-plus', 'deepseek-api', 'mistral-api'] })
-    const run = simulate(p, '', { quotaExhausted: true }, 'coding')
+    const run = simulate(p, '', { quotaExhausted: true, reviewRequested: true }, 'coding')
     expect(run).toMatchObject({ author: { accessId: 'deepseek-api' }, reviewer: { accessId: 'mistral-api' } })
     expect(p.review.find((r) => r.authorFamily === 'deepseek')!.reviewers[0]!.id).not.toBe(run.reviewer!.id)
     expect(run.steps.find((s) => s.kind === 'review')!.askFirst).toBe(true)
+    const review = JSON.parse(buildExportArtifacts(p).json.content).review.find((r: { authorFamily: string }) => r.authorFamily === 'deepseek')
+    expect(review.reviewers.map((r: { askFirst: boolean }) => r.askFirst)).toEqual([false, true])
   })
 })

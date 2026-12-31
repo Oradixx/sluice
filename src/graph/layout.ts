@@ -169,9 +169,11 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
     )
 
     const review = entryFor(assignment.primary.family)
-    const reviewer = simulated ? simulated.reviewer : (review?.reviewers[0] ?? null)
-    const reviewState: GraphNodeState = simulated
-      ? simulated.independentReview ? 'assigned' : simulated.reviewer ? 'same-family' : 'blocked'
+    // Without a review in this run, the lane keeps showing the planned one.
+    const reviewed = simulated?.reviewNeeded ? simulated : undefined
+    const reviewer = reviewed ? reviewed.reviewer : (review?.reviewers[0] ?? null)
+    const reviewState: GraphNodeState = reviewed
+      ? reviewed.independentReview ? 'assigned' : reviewed.reviewer ? 'same-family' : 'blocked'
       : REVIEW_STATE[review?.status ?? 'none']
     nodes.push(node({ id: reviewerNode(role), kind: 'reviewer', state: reviewState, route: reviewer, effort: reviewer ? effortOn(plan, reviewer, 'review') : null }, REVIEW))
     edges.push(
@@ -226,7 +228,7 @@ export function layoutGraph(plan: OrchestrationPlan, simulation?: SimulationResu
         from: fallbackNode(role),
         to: reviewerNode(role),
         visibility: 'on-demand',
-        reviewerRouteId: (simulated?.usedFallback ? simulated.reviewer : entryFor(fallback.family)?.reviewers[0])?.id ?? null,
+        reviewerRouteId: (reviewed?.usedFallback ? reviewed.reviewer : entryFor(fallback.family)?.reviewers[0])?.id ?? null,
         path: roundedPath([[FALLBACKS.x, center - PORT_OFFSET], [right(REVIEW), center - PORT_OFFSET]]),
       }),
     )

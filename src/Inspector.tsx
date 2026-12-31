@@ -267,7 +267,7 @@ export function Inspector({
   const runner = a?.alternatives.find((x) => x.closeCall) ?? a?.alternatives[0]
   const simulated = run?.classification.role === n.role ? run : undefined
   // The plan's reviewer belongs to the primary. A run may use another one.
-  const replanned = !!simulated && (simulated.usedFallback || simulated.reviewer?.id !== planned?.reviewers[0]?.id)
+  const replanned = !!simulated?.reviewNeeded && (simulated.usedFallback || simulated.reviewer?.id !== planned?.reviewers[0]?.id)
   const forBackup = n.kind === 'fallback' && !!route && !replanned
   const review = forBackup ? reviewOf(route) : planned
   const optOuts = pendingOptOuts(s).filter(
@@ -492,7 +492,7 @@ function Running({ run, plan, primary }: { run: SimulationResult; plan: Orchestr
             {reroute && <p>{reroute.detail}</p>}
           </>,
         )}
-        {row('Reviewing model', run.reviewer, 'No reviewer available', review?.askFirst && approval)}
+        {row('Reviewing model', run.reviewer, run.reviewNeeded ? 'No reviewer available' : 'Not needed: a passing test is enough', review?.askFirst && approval)}
       </dl>
       {blocked && (
         <p className="alert">

@@ -1,4 +1,5 @@
-import { HARNESS_BY_ID } from '../catalog/index.ts'
+import { CRITICAL_WORK, HARNESS_BY_ID } from '../catalog/index.ts'
+import { asksFirst } from '../engine/index.ts'
 import type { Effort, OrchestrationPlan, Route } from '../types.ts'
 import { ruleOf, targetModel } from './common.ts'
 
@@ -44,12 +45,18 @@ export function buildJson(plan: OrchestrationPlan): string {
       primary: target(a.primary, a.effort),
       fallbacks: a.fallbacks.map((f) => ({ ...target(f.route, f.effort), askFirst: f.askFirst, degraded: f.degraded, sameQuota: f.sameQuota })),
     })),
+    rules: {
+      delegation: 'requested-by-user',
+      otherModels: 'ask-user',
+      review: { when: ['on request', ...CRITICAL_WORK], passes: 1, otherwise: 'passing-test' },
+      onQuotaError: 'skip-quota-pool-until-reset',
+    },
     uncoveredRoles: plan.uncovered.map((u) => u.role),
     review: plan.review.map((r) => ({
       authorFamily: r.authorFamily,
       independent: r.independent,
       status: r.status,
-      reviewers: r.reviewers.map((route) => target(route, r.effort)),
+      reviewers: r.reviewers.map((route, i) => ({ ...target(route, r.effort), askFirst: i > 0 && asksFirst(route, selection) })),
     })),
     protectedLane: plan.protectedLane.map((route) => target(route)),
     warnings: diagnostics.warnings.map(({ code, severity, roles }) => ({ code, severity, roles })),
