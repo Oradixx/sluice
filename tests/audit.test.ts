@@ -190,6 +190,17 @@ describe('an outage of one model', () => {
     expect(layoutGraph(p, simulate(p, '', { quotaExhausted: true }, 'complex')).nodes.find((n) => n.id === 'fallback:complex')).toMatchObject({ route: weak, outageOnly: false })
   })
 
+  it('says which plan lists no equivalent backup, without denying that one exists', () => {
+    // Two included backups, good enough for a balanced budget, come before a stronger paid one.
+    const p = plan({ accessIds: ['anthropic-api', 'antigravity-free', 'copilot-pro', 'openai-api'] })
+    const complex = p.assignments.find((a) => a.role === 'complex')!
+    expect(complex.fallbacks.some((f) => !f.sameQuota && !f.degraded)).toBe(false)
+    expect(complex.alternatives.some((x) => x.route.accessId === 'openai-api')).toBe(true)
+    const w = warning(p, 'NO_FALLBACK')!
+    expect(w.roles).toContain('complex')
+    expect(w.message).toMatch(/^This plan lists no equivalent fallback in another quota for /)
+  })
+
   it('is told apart from an empty quota in the exported files', () => {
     const { files, instructions, json } = exported({ harness: 'claude-code', accessIds: ['claude-max', 'local-muse-glimmer'] })
     const row = instructions.content.split('\n').find((l) => l.includes('`sluice-complex`'))!
@@ -321,5 +332,15 @@ describe('share links', () => {
     const saved = select({ budget: 'performance', accessIds: ['claude-pro'], customModels: [option, free] })
     const store = { getItem: () => JSON.stringify(saved), setItem: () => {}, removeItem: () => {} }
     expect(loadSelection(store)).toEqual({ ...saved, customModels: [free] })
+  })
+})
+
+describe('a paid backup reviewer', () => {
+  it('asks first in the simulator whenever the exported table says so', () => {
+    const p = plan({ accessIds: ['chatgpt-plus', 'deepseek-api', 'mistral-api'] })
+    const run = simulate(p, '', { quotaExhausted: true }, 'coding')
+    expect(run).toMatchObject({ author: { accessId: 'deepseek-api' }, reviewer: { accessId: 'mistral-api' } })
+    expect(p.review.find((r) => r.authorFamily === 'deepseek')!.reviewers[0]!.id).not.toBe(run.reviewer!.id)
+    expect(run.steps.find((s) => s.kind === 'review')!.askFirst).toBe(true)
   })
 })

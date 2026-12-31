@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../src/App'
-import { optimize } from '../src/engine'
+import { modelLabel, optimize } from '../src/engine'
 import { encodeSelection, saveSelection, loadSelection } from '../src/state'
 import { DEFAULT_SELECTION } from '../src/catalog'
 
@@ -502,4 +502,17 @@ test('a reviewer that only a simulation reaches can be inspected', () => {
   expect(inspector.textContent).not.toContain('Planned review')
   expect(inspector.textContent).not.toContain('Roles that reach this basin')
   expect(inspector.textContent).not.toContain('Nothing in your stack')
+})
+
+test('the inspector of a backup shows who reviews that backup, not the primary', () => {
+  const selection = { ...DEFAULT_SELECTION, harness: 'opencode' as const, accessIds: ['copilot-pro-plus', 'local-muse-glimmer'] }
+  const plan = optimize(selection)
+  const backup = plan.assignments.find((a) => a.role === 'complex')!.fallbacks[0]!.route
+  const reviewer = plan.review.find((r) => r.authorFamily === backup.family)!.reviewers[0]!
+  expect(reviewer.family).not.toBe(backup.family)
+  saveSelection(selection)
+  render(<App />)
+  fireEvent.click(document.getElementById('fallback:complex')!)
+  const heading = screen.getByText(/^Review if this backup writes/)
+  expect(heading.nextElementSibling!.textContent).toContain(modelLabel(reviewer))
 })

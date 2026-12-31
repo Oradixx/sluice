@@ -160,7 +160,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       code: 'NO_FALLBACK',
       severity: 'warning',
       roles: exposed,
-      message: `${roleNames(exposed)} ${exposed.length === 1 ? 'has' : 'have'} no equivalent fallback in another quota.`,
+      message: `This plan lists no equivalent fallback in another quota for ${roleNames(exposed)}.`,
       remedy: 'Add another access, so that one exhausted quota does not stop the work.',
     })
   }
