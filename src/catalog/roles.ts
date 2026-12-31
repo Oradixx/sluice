@@ -77,13 +77,16 @@ export const ROLES: OrchestrationRole[] = [
     id: 'review',
     label: 'Independent review',
     description: 'Checks work written by another model family.',
-    triggers: ['reviewing a change before it ships'],
+    triggers: ['reviewing critical work', 'reviewing on request'],
     weights: weights(45, 40, 10, 0, 0, 5, 0),
     minContext: 64_000, floorSlack: 1500, enough: 5, volume: 0, baseEffort: 'high',
   },
 ]
 
 export const ROLE_BY_ID = Object.fromEntries(ROLES.map((r) => [r.id, r])) as Record<RoleId, OrchestrationRole>
+
+/** Work that needs a review. For the rest, a passing test is enough. Shared by the exports and the simulator. */
+export const CRITICAL_WORK = ['security', 'data loss', 'backups', 'concurrency', 'public release']
 
 /** Specific work comes before general work, because the first match wins. Shared by the export and the simulator. */
 export const ROUTING_ORDER: Exclude<AuthorRoleId, 'orchestrator'>[] = ['mechanical', 'architecture', 'complex', 'design', 'writing', 'research', 'coding']

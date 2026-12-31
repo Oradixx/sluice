@@ -28,8 +28,8 @@ const FILTER_LABEL: Record<ExclusionReason['kind'], string> = {
   privacy: 'privacy setting', budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
 }
 
-/** Roles that change files, so the review rules apply to nearly all of their work. */
-const REVIEWED_ROLES: RoleId[] = ['coding', 'complex', 'design', 'architecture']
+/** Roles whose work is mostly critical, so the plan reviews nearly all of it. */
+const REVIEWED_ROLES: RoleId[] = ['complex', 'architecture']
 /** Quota that a review uses, compared with writing the change. An estimate: nobody publishes it. */
 const REVIEW_SHARE = 0.5
 
@@ -148,7 +148,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
         code: 'REVIEWER_WEAK',
         severity: 'warning',
         message: `The independent reviewer for ${family} work, ${modelLabel(entry.reviewers[0]!)}, is much weaker than your best reviewer.`,
-        remedy: `Add a second pass by a ${family} model in a fresh context.`,
+        remedy: 'Add an access with a stronger model from another family.',
       })
     }
   }

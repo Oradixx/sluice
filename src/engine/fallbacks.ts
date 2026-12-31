@@ -1,20 +1,23 @@
-import { ACCESS_BY_ID, customKey } from '../catalog/index.ts'
-import type { AccessKind, Fallback, Route, UserSelection } from '../types.ts'
-import type { RoleCandidates } from './assign.ts'
-import { type EngineContext, accessOf } from './context.ts'
+import { ACCESS_BY_ID, ROLE_BY_ID, customKey } from '../catalog/index.ts'
+import type { AccessKind, AuthorRoleId, Fallback, Route, UserSelection } from '../types.ts'
+import { type RoleCandidates, overloadOf, poolCapacity } from './assign.ts'
+import { type EngineContext, accessOf, entryOf } from './context.ts'
 import { effortFor } from './effort.ts'
-import { byUtility, routeFit } from './score.ts'
+import { byUtility, routeFit, utilityOf } from './score.ts'
 
 const MAX_FALLBACKS = 2
 
 /**
  * Backups for an empty quota: each one uses another pool, because one on the same exhausted
  * subscription is useless. Routes above the quality floor come first; weaker ones are flagged.
+ * Included routes that are good enough for a balanced budget can still be weaker than the plan's
+ * best: they never take every slot from an equivalent route, even a pay-per-use one.
  * When none of them is above the floor, a model of the primary's own quota that is comes first,
  * flagged `sameQuota`: it covers an outage. Without another pool, even a weak one does.
  */
 export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidates, primary: Route, ctx: EngineContext): Fallback[] {
-  const belowFloor = eligible.filter((r) => !qualified.includes(r)).sort(byUtility(role, ctx))
+  const order = byTakeover(role, ctx)
+  const belowFloor = eligible.filter((r) => !qualified.includes(r)).sort(order)
   const fallback = (route: Route): Fallback => ({
     route,
     effort: effortFor(route, role, ctx),
@@ -22,7 +25,7 @@ export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidate
     degraded: routeFit(route, role, ctx) < floor,
     sameQuota: route.pool === primary.pool,
   })
-  const ranked = [...includedQuotaFirst(qualified, primary, ctx.selection), ...belowFloor]
+  const ranked = [...includedQuotaFirst([...qualified].sort(order), primary, ctx.selection), ...belowFloor]
   const usedPools = new Set([primary.pool])
   const result: Fallback[] = []
   for (const route of ranked) {
@@ -32,9 +35,28 @@ export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidate
     result.push(fallback(route))
   }
   if (result.some((f) => !f.degraded)) return result
+  const equivalent = ranked.map(fallback).find((f) => !f.degraded && !f.sameQuota)
+  if (equivalent) {
+    const samePool = result.findIndex((f) => f.route.pool === equivalent.route.pool)
+    // Another pool was left out, so every slot is taken.
+    result[samePool < 0 ? MAX_FALLBACKS - 1 : samePool] = equivalent
+    return result
+  }
   const siblings = ranked.filter((r) => r.pool === primary.pool && r.id !== primary.id).map(fallback)
   const sibling = siblings.find((f) => !f.degraded) ?? (result.length === 0 ? siblings[0] : undefined)
   return sibling ? [sibling, ...result] : result
+}
+
+/**
+ * Best first, like the primaries. A backup inherits all the work of the role, so a quota too
+ * small for it loses the same points as in the plan search.
+ */
+function byTakeover(role: AuthorRoleId, ctx: EngineContext): (a: Route, b: Route) => number {
+  const value = (r: Route) =>
+    utilityOf(r, role, ctx) -
+    overloadOf(ROLE_BY_ID[role].volume * entryOf(r, ctx).drain, poolCapacity(r.pool, ctx)) / ctx.goal.roleImportance[role]
+  const byUse = byUtility(role, ctx)
+  return (a, b) => value(b) - value(a) || byUse(a, b)
 }
 
 /**

@@ -17,7 +17,7 @@ export function ReviewMatrix({ plan }: { plan: OrchestrationPlan }) {
   return (
     <section className="matrix" aria-label="Review Matrix">
       <h2>Who reviews whose work</h2>
-      <p>Includes families that only write as a fallback. The first reviewer is preferred.</p>
+      <p>Only critical work, or what you ask for, gets a review. Includes families that only write as a fallback. The first reviewer is preferred.</p>
       {plan.review.length === 0 && <p>No assigned families to review.</p>}
       {plan.review.map((r) => {
         const [label, statusDetail] = STATUS[r.status]

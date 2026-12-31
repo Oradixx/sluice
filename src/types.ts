@@ -435,6 +435,8 @@ export interface SimulationScenario {
   quotaExhausted: boolean
   /** Restricts every step to the protected lane. */
   sensitiveInput: boolean
+  /** The user asks for a review, which only critical work gets otherwise. */
+  reviewRequested: boolean
 }
 
 export interface SampleTask {
@@ -484,6 +486,8 @@ export interface SimulationResult {
   steps: SimulationStep[]
   orchestrator: Route | null
   author: Route | null
+  /** False when a passing test is enough. */
+  reviewNeeded: boolean
   reviewer: Route | null
   usedFallback: boolean
   independentReview: boolean

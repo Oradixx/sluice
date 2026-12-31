@@ -9,6 +9,7 @@ const SCENARIOS: [keyof SimulationScenario, string][] = [
   ['primaryUnavailable', 'Primary unavailable'],
   ['quotaExhausted', 'Quota exhausted'],
   ['sensitiveInput', 'Sensitive input'],
+  ['reviewRequested', 'Review requested'],
 ]
 
 type Props = {

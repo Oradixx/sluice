@@ -72,7 +72,7 @@ describe('simulation overlay', () => {
     for (const p of PRESETS) {
       const current = optimize(p.selection)
       for (const { text } of SAMPLE_TASKS) {
-        for (const scenario of [{}, { primaryUnavailable: true }, { quotaExhausted: true }, { sensitiveInput: true }]) {
+        for (const scenario of [{}, { primaryUnavailable: true }, { quotaExhausted: true }, { sensitiveInput: true }, { reviewRequested: true }]) {
           const run = simulate(current, text, scenario)
           const overlay = layoutGraph(current, run)
           const nodes = new Set(overlay.nodes.map((n) => n.id))
@@ -90,6 +90,13 @@ describe('simulation overlay', () => {
     expect(overlay.nodes.find((n) => n.id === 'fallback:complex')).toMatchObject({ active: true, route: run.author })
     expect(overlay.nodes.find((n) => n.id === 'reviewer:complex')).toMatchObject({ active: true, route: run.reviewer })
     expect(overlay.nodes.find((n) => n.id === 'role:coding')!.active).toBe(false)
+  })
+
+  it('keeps the planned reviewer in the lane when the task needs none', () => {
+    const run = simulate(plan, '', {}, 'coding')
+    const reviewer = (p: ReturnType<typeof layoutGraph>) => p.nodes.find((n) => n.id === 'reviewer:coding')
+    expect(run.reviewNeeded).toBe(false)
+    expect(reviewer(layoutGraph(plan, run))).toEqual(reviewer(layoutGraph(plan)))
   })
 })
 

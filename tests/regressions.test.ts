@@ -219,9 +219,9 @@ describe('6. the simulator follows the exported review rules', () => {
   it('keeps review available when the primary quota is exhausted', () => {
     const plan = optimize(select({ accessIds: ['deepseek-api', 'google-ai-pro'] }))
     for (const { text } of SAMPLE_TASKS) {
-      const run = simulate(plan, text, { quotaExhausted: true })
+      const run = simulate(plan, text, { quotaExhausted: true, reviewRequested: true })
       expect(run.status, text).not.toBe('blocked')
-      expect(run.reviewer, text).toBeDefined()
+      expect(run.reviewer, text).not.toBeNull()
     }
   })
 
@@ -246,7 +246,7 @@ describe('6. the simulator follows the exported review rules', () => {
       }))
       const review = buildExportArtifacts(plan).instructions.content.split('### Review')[1]!.split('### On quota')[0]!
       for (const scenario of SCENARIOS) {
-        const { author, reviewer } = simulate(plan, random.pick(SAMPLE_TASKS).text, scenario)
+        const { author, reviewer } = simulate(plan, random.pick(SAMPLE_TASKS).text, { ...scenario, reviewRequested: true })
         if (!author || !reviewer) continue
         const listed = scenario.sensitiveInput ? protectedReviewers(plan, author.family) : plan.review.find((r) => r.authorFamily === author.family)!.reviewers
         expect(listed.map((r) => r.id)).toContain(reviewer.id)
@@ -265,6 +265,7 @@ describe('6. the simulator follows the exported review rules', () => {
   it('exports cleared reviewers when the review table lists uncleared ones', () => {
     const { content } = exported({ accessIds: ['claude-max', 'chatgpt-plus', 'openai-api', 'google-ai-pro'], trainingOptOutIds: ['claude-max'] }).instructions
     const list = content.split('For sensitive data, use these reviewers instead of the table:')[1]!.split('###')[0]!
+    for (const line of list.split('\n').filter((l) => l.startsWith('- ') && l.includes('`'))) expect(line).toMatch(/ at `(\w+: )?high`/)
     expect(list).toContain('- Anthropic work: `codex` / `gpt-6.3-astra` via OpenAI API (ask first)')
     expect(list).not.toMatch(/ChatGPT Plus|Google AI Pro/)
   })

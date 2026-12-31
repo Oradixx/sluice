@@ -81,7 +81,7 @@ export function agentTargets(plan: OrchestrationPlan): AgentTarget[] {
       ...a.fallbacks.map((f, i): AgentTarget => ({
         name: `sluice-${a.role}-fallback-${i + 1}`, kind: 'author', role: a.role, route: f.route, effort: f.effort,
         only: f.sameQuota
-          ? `Only when the model of \`sluice-${a.role}\` is down. It shares the same quota, so never use it after a quota error.`
+          ? `Only when the model of \`sluice-${a.role}\` is down. It shares the same quota, so never use it while that quota is empty.`
           : 'Only when the previous route is unavailable.',
       })),
     ])
@@ -111,6 +111,7 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
   const shared = sharedSignIns(plan).find((s) => !s.separable && s.accessIds.length > 1 && s.accessIds.includes(target.route.accessId))
   const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${target.only ? ` ${target.only}` : ''}${shared ? ` Works only while ${shared.tool} is signed in with ${accessLabel(target.route)}. If you are not sure, ask the user.` : ''}`
   const q = JSON.stringify
+  const readOnly = target.kind === 'review' || target.role === 'research'
   const frontmatter =
     plan.selection.harness === 'opencode'
       ? [`description: ${q(description)}`, 'mode: subagent', `model: ${q(supportsVariant(target.route) ? `${model}#${target.effort}` : model)}`]
@@ -119,15 +120,15 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
           `description: ${q(description)}`,
           `model: ${q(model)}`,
           `effort: ${target.effort}`,
-          `disallowedTools: ${target.kind === 'review' ? 'Write, Edit, NotebookEdit, ' : ''}Agent`,
+          `disallowedTools: ${readOnly ? 'Write, Edit, NotebookEdit, ' : ''}Agent`,
         ]
   const body =
     target.kind === 'review'
       ? [
           'Review the change you are given. You did not write it.',
           '',
-          '- Check correctness first, then security, then simplicity.',
-          '- Report each finding with its location, its impact and a concrete failure case.',
+          '- One pass. Check correctness first, then security, data loss and concurrency.',
+          '- Report real defects only, not style: location, impact and a concrete failure case.',
           '- Do not edit files. Do not delegate.',
           '- If you find nothing, say so and list what you checked.',
         ]
@@ -136,7 +137,8 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
           '',
           '- Do the work yourself. Do not delegate.',
           '- Stay within the files and limits in the brief.',
-          '- Run the validation command from the brief and report its real output.',
+          ...(readOnly ? ['- Do not change any file. Cite your sources.'] : []),
+          '- Run the validation command from the brief, if any, and report its real result, without long logs.',
           '- If you are blocked, stop and say why.',
         ]
   return ['---', ...frontmatter, '---', '', ...body, ''].join('\n')
