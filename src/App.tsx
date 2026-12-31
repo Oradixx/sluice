@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
+  ArrowDown,
   BookOpen,
   Lamp,
   Link2,
@@ -74,7 +75,7 @@ export type Remedy = { label: string; run: () => void; optOut?: boolean }
 const invalidLink = 'Unable to open this link. Showing your saved or example setup.'
 const DRAWER = 404
 /** One measured fact and its denominator. `extra` gives way first when the table is narrow. */
-function Gauge({ value, total, label, name, warn, onClick }: { value: number; total?: number; label: ReactNode; name: string; warn?: boolean; onClick: () => void }) {
+function Gauge({ value, total, label, compact, name, warn, onClick }: { value: number; total?: number; label: ReactNode; compact?: string; name: string; warn?: boolean; onClick: () => void }) {
   return (
     <button className={warn ? 'warning' : ''} aria-label={name} onClick={onClick}>
       <b>
@@ -82,7 +83,8 @@ function Gauge({ value, total, label, name, warn, onClick }: { value: number; to
         {total !== undefined && <span>/{total}</span>}
         {warn && <TriangleAlert />}
       </b>
-      <small>{label}</small>
+      <small className={compact ? 'expanded' : undefined}>{label}</small>
+      {compact && <small className="compact">{compact}</small>}
     </button>
   )
 }
@@ -103,6 +105,7 @@ export default function App() {
     [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
   const [width, setWidth] = useState(innerWidth)
   const [latest, setLatest] = useState<Playback>()
+  const [offscreenReviews, setOffscreenReviews] = useState(0)
   const [mode, changeMode] = useState<SchematicMode>('routes')
   const [light, toggleLight] = useLight()
   const overlay = width < 1400
@@ -303,6 +306,7 @@ export default function App() {
           total={fallback.total}
           name={`${fallback.count}/${fallback.total} roles with a backup quota`}
           label="Backup quotas"
+          compact="Backups"
           onClick={backups}
         />
       </div>
@@ -312,6 +316,7 @@ export default function App() {
           total={auto.total}
           name={auto.total ? `${auto.count}/${auto.total} automatic, ${manual} manual` : '0/0 No assigned routes'}
           label={auto.total ? <>Automatic<span>, {manual} manual</span></> : 'No assigned routes'}
+          compact={auto.total ? 'Auto' : 'No routes'}
           onClick={() => setModal('Dispatch')}
         />
         <Gauge
@@ -508,6 +513,7 @@ export default function App() {
             simulating={simulating}
             setSimulating={simulator}
             gauges={gauges}
+            onReviewOverflow={setOffscreenReviews}
             renderReviewInspector={(tracedBasin) => view === 'schematic' && inspecting && reviewed && (
               <ReviewInspector
                 key={selected}
@@ -547,7 +553,16 @@ export default function App() {
             <span className="warning">May be outdated</span>
           )}
         </button>
-        {view === 'schematic' && mode === 'routes' && <span className="hint">Select a basin to inspect · Close a gate to simulate failure</span>}
+        {view === 'schematic' && mode === 'routes' && (offscreenReviews ? (
+          <button className="review-jump" onClick={() => {
+            const first = document.querySelector<HTMLButtonElement>('.table .node.reviewer')
+            first?.focus({ preventScroll: true })
+            first?.scrollIntoView({ block: 'start' })
+          }}>
+            {offscreenReviews} review basin{offscreenReviews === 1 ? '' : 's'}
+            <ArrowDown aria-hidden="true" />
+          </button>
+        ) : <span className="hint">Select a basin to inspect · Close a gate to simulate failure</span>)}
         <span>Local routing preview · No model calls</span>
       </footer>
       <output aria-live="polite">{toast}</output>

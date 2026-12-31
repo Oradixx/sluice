@@ -125,6 +125,22 @@ describe('sluice gates', () => {
     expect(document.querySelector('.node.active')).toBeNull()
   })
 
+  test('only a gate launch previews the failed role and its actual backup on step one', () => {
+    renderExample()
+    fireEvent.click(gate('Complex coding'))
+    const run = simulate(optimize(DEFAULT_SELECTION), task().value, { primaryUnavailable: true })
+    expect(run.usedFallback).toBe(true)
+    const moment = () => document.querySelector('.moment')!.textContent!
+    expect(moment()).toContain('Complex coding · Primary unavailable')
+    expect(moment()).toContain('Backup · ' + modelLabel(run.author!))
+    expect(moment()).not.toContain('does the work')
+    fireEvent.click(screen.getByText('Step'))
+    expect(moment()).not.toContain('Complex coding · Primary unavailable')
+    fireEvent.click(screen.getByText('Replay'))
+    expect(checked('Primary unavailable')).toBe(true)
+    expect(moment()).not.toContain('Complex coding · Primary unavailable')
+  })
+
   test('the Complex coding gate closes and reopens although it shares its model with the orchestrator', () => {
     const plan = optimize(DEFAULT_SELECTION)
     const primary = (role: string) => plan.assignments.find((a) => a.role === role)!.primary.id
@@ -208,6 +224,8 @@ describe('sluice gates', () => {
     renderSingleModel()
     fireEvent.click(gate('Direct work'))
     expect(trace().getByText(/No orchestrator is available/)).toBeTruthy()
+    expect(document.querySelector('.moment')?.textContent).toContain('Direct work · Primary unavailable')
+    expect(document.querySelector('.moment')?.textContent).not.toContain('Backup ·')
     expect(gate('Direct work').getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(gate('Direct work'))
     expect(checked('Primary unavailable')).toBe(false)
@@ -251,6 +269,19 @@ describe('simulation state', () => {
     expect(run.author!.id).not.toBe(plan.assignments.find((a) => a.role === 'complex')!.primary.id)
     fireEvent.click(document.getElementById('role:writing')!)
     expect(screen.queryByLabelText('Current simulation')).toBeNull()
+  })
+
+  test('the gate preview flags payment approval for a paid backup', () => {
+    saveSelection({
+      ...failover,
+      accessIds: ['claude-max', 'anthropic-api'],
+      allowPaidFallback: true,
+    })
+    render(<App />)
+    fireEvent.click(screen.getByText('Simulate a task'))
+    fireEvent.click(screen.getByLabelText('Quota exhausted'))
+    fireEvent.click(gate('Complex coding'))
+    expect(document.querySelector('.moment')?.textContent).toContain('Backup asks before paying')
   })
 
   test('a paid replacement asks for approval in the inspector', () => {

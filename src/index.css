@@ -490,6 +490,12 @@ footer button {
   padding: 0 8px;
   font-size: 12px;
 }
+footer .review-jump {
+  color: var(--ink);
+  background: var(--raise);
+  box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px var(--line);
+  font-weight: 600;
+}
 footer .warning {
   color: var(--alert);
 }
@@ -1022,6 +1028,9 @@ details[open] > summary .lucide-chevron-right {
   line-height: 1.3;
   font-weight: 420;
 }
+.gauges .compact {
+  display: none;
+}
 .gauges small::first-letter {
   text-transform: uppercase;
 }
@@ -1250,18 +1259,39 @@ details[open] > summary .lucide-chevron-right {
   }
 }
 @container (max-width: 599px) {
+  /* Wrap the groups together so a long fraction keeps its denominator. */
   .gauges {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 4px 8px 6px;
   }
   .gauges > div {
-    display: contents;
+    flex: 3 0 auto;
+    gap: 2px;
+  }
+  .gauges > div + div {
+    flex-grow: 2;
   }
   .gauges button {
-    white-space: normal;
+    flex: 1 0 auto;
+    min-width: min(4.9rem, 29cqw);
+    padding: 1px 3px;
+    text-align: center;
   }
-  .gauges small span {
-    display: inline;
+  .gauges b {
+    justify-content: center;
+    font-size: 1.36rem;
+    line-height: 1.25;
+  }
+  .gauges small {
+    font-size: 0.86rem;
+    font-stretch: 85%;
+  }
+  .gauges .expanded {
+    display: none;
+  }
+  .gauges .compact {
+    display: block;
   }
 }
 
@@ -2048,6 +2078,33 @@ dialog > .issue {
     flex: 1 1 100%;
   }
 }
+@media (max-width: 350px) {
+  header nav button {
+    flex: 1 1 auto;
+    padding: 0 6px;
+  }
+  .modes {
+    gap: 4px;
+  }
+  .segments button,
+  .modes > button {
+    padding: 0 5px;
+  }
+}
+
+@media (max-width: 460px) {
+  footer {
+    padding-inline: 8px;
+  }
+  footer button:has(.warning) {
+    flex-direction: column;
+    gap: 0;
+  }
+  footer button:has(.warning) svg {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

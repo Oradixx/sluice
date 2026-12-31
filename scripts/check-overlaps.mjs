@@ -239,12 +239,35 @@ const press = (label) => `(()=>{const all=[...document.querySelectorAll('button'
 const click = (selector) => `document.querySelector(${JSON.stringify(selector)}).click()`
 const gate = (role) => press(`Close ${role} gate`)
 const steps = (n) => [press('Pause'), ...Array.from({ length: n }, () => press('Step'))]
+const checkGauges = (rows) => `(()=>{
+  const buttons = [...document.querySelectorAll('.gauges button')]
+  const tops = new Set(buttons.map(b=>b.offsetTop))
+  if (buttons.length !== 5 || tops.size !== ${rows}) throw Error('Expected five gauges on ${rows} row(s), got '+tops.size)
+  if (buttons.some(b=>b.offsetHeight < 44 || b.scrollWidth > b.clientWidth + 1)) throw Error('Gauge too small or overflowing')
+  if (${rows} === 1 && buttons.some(b=>b.offsetHeight !== 44)) throw Error('Expected compact 44px gauges')
+  if (!buttons.slice(0,4).every(b=>b.querySelector('b').textContent.includes('/'))) throw Error('Missing denominator')
+})()`
+const jumpToReviews = `(()=>{
+  const button = document.querySelector('footer .review-jump')
+  const count = document.querySelectorAll('.table .node.reviewer').length
+  if (count !== 5 || !button?.textContent.includes(count+' review basins')) throw Error('Expected a shortcut to all five review basins')
+  button.click()
+})()`
+const checkJump = `(()=>{
+  const reviewers = [...document.querySelectorAll('.table .node.reviewer')]
+  if (document.activeElement !== reviewers[0]) throw Error('Focus missed the first review basin')
+  const viewport = document.querySelector('.viewport').getBoundingClientRect()
+  if (reviewers.some(b=>b.getBoundingClientRect().bottom > viewport.bottom + 1 || b.querySelector('.ring').getBoundingClientRect().top < viewport.top - 1)) throw Error('Review basins still clipped')
+  if (document.querySelector('footer .review-jump') || !document.querySelector('footer .hint')) throw Error('Shortcut still showing')
+})()`
 const START = null
 const cases = [
   ['1440x900', 'start-day', START, []],
   ['1440x900', 'start-uv', START, [], 'uv'],
   ['1440x900', 'start-owned', START, ['chatgpt-plus', 'claude-pro', 'copilot-pro-plus'].map((a) => click(`[aria-describedby="models-${a}"]`))],
-  ['1440x900', 'workspace-day', base, []],
+  ['1440x900', 'workspace-day', base, [`(()=>{
+    if (document.querySelector('footer .review-jump') || !document.querySelector('footer .hint')) throw Error('Expected the hint when reviews fit')
+  })()`]],
   ['1440x900', 'workspace-uv', base, [], 'uv'],
   ['1440x900', 'workspace-no-backups', base, [press('Backups')]],
   ['1440x900', 'inspector', base, [click('[id="role:complex"]')]],
@@ -277,6 +300,16 @@ const cases = [
   ['1280x800', 'long-names', LONG, []],
   ['1024x768', 'start', START, []],
   ['1024x768', 'workspace', base, []],
+  ['1024x768', 'review-jump', base, [jumpToReviews, checkJump]],
+  ['320x700', 'gauges-small', base, [checkGauges(2)]],
+  ['360x800', 'gauges-small', base, [checkGauges(2)]],
+  ['390x844', 'gauges-compact', base, [checkGauges(1)]],
+  ['390x844', 'gauges-blocked', EMPTY, [checkGauges(1), `(()=>{
+    const warning = document.querySelector('.gauges .warning')
+    if (!warning.innerText.includes('Blocks') || !warning.ariaLabel.includes('blocks deployment')) throw Error('Missing deployment block')
+  })()`]],
+  ['390x844', 'gauges-large-text', base, [`document.documentElement.style.fontSize = '21px'`, checkGauges(2)]],
+  ['390x844', 'gauges-long', base, [`document.querySelector('.gauges b').firstChild.data = '123456789'`, checkGauges(2)]],
   ['1024x768', 'outage-backup', OUTAGE, []],
   ['1024x768', 'long-names', LONG, []],
   ['1024x768', 'many-families', MANY, []],

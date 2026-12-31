@@ -5,7 +5,7 @@ import type { AuthorRoleId, OrchestrationPlan, SimulationResult } from './types'
  * One value, so a run never outlives its plan or points past its last step. The app
  * ignores it as soon as `plan` is no longer the current plan.
  */
-export type Playback = { plan: OrchestrationPlan; result: SimulationResult; index: number; playing: boolean }
+export type Playback = { plan: OrchestrationPlan; result: SimulationResult; index: number; playing: boolean; gate?: string | undefined }
 
 export const isCustomTask = (task: string): boolean => task.trim() !== '' && !SAMPLE_TASKS.some((t) => t.text === task)
 
