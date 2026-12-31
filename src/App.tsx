@@ -158,12 +158,14 @@ export default function App() {
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
-      if (modal) setModal('')
-      else leave()
+      if (modal) return setModal('')
+      // Wherever the focus went since, Escape gives it back to the opener.
+      if (panel || selected) (document.activeElement as HTMLElement | null)?.blur()
+      leave()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [modal])
+  }, [modal, panel, selected])
   useLayoutEffect(() => {
     if (modal) dialog.current?.showModal()
     else if (dialog.current?.open) dialog.current.close()

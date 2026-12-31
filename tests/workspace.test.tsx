@@ -228,6 +228,22 @@ test.each(['#chip-goal', '[id="role:complex"]'])('Reset keeps the focus when %s,
   expect(document.activeElement).toBe(reset)
 })
 
+test.each(['#chip-stack', '[id="role:complex"]'])('Escape from outside a panel returns the focus to %s', (opener) => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  renderExample()
+  fireEvent.click(document.querySelector(opener)!)
+  const outside = screen.getByText('Simulate a task')
+  outside.focus()
+  fireEvent.keyDown(outside, { key: 'Escape' })
+  expect(document.querySelector('.popover,.inspector')).toBeNull()
+  expect(document.activeElement).toBe(document.querySelector(opener))
+  // With nothing to close, Escape leaves the focus alone.
+  outside.focus()
+  fireEvent.keyDown(outside, { key: 'Escape' })
+  expect(document.activeElement).toBe(outside)
+})
+
 test('the simulator sends any task to the chosen type of work', () => {
   renderExample()
   fireEvent.click(screen.getByText('Simulate a task'))
