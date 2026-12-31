@@ -366,15 +366,30 @@ describe('review basins', () => {
     const matrix = reviews({ accessIds: ['claude-max'], requireIndependentReview: true })
     expect(within(matrix).getAllByText(/Ineligible/)).toHaveLength(2)
     expect(matrix.querySelectorAll('.reviewers [data-family]')).toHaveLength(0)
-    expect(matrix.textContent).not.toMatch(/Preferred reviewer|Next in line|reviews its own work/)
+    expect(matrix.textContent).not.toMatch(/Preferred reviewer|Next in line|reviews its own work|fresh context/)
     fireEvent.click(within(matrix).getAllByRole('button', { name: /Ineligible: same family/ })[1])
-    expect(screen.getByLabelText('Route inspector').textContent).not.toMatch(/Preferred reviewer|Next in line/)
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.textContent).not.toMatch(/Preferred reviewer|Next in line|fresh context/)
+    expect(inspector.textContent).toContain('Have a person review this work')
+  })
+
+  test.each([
+    ['balanced', false, true],
+    ['performance', false, true],
+    ['performance', true, false],
+  ] as const)('the planned paid reviewer discloses approval for %s with paid fallback %s', (budget, allowPaidFallback, approval) => {
+    const matrix = reviews({ accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api'], budget, allowPaidFallback })
+    fireEvent.click(within(matrix).getByRole('button', { name: /Next in line.*OpenAI API/ }))
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.querySelector('.inspector-head')?.textContent).toContain('OpenAI API')
+    expect(!!within(inspector).queryByText('Payment approval required to switch')).toBe(approval)
   })
 
   test('a dry basin opens even when there are no candidates', () => {
     const matrix = reviews({ harness: 'opencode', accessIds: ['local-qwen4'], localContextTokens: 32768 })
     fireEvent.click(within(matrix).getByRole('button', { name: /No reviewer/ }))
     expect(screen.getByLabelText('Route inspector').textContent).toContain('Nothing in your stack can review this work.')
+    expect(screen.getByLabelText('Route inspector').textContent).not.toContain('fresh context')
   })
 
   test('no families means no basins', () => {

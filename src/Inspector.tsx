@@ -3,6 +3,7 @@ import { X, Pin, ShieldCheck } from 'lucide-react'
 import { ROLE_BY_ID, MODEL_BY_ID, dispatchRule, customModel } from './catalog'
 import {
   routeLabel,
+  asksFirst,
   effortOn,
   explainEffect,
   explainExclusion,
@@ -169,6 +170,7 @@ export function ReviewInspector({
   const kind = next ? 'Next in line' : 'Reviewer'
   const firstLabel = matrix && !entry?.independent ? 'Same-family reviewer' : 'Preferred reviewer'
   const sameFamilyDetail = ineligible ? 'Independent review requires another model family.' : 'Only this family can review. Use a fresh context.'
+  const needsPerson = matrix && (!planned || ineligible)
   const route = next ? entry?.reviewers[1] : traced && step ? step.route : planned
   const warnings = plan.diagnostics.warnings.filter((w) => w.code.startsWith('REVIEW') && w.message.includes(familyLabel(family) + ' work'))
   const writes = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)?.primary.family === family
@@ -213,6 +215,9 @@ export function ReviewInspector({
               <div key={r.id}>
                 <strong>{ineligible ? 'Ineligible: same family' : i ? 'Next in line' : firstLabel}</strong>
                 <Named route={r} />
+                {matrix && i > 0 && !ineligible && asksFirst(r, plan.selection) && (
+                  <b className="badge ask">Payment approval required to switch</b>
+                )}
               </div>
             ))}
           </>
@@ -221,7 +226,10 @@ export function ReviewInspector({
         )}
         {warnings.map((w, i) => (
           <p key={i} className="alert">
-            {matrix && entry?.status === 'same-family' ? null : w.message} {w.remedy}
+            {matrix && entry?.status === 'same-family' ? null : w.message}{' '}
+            {needsPerson && w.code === 'REVIEW_NOT_INDEPENDENT'
+              ? 'Have a person review this work until an eligible model from another family is available.'
+              : w.remedy}
           </p>
         ))}
       </section>
