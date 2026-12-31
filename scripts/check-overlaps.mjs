@@ -2,9 +2,10 @@
  * Opens the built site in headless Chrome and measures every line of text.
  *   npm run build && node scripts/check-overlaps.mjs [screenshot directory]
  *   node scripts/check-overlaps.mjs /tmp/shots 'simulation'   (only the views that match)
- * Fails on text over text, text over a canal, basin or gate, horizontal overflow, console
+ * Fails on crossed review canals, text collisions, horizontal overflow, console
  * errors, or any request that leaves the page's origin. CHROME overrides the browser path.
  */
+import { reviewCrossings } from './review-crossings.ts'
 import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -170,6 +171,7 @@ function measure() {
       if (mark.checkVisibility() && style.flexShrink !== '0' && mark.scrollWidth > mark.clientWidth + 1) overflow.add('squeezed control ' + name(el))
     }
   }
+  const reviews = {}
   let canals = 0
   if (table?.checkVisibility()) {
     const box = table.getBoundingClientRect()
@@ -178,6 +180,13 @@ function measure() {
     for (const path of table.querySelectorAll('svg > path')) {
       if (path.closest('button')) continue
       canals++
+      if (path.matches('.review,.fallback-review')) {
+        // svgPath uses only M and L, with the same vertices as the relief.
+        const id = path.dataset.edge
+        const points = path.getAttribute('d').split(/[ML] /).slice(1).map((pair) => pair.trim().split(' ').map(Number))
+        if (!id || reviews[id] || points.length < 2 || points.some((p) => p.length !== 2 || !p.every(Number.isFinite))) throw Error('Invalid review path ' + id)
+        reviews[id] = points
+      }
       const r = (path.classList.contains('fallback') ? 4.6 : 6.5) + 2
       for (let at = 0, length = path.getTotalLength(); at <= length; at += 3) {
         const p = path.getPointAtLength(at)
@@ -193,6 +202,8 @@ function measure() {
   }
   const viewport = document.querySelector('.viewport')
   return {
+    reviewers: table?.querySelectorAll('.node.reviewer').length ?? 0,
+    reviews,
     lines: lines.length,
     canals,
     text: [...text],
@@ -210,6 +221,15 @@ const base = {
 const rated = (n) => ({ reasoning: n, coding: n, agentic: n, design: n, writing: n, research: n, speed: n })
 const long = (family, n) => ({ id: `acme-corporation/${family}-super-long-custom-model-identifier-with-eighty-characters:v${n}`.slice(0, 80), family, kind: 'api', contextTokens: 200000, capabilities: rated(5), trainsOnData: 'unknown' })
 const LONG = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'local-muse-glimmer'], customModels: [long('other', 1), long('qwen', 2)] }
+// Seven alternating groups, with 80-character names on both sides of the review.
+const SEVEN = {
+  ...LONG,
+  accessIds: [],
+  pinnedRoutes: Object.fromEntries(['design', 'coding', 'complex', 'architecture', 'writing', 'research', 'mechanical'].map((role, i) => {
+    const key = 'custom:' + LONG.customModels[i % 2].id
+    return [role, key + '/' + key]
+  })),
+}
 const MANY = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'mistral-api', 'deepseek-api', 'local-muse-glimmer', 'local-qwen4'], pinnedRoutes: { writing: 'mistral-api/mistral-large-4-0', mechanical: 'deepseek-api/deepseek-flash', research: 'google-ai-pro/gemini-4-carbon' } }
 const OUTAGE = { ...base, harness: 't3-code', accessIds: ['claude-max', 'local-muse-glimmer'], requireIndependentReview: false }
 const DRAFT = { ...base, privacy: 'no-training' }
@@ -259,6 +279,7 @@ const cases = [
   ['1024x768', 'simulation', base, [gate('Design & UI'), ...steps(3)]],
   ['1024x768', 'export-draft', DRAFT, [press('Export')]],
   ['960x700', 'workspace', base, []],
+  ['960x1100', 'seven-long-names', SEVEN, []],
   ['834x1112', 'workspace', base, []],
   ...['390x844', '360x800'].flatMap((size) => [
     [size, 'start', START, []],
@@ -296,6 +317,7 @@ async function check({ send, js }, [size, label, selection, actions, light]) {
   await wait(shots ? 1000 : 350)
   const result = await js(`(${measure})()`)
   if (shots) writeFileSync(join(shots, `${size}-${label}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'))
+  if (selection === SEVEN && result.reviewers !== 7) problems.push('Expected seven reviewer basins')
   return result
 }
 
@@ -311,11 +333,12 @@ try {
       }
       browser ??= await openBrowser()
       const result = await check(browser, view)
-      const issues = [...result.text.map((t) => 'text: ' + t), ...result.canal.map((t) => 'canal: ' + t), ...result.overflow.map((t) => 'overflow: ' + t), ...problems]
+      const crossings = reviewCrossings(result.reviews)
+      const issues = [...crossings.map((t) => `crossing: ${t}`), ...result.text.map((t) => 'text: ' + t), ...result.canal.map((t) => 'canal: ' + t), ...result.overflow.map((t) => 'overflow: ' + t), ...problems]
       if (!result.font) issues.push('Mona Sans did not load')
       failed += issues.length ? 1 : 0
       console.log(
-        `${issues.length ? 'FAIL' : 'ok  '} ${title} lines ${String(result.lines).padStart(3)} · canals ${String(result.canals).padStart(2)} · text ${result.text.length} · canal ${result.canal.length} · overflow ${result.overflow.length} · console/network ${problems.length} ${result.table}`,
+        `${issues.length ? 'FAIL' : 'ok  '} ${title} lines ${String(result.lines).padStart(3)} · canals ${String(result.canals).padStart(2)} · crossings ${crossings.length} · text ${result.text.length} · canal ${result.canal.length} · overflow ${result.overflow.length} · console/network ${problems.length} ${result.table}`,
       )
       for (const issue of issues.slice(0, 12)) console.log('       ' + issue)
     } catch (error) {

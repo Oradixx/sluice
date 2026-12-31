@@ -453,7 +453,7 @@ describe('table geometry', () => {
     for (const width of [1440, 390]) {
       const { map } = lay(plan, { width, run })
       const graph = layoutGraph(plan, run)
-      for (const n of graph.nodes) expect(map.basins[viewId(n.id, plan, run)], n.id).toBeTruthy()
+      for (const n of graph.nodes) expect(map.basins[viewId(n.id, map)], n.id).toBeTruthy()
       for (const e of graph.edges) {
         // Alternative reviews are only carved for the task that takes them.
         const onDemand = e.id === 'review:orchestrator' || (e.kind === 'fallback-review' && e.role !== 'complex')
@@ -464,7 +464,8 @@ describe('table geometry', () => {
       const wet = pourTable(map, plan, run, run.steps.length - 1).map((i) => i.id)
       expect(wet).toContain('fallback:complex')
       expect(wet).toContain('fallback-review:complex')
-      expect(wet).toContain(reviewBasin(run.author!.family))
+      expect(basinFamily(map.reviews.complex!)).toBe(run.author!.family)
+      expect(wet).toContain(map.reviews.complex)
       expect(wet).not.toContain('role:complex')
       expect(wet.some((id) => id.endsWith(':research'))).toBe(false)
     }

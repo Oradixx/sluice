@@ -467,16 +467,28 @@ test.each(['goal', 'harness'] as const)('Tab stays inside the %s dialog, where o
   expect(document.activeElement).toBe(checked)
 })
 
-test('closing the inspector returns to the repeated reviewer that opened it', () => {
-  vi.stubGlobal('innerWidth', 390)
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
+test.each([390, 1440])('repeated reviewers stay distinct and return focus at %i px', (width) => {
+  vi.stubGlobal('innerWidth', width)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
   renderExample()
-  const repeat = [...document.querySelectorAll<HTMLElement>('.node.reviewer')].find((el) => /^rev:\w+:\d+$/.test(el.id))!
-  expect(repeat).toBeTruthy()
+  const basins = [...document.querySelectorAll<HTMLElement>('.node.reviewer')]
+  const families = optimize(DEFAULT_SELECTION).review.length
+  expect(basins.length).toBeGreaterThan(families)
+  expect(new Set(basins.map((b) => b.id)).size).toBe(basins.length)
+  const repeat = basins.find((el) => /^rev:\w+:\d+$/.test(el.id))!
+  const first = document.getElementById(repeat.id.split(':').slice(0, 2).join(':'))!
+  expect(repeat.getAttribute('aria-description')).toMatch(/^Work from /)
+  expect(repeat.getAttribute('aria-description')).not.toBe(first.getAttribute('aria-description'))
   fireEvent.click(repeat)
   expect(repeat.getAttribute('aria-pressed')).toBe('true')
-  fireEvent.click(screen.getByLabelText('Close inspector'))
+  expect(first.getAttribute('aria-pressed')).toBe('false')
+  expect(document.activeElement).toBe(screen.getByLabelText('Close inspector'))
+  fireEvent.keyDown(window, { key: 'Escape' })
   expect(document.activeElement).toBe(repeat)
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`/${families} families reviewed`) }))
+  expect(screen.getByLabelText('Review Matrix').querySelectorAll('article')).toHaveLength(families)
+  fireEvent.click(screen.getByText('Routes'))
+  expect(document.getElementById(repeat.id)?.getAttribute('aria-description')).toBe(repeat.getAttribute('aria-description'))
 })
 
 test('a reviewer that only a simulation reaches can be inspected', () => {
@@ -500,7 +512,7 @@ test('a reviewer that only a simulation reaches can be inspected', () => {
   expect(within(inspector).getByLabelText('Review in this simulation').textContent).toContain('GPT-6.2 Sol')
   expect(inspector.querySelector('.inspector-head')?.textContent).toMatch(/(low|medium|high|max) effort/)
   expect(inspector.textContent).not.toContain('Planned review')
-  expect(inspector.textContent).not.toContain('Roles that reach this basin')
+  expect(inspector.textContent).not.toContain('Roles reviewed for this family')
   expect(inspector.textContent).not.toContain('Nothing in your stack')
 })
 

@@ -101,8 +101,6 @@ export default function App() {
   const [selected, inspect] = useState<string>(),
     [modal, setModal] = useState(''),
     [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
-  // The basin that was clicked: the narrow table repeats a family's basin.
-  const [opener, setOpener] = useState<string>()
   const [width, setWidth] = useState(innerWidth)
   const [latest, setLatest] = useState<Playback>()
   const [mode, setMode] = useState<SchematicMode>('routes')
@@ -495,10 +493,9 @@ export default function App() {
             setPlayback={setPlayback}
             hidden={view !== 'schematic'}
             plan={plan}
-            inspect={(id, from) => {
+            inspect={(id) => {
               configure(undefined)
               inspect(id)
-              setOpener(from)
             }}
             selected={inspecting ? selected : undefined}
             show={show}
@@ -523,7 +520,7 @@ export default function App() {
             <ReviewInspector
               key={selected}
               family={reviewed}
-              returnTo={opener}
+              returnTo={selected}
               modal={overlay}
               plan={plan}
               run={run}

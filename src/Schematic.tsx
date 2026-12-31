@@ -8,7 +8,7 @@ import { ReviewMatrix } from './ReviewMatrix'
 import { TaskBar } from './TaskBar'
 import { primaryOutage, taskFor, type Playback } from './playback'
 import { HydraulicCanvas } from './hydraulic/HydraulicCanvas'
-import { basinFamily, layoutTable, pourTable, reviewBasin, svgPath, TABLE_ORDER, tableFamilies, viewId, type Basin } from './hydraulic/geometry'
+import { basinFamily, layoutTable, pourTable, svgPath, TABLE_ORDER, tableFamilies, viewId, type Basin } from './hydraulic/geometry'
 import { useSize } from './hydraulic/useSize'
 import type { Light } from './hydraulic/lighting'
 import type { AuthorRoleId, Effort, GraphNode, OrchestrationPlan, Route } from './types'
@@ -55,8 +55,7 @@ type Props = {
   playback?: Playback | undefined
   setPlayback: (next?: Playback | ((old?: Playback) => Playback | undefined)) => void
   plan: OrchestrationPlan
-  /** `from` names the clicked control when it is not the one `id` names. */
-  inspect: (id: string, from?: string) => void
+  inspect: (id: string) => void
   selected?: string | undefined
   /** Whether every backup loop shows. */
   show: boolean
@@ -78,7 +77,6 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
   const playing = playback?.playing ?? false
   const current = run?.steps[index]
   const last = !!run && index + 1 >= run.steps.length
-  const activeId = current?.nodeId ? viewId(current.nodeId, plan, run) : undefined
   const outage = run ? primaryOutage(run, plan) : null
   const simulated = run?.classification.role
   const flowing = playing && !last && !hidden
@@ -95,6 +93,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
       trace: run && { role: run.classification.role, family: run.author?.family, fallback: run.usedFallback },
     })
   }, [plan, run, size, show, heights])
+  const activeId = current?.nodeId ? viewId(current.nodeId, map) : undefined
   const scene = useMemo(
     () => ({ width: map.width, height: map.height, k: map.k, shapes: map.shapes, inks: pourTable(map, plan, run, index) }),
     [map, plan, run, index],
@@ -244,21 +243,22 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
   }
   function reviewer(id: string) {
     const family = basinFamily(id)!
-    const view = reviewBasin(family)
+    const roles = TABLE_ORDER.filter((role) => map.reviews[role] === id)
+    if (simulated === 'orchestrator' && map.reviews.orchestrator === id) roles.unshift(simulated)
     const entry = plan.review.find((r) => r.authorFamily === family)
-    const step = run?.author?.family === family ? run.steps.find((s) => s.nodeId?.startsWith('reviewer:')) : undefined
+    const step = run?.author?.family === family && map.reviews[run.classification.role] === id ? run.steps.find((s) => s.nodeId?.startsWith('reviewer:')) : undefined
     const route = step ? step.route : entry?.reviewers[0]
     const same = route?.family === family
-    const reviewing = !!step && id === view
     const state = step ? 'blocked' : (entry?.status ?? 'none')
     const blocked = step?.kind === 'blocked'
     return (
       <button
         id={id}
-        className={classes('node reviewer', !route && 'empty', (!route || same) && 'warn', run && !reviewing && 'idle', activeId === id && 'active')}
-        aria-pressed={selected === view}
+        className={classes('node reviewer', !route && 'empty', (!route || same) && 'warn', run && !step && 'idle', activeId === id && 'active')}
+        aria-pressed={selected === id}
+        aria-description={roles.length ? `Work from ${roles.map(roleName).join(', ')}` : undefined}
         title={`Review of ${familyLabel(family)} work · ${route ? routeLabel(route) : 'No reviewer'}`}
-        onClick={() => inspect(view, id)}
+        onClick={() => inspect(id)}
       >
         {ring(id, map.captions[id])}
         <span className="role">
@@ -347,6 +347,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
                   .map((e) => (
                     <path
                       key={e.id}
+                      data-edge={e.id}
                       className={classes(e.kind, current?.edgeId === e.id && 'trace', current?.edgeId === e.id && flowing && 'flowing')}
                       d={svgPath(map.edges[e.id])}
                       fill="none"

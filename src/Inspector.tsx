@@ -135,7 +135,7 @@ const REVIEW_STATUS: Record<ReviewMatrixEntry['status'], string> = {
   none: 'Nothing in your stack can review this work.',
 }
 
-/** The basin where one family's work is reviewed, whichever roles wrote it. */
+/** All basins of a family open the same review details. */
 export function ReviewInspector({
   family,
   returnTo,
@@ -223,7 +223,7 @@ export function ReviewInspector({
       )}
       {entry && (
         <section>
-          <h3>Roles that reach this basin</h3>
+          <h3>Roles reviewed for this family</h3>
           <div className="chips">
             {entry.roles.map((role) => (
               <button key={role} onClick={() => inspect(role)}>
