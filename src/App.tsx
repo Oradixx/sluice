@@ -101,8 +101,6 @@ export default function App() {
   const [selected, inspect] = useState<string>(),
     [modal, setModal] = useState(''),
     [toast, notify] = useState(location.hash && !shared ? invalidLink : '')
-  // The basin that was clicked: the narrow table repeats a family's basin.
-  const [opener, setOpener] = useState<string>()
   const [width, setWidth] = useState(innerWidth)
   const [latest, setLatest] = useState<Playback>()
   const [mode, setMode] = useState<SchematicMode>('routes')
@@ -160,12 +158,15 @@ export default function App() {
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
-      if (modal) setModal('')
-      else leave()
+      if (modal) return setModal('')
+      // Wherever the focus went since, Escape gives it back to the opener, if that is still on screen.
+      const opener = document.getElementById(panel ? 'chip-' + panel : (selected ?? ''))
+      if (!opener?.closest('[hidden]')) opener?.focus()
+      leave()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [modal])
+  }, [modal, panel, selected])
   useLayoutEffect(() => {
     if (modal) dialog.current?.showModal()
     else if (dialog.current?.open) dialog.current.close()
@@ -407,6 +408,7 @@ export default function App() {
             aria-label="Reset"
             title="Reset"
             onClick={() => {
+              leave()
               setDraft(undefined)
               dispatch({ patch: DEFAULT_SELECTION, example: true, label: 'Example restored' })
             }}
@@ -495,16 +497,29 @@ export default function App() {
             setPlayback={setPlayback}
             hidden={view !== 'schematic'}
             plan={plan}
-            inspect={(id, from) => {
+            inspect={(id) => {
               configure(undefined)
               inspect(id)
-              setOpener(from)
             }}
             selected={inspecting ? selected : undefined}
             show={show}
             simulating={simulating}
             setSimulating={simulator}
             gauges={gauges}
+            renderReviewInspector={(tracedBasin) => view === 'schematic' && inspecting && reviewed && (
+              <ReviewInspector
+                key={selected}
+                family={reviewed}
+                returnTo={selected}
+                traced={selected === tracedBasin}
+                modal={overlay}
+                plan={plan}
+                run={run}
+                inspect={focusRole}
+                openCatalog={() => setModal('Catalog methodology & sources')}
+                close={leave}
+              />
+            )}
           />
           {view === 'schematic' && active && (
             <Inspector
@@ -515,19 +530,6 @@ export default function App() {
               run={run}
               update={update}
               confirmOptOut={confirmOptOut}
-              openCatalog={() => setModal('Catalog methodology & sources')}
-              close={leave}
-            />
-          )}
-          {view === 'schematic' && inspecting && reviewed && (
-            <ReviewInspector
-              key={selected}
-              family={reviewed}
-              returnTo={opener}
-              modal={overlay}
-              plan={plan}
-              run={run}
-              inspect={focusRole}
               openCatalog={() => setModal('Catalog methodology & sources')}
               close={leave}
             />

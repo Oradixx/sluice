@@ -135,10 +135,11 @@ const REVIEW_STATUS: Record<ReviewMatrixEntry['status'], string> = {
   none: 'Nothing in your stack can review this work.',
 }
 
-/** The basin where one family's work is reviewed, whichever roles wrote it. */
+/** All basins of a family open the same review details. */
 export function ReviewInspector({
   family,
   returnTo,
+  traced,
   modal,
   plan,
   run,
@@ -149,6 +150,7 @@ export function ReviewInspector({
   family: Family
   /** The clicked basin, when it is a repeat of the family's first one. */
   returnTo?: string | undefined
+  traced: boolean
   modal: boolean
   plan: OrchestrationPlan
   run?: SimulationResult
@@ -159,7 +161,8 @@ export function ReviewInspector({
   const entry = plan.review.find((r) => r.authorFamily === family)
   const planned = entry?.reviewers[0]
   const step = run?.author?.family === family ? run.steps.find((x) => x.nodeId?.startsWith('reviewer:')) : undefined
-  const route = step ? step.route : planned
+  // The simulation details belong to the family, but the header belongs to the clicked basin.
+  const route = traced && step ? step.route : planned
   const warnings = plan.diagnostics.warnings.filter((w) => w.code.startsWith('REVIEW') && w.message.includes(familyLabel(family) + ' work'))
   const writes = (role: AuthorRoleId) => plan.assignments.find((a) => a.role === role)?.primary.family === family
   return (
@@ -223,7 +226,7 @@ export function ReviewInspector({
       )}
       {entry && (
         <section>
-          <h3>Roles that reach this basin</h3>
+          <h3>Roles reviewed for this family</h3>
           <div className="chips">
             {entry.roles.map((role) => (
               <button key={role} onClick={() => inspect(role)}>

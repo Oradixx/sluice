@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from '../src/App'
 import { modelLabel, optimize } from '../src/engine'
 import { encodeSelection, saveSelection, loadSelection } from '../src/state'
-import { DEFAULT_SELECTION } from '../src/catalog'
+import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
 
 afterEach(() => {
   cleanup()
@@ -198,6 +198,67 @@ test('Reset restores the example instead of saving it as a personal setup', () =
   fireEvent.click(screen.getByLabelText('Undo'))
   expect(loadSelection()?.privacy).toBe('local-only')
   view.unmount()
+})
+
+test('Reset closes the inspector when a repeated basin disappears', () => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  saveSelection(PRESETS.find((p) => p.id === 'research-desk')!.selection)
+  render(<App />)
+  const repeat = document.getElementById('rev:anthropic:2')!
+  fireEvent.click(repeat)
+  expect(screen.getByLabelText('Route inspector')).toBeTruthy()
+  const reset = screen.getByLabelText('Reset')
+  reset.focus()
+  fireEvent.click(reset)
+  expect(document.getElementById(repeat.id)).toBeNull()
+  expect(screen.queryByLabelText('Route inspector')).toBeNull()
+  expect(document.activeElement).toBe(reset)
+})
+
+test.each(['#chip-goal', '[id="role:complex"]'])('Reset keeps the focus when %s, which opened the panel, stays', (opener) => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  renderExample()
+  fireEvent.click(document.querySelector(opener)!)
+  const reset = screen.getByLabelText('Reset')
+  reset.focus()
+  fireEvent.click(reset)
+  expect(document.querySelector('.popover,.inspector')).toBeNull()
+  expect(document.activeElement).toBe(reset)
+})
+
+test.each(['#chip-stack', '[id="role:complex"]'])('Escape from outside a panel returns the focus to %s', (opener) => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  renderExample()
+  fireEvent.click(document.querySelector(opener)!)
+  const outside = screen.getByText('Simulate a task')
+  outside.focus()
+  fireEvent.keyDown(outside, { key: 'Escape' })
+  expect(document.querySelector('.popover,.inspector')).toBeNull()
+  expect(document.activeElement).toBe(document.querySelector(opener))
+  // With nothing to close, Escape leaves the focus alone.
+  outside.focus()
+  fireEvent.keyDown(outside, { key: 'Escape' })
+  expect(document.activeElement).toBe(outside)
+})
+
+test.each([
+  ['#chip-stack', 'Export'],
+  ['[id="role:complex"]', 'Reviews'],
+])('Escape leaves the focus alone once %s is gone, after a click on %s', (opener, name) => {
+  vi.stubGlobal('innerWidth', 1440)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
+  renderExample()
+  fireEvent.click(document.querySelector(opener)!)
+  const current = screen.getByText(name)
+  current.focus()
+  fireEvent.click(current)
+  expect(document.querySelector(`:not([hidden] *)${opener}`)).toBeNull()
+  fireEvent.keyDown(current, { key: 'Escape' })
+  expect(document.querySelector('.popover,.inspector')).toBeNull()
+  expect(document.activeElement).toBe(current)
 })
 
 test('the simulator sends any task to the chosen type of work', () => {
@@ -467,16 +528,49 @@ test.each(['goal', 'harness'] as const)('Tab stays inside the %s dialog, where o
   expect(document.activeElement).toBe(checked)
 })
 
-test('closing the inspector returns to the repeated reviewer that opened it', () => {
-  vi.stubGlobal('innerWidth', 390)
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(390)
+test.each([390, 1440])('repeated reviewers stay distinct and return focus at %i px', (width) => {
+  vi.stubGlobal('innerWidth', width)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
   renderExample()
-  const repeat = [...document.querySelectorAll<HTMLElement>('.node.reviewer')].find((el) => /^rev:\w+:\d+$/.test(el.id))!
-  expect(repeat).toBeTruthy()
+  const basins = [...document.querySelectorAll<HTMLElement>('.node.reviewer')]
+  const families = optimize(DEFAULT_SELECTION).review.length
+  expect(basins.length).toBeGreaterThan(families)
+  expect(new Set(basins.map((b) => b.id)).size).toBe(basins.length)
+  const repeat = basins.find((el) => /^rev:\w+:\d+$/.test(el.id))!
+  const first = document.getElementById(repeat.id.split(':').slice(0, 2).join(':'))!
+  expect(repeat.getAttribute('aria-description')).toMatch(/^Work from /)
+  expect(repeat.getAttribute('aria-description')).not.toBe(first.getAttribute('aria-description'))
   fireEvent.click(repeat)
   expect(repeat.getAttribute('aria-pressed')).toBe('true')
-  fireEvent.click(screen.getByLabelText('Close inspector'))
+  expect(first.getAttribute('aria-pressed')).toBe('false')
+  expect(document.activeElement).toBe(screen.getByLabelText('Close inspector'))
+  fireEvent.keyDown(window, { key: 'Escape' })
   expect(document.activeElement).toBe(repeat)
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`/${families} families reviewed`) }))
+  expect(screen.getByLabelText('Review Matrix').querySelectorAll('article')).toHaveLength(families)
+  fireEvent.click(screen.getByText('Routes'))
+  expect(document.getElementById(repeat.id)?.getAttribute('aria-description')).toBe(repeat.getAttribute('aria-description'))
+})
+
+test.each([390, 1440])('a simulated reviewer only replaces the header of the basin reached at %i px', (width) => {
+  vi.stubGlobal('innerWidth', width)
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
+  renderExample()
+  fireEvent.click(screen.getByText('Simulate a task'))
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Design a checkout page and review it before release.' } })
+  fireEvent.click(screen.getByLabelText(/Close Design & UI gate/))
+  const basins = [...document.querySelectorAll<HTMLElement>('.node.reviewer[id^="rev:anthropic"]')]
+  expect(basins).toHaveLength(2)
+  const names = basins.map((b) => b.querySelector('strong')!.textContent)
+  expect(names[0]).not.toBe(names[1])
+  for (const [i, basin] of basins.entries()) {
+    fireEvent.click(basin)
+    const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.querySelector('.headline')?.textContent).toBe(names[i])
+    expect(within(inspector).getByLabelText('Review in this simulation').textContent).toContain(names[0])
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.activeElement).toBe(basin)
+  }
 })
 
 test('a reviewer that only a simulation reaches can be inspected', () => {
@@ -500,7 +594,7 @@ test('a reviewer that only a simulation reaches can be inspected', () => {
   expect(within(inspector).getByLabelText('Review in this simulation').textContent).toContain('GPT-6.2 Sol')
   expect(inspector.querySelector('.inspector-head')?.textContent).toMatch(/(low|medium|high|max) effort/)
   expect(inspector.textContent).not.toContain('Planned review')
-  expect(inspector.textContent).not.toContain('Roles that reach this basin')
+  expect(inspector.textContent).not.toContain('Roles reviewed for this family')
   expect(inspector.textContent).not.toContain('Nothing in your stack')
 })
 
