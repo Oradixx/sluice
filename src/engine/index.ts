@@ -1,5 +1,5 @@
 export { optimize, type OptimizeOptions } from './optimize.ts'
-export { normalizeSelection } from './context.ts'
+export { gatewayOf, normalizeSelection } from './context.ts'
 export { effortOn } from './effort.ts'
 export { familyLabel } from './diagnostics.ts'
 export { asksFirst, includedQuotaFirst } from './fallbacks.ts'
@@ -9,6 +9,7 @@ export {
   DISPATCH_LABEL,
   accessLabel,
   codeSpan,
+  effortLabel,
   explainEffect,
   explainExclusion,
   explainReason,

@@ -97,7 +97,7 @@ export interface AccessModelEntry {
    * Set when the provider publishes it: 0.25 means that the plan includes four times more of it.
    */
   quotaRate?: number
-  /** This access has no effort setting for the model, so exports never pass one. */
+  /** No effort can be set for the model here, as with local ones. Exports say "default" and pass none. */
   fixedEffort?: true
   /** Utility points (0–2,000) charged to pay-per-use routes before the budget factor. */
   costPenalty: number

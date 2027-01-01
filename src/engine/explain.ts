@@ -1,5 +1,5 @@
 import { ACCESS_BY_ID, HARNESS_BY_ID, MODEL_BY_ID, POOL_LABELS } from '../catalog/index.ts'
-import type { Alternative, Dim, Dispatch, ExclusionReason, OrchestrationPlan, Reason, Route, TradeOff } from '../types.ts'
+import type { Alternative, Dim, Dispatch, Effort, ExclusionReason, OrchestrationPlan, Reason, Route, TradeOff } from '../types.ts'
 
 /**
  * The only place that turns engine facts into prose. Copy must restate what the
@@ -26,6 +26,12 @@ export const DISPATCH_LABEL: Record<Dispatch, string> = {
 export const modelLabel = (route: Route): string => MODEL_BY_ID.get(route.modelId)?.label ?? route.nativeId
 export const accessLabel = (route: Route): string => ACCESS_BY_ID.get(route.accessId)?.label ?? 'Custom model'
 export const routeLabel = (route: Route): string => `${modelLabel(route)} via ${accessLabel(route)}`
+
+/** Local and custom models may not declare effort levels, so theirs stays at the default. */
+export function effortLabel(route: Route, effort: Effort): Effort | 'default' {
+  const access = ACCESS_BY_ID.get(route.accessId)
+  return !access || access.models.find((m) => m.modelId === route.modelId)?.fixedEffort ? 'default' : effort
+}
 
 export const poolLabel = (pool: string): string => POOL_LABELS.get(pool) ?? pool.replace(/^custom:/, '')
 

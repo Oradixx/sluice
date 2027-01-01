@@ -1,5 +1,5 @@
 import { HARNESS_BY_ID, ROLE_BY_ID, SAFE_MODEL_ID_PATTERN, dispatchRule } from '../catalog/index.ts'
-import { accessLabel, sharedSignIns } from '../engine/index.ts'
+import { accessLabel, effortLabel, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { AuthorRoleId, DispatchRule, Effort, HarnessSpec, OrchestrationPlan, Route } from '../types.ts'
 
 export const SKILL_NAME = 'sluice-setup'
@@ -37,18 +37,39 @@ export function describeTarget(route: Route, plan: OrchestrationPlan): string {
 }
 
 export function describeEffort(route: Route, effort: Effort, plan: OrchestrationPlan): string {
+  if (effortLabel(route, effort) === 'default') return 'default'
   const { instance, effortOption } = ruleOf(route, plan)
   return instance && effortOption ? `\`${effortOption}: ${effort}\`` : `\`${effort}\``
 }
 
 /** Every route these files can send work to, the protected ones too. */
-export const routesInUse = (plan: OrchestrationPlan): Route[] => [
+export const routesInUse = (plan: OrchestrationPlan): Route[] => [...plannedRoutes(plan), ...clearedRoutes(plan)]
+
+const plannedRoutes = (plan: OrchestrationPlan): Route[] => [
   ...plan.assignments.map((a) => a.primary),
   ...plan.review.flatMap((r) => r.reviewers.slice(0, 1)),
   ...plan.assignments.flatMap((a) => a.fallbacks.map((f) => f.route)),
   ...plan.review.flatMap((r) => r.reviewers),
-  ...plan.protectedLane,
 ]
+
+const CLEARED_PER_ACCESS = 6
+
+/**
+ * The protected routes to write down. A gateway can clear thirty models, and every session
+ * would load them all, so a long access keeps the ones the plan uses, then its best reviewers.
+ */
+export function clearedRoutes(plan: OrchestrationPlan): Route[] {
+  const reviewers = [...new Set(plan.protectedLane.map((r) => r.family))].flatMap((family) => protectedReviewers(plan, family))
+  const planned = new Set([...plannedRoutes(plan), ...reviewers].map((r) => r.id))
+  const rank = new Map(plan.reviewCandidates.map((r, i) => [r.id, i]))
+  const order = (r: Route) => (planned.has(r.id) ? -1 : (rank.get(r.id) ?? Infinity))
+  const kept = new Set<string>()
+  for (const accessId of new Set(plan.protectedLane.map((r) => r.accessId))) {
+    const routes = plan.protectedLane.filter((r) => r.accessId === accessId).sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))
+    for (const r of routes.slice(0, Math.max(CLEARED_PER_ACCESS, routes.filter((x) => planned.has(x.id)).length))) kept.add(r.id)
+  }
+  return plan.protectedLane.filter((r) => kept.has(r.id))
+}
 
 /** Claude Code stops reading `AGENTS.md` as soon as a `CLAUDE.md` exists next to it. */
 export const keepAgentsRules = (plan: OrchestrationPlan): string =>
@@ -111,15 +132,16 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
   const shared = sharedSignIns(plan).find((s) => !s.separable && s.accessIds.length > 1 && s.accessIds.includes(target.route.accessId))
   const description = `${role.description} Use for ${role.triggers.join(', ')}. Runs via ${accessLabel(target.route)}.${target.only ? ` ${target.only}` : ''}${shared ? ` Works only while ${shared.tool} is signed in with ${accessLabel(target.route)}. If you are not sure, ask the user.` : ''}`
   const q = JSON.stringify
+  const fixed = effortLabel(target.route, target.effort) === 'default'
   const readOnly = target.kind === 'review' || target.role === 'research'
   const frontmatter =
     plan.selection.harness === 'opencode'
-      ? [`description: ${q(description)}`, 'mode: subagent', `model: ${q(supportsVariant(target.route) ? `${model}#${target.effort}` : model)}`]
+      ? [`description: ${q(description)}`, 'mode: subagent', `model: ${q(fixed ? model : `${model}#${target.effort}`)}`]
       : [
           `name: ${target.name}`,
           `description: ${q(description)}`,
           `model: ${q(model)}`,
-          `effort: ${target.effort}`,
+          ...(fixed ? [] : [`effort: ${target.effort}`]),
           `disallowedTools: ${readOnly ? 'Write, Edit, NotebookEdit, ' : ''}Agent`,
         ]
   const body =
@@ -143,6 +165,3 @@ export function agentFile(target: AgentTarget, plan: OrchestrationPlan): string 
         ]
   return ['---', ...frontmatter, '---', '', ...body, ''].join('\n')
 }
-
-/** Local and custom models may not declare variants, so their effort stays at the default. */
-const supportsVariant = (route: Route): boolean => !route.accessId.startsWith('local-') && !route.accessId.startsWith('custom:')

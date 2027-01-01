@@ -1,5 +1,5 @@
 import { CRITICAL_WORK, HARNESS_BY_ID } from '../catalog/index.ts'
-import { asksFirst } from '../engine/index.ts'
+import { asksFirst, effortLabel } from '../engine/index.ts'
 import type { Effort, OrchestrationPlan, Route } from '../types.ts'
 import { ruleOf, targetModel } from './common.ts'
 
@@ -9,6 +9,7 @@ export function buildJson(plan: OrchestrationPlan): string {
   const harness = HARNESS_BY_ID[selection.harness]
   const target = (route: Route, effort?: Effort) => {
     const rule = ruleOf(route, plan)
+    const level = effort && effortLabel(route, effort)
     return {
       model: targetModel(route, plan),
       family: route.family,
@@ -17,7 +18,8 @@ export function buildJson(plan: OrchestrationPlan): string {
       dispatch: route.dispatch,
       via: rule.via,
       ...(rule.instance ? { instance: rule.instance } : {}),
-      ...(effort ? { effort, ...(rule.effortOption ? { effortOption: rule.effortOption } : {}) } : {}),
+      ...(level ? { effort: level } : {}),
+      ...(level && level !== 'default' && rule.effortOption ? { effortOption: rule.effortOption } : {}),
     }
   }
   const document = {

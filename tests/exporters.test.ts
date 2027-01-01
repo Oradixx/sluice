@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SELECTION, HARNESSES } from '../src/catalog/index.ts'
+import { ACCESSES, DEFAULT_SELECTION, HARNESSES } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts, buildZip, getSetupPrompt } from '../src/exporters/index.ts'
 import type { HarnessId, UserSelection } from '../src/types.ts'
@@ -61,8 +61,57 @@ describe('instructions', () => {
   })
 
   it('stay short, because every session loads them', () => {
-    // 10% above the 3,836 bytes of the default file before these rules.
-    expect(new TextEncoder().encode(buildExportArtifacts(optimize(DEFAULT_SELECTION)).instructions.content).length).toBeLessThanOrEqual(4219)
+    // 10% above the 3,836 bytes of the default file before these rules, plus the commands of two CLIs.
+    expect(new TextEncoder().encode(buildExportArtifacts(optimize(DEFAULT_SELECTION)).instructions.content).length).toBeLessThanOrEqual(4219 + 260)
+  })
+
+  it('stay short with a gateway too, and clear only routes that they name', () => {
+    for (const { id } of ACCESSES) {
+      const plan = optimize(select({ harness: 'opencode', accessIds: [id, 'claude-pro'], trainingOptOutIds: [id] }))
+      const { content } = buildExportArtifacts(plan).instructions
+      expect(content.length, id).toBeLessThan(9000)
+      const cleared = /Use only (.+), for review too/.exec(content)?.[1] ?? ''
+      for (const line of content.split('\n').filter((l) => / work: /.test(l))) {
+        for (const [, target] of line.matchAll(/(`[^`]+` (?:with [^`]+? )?via [^`]+?)\)?(?: \(ask first\))? at /g)) expect(cleared, `${id}: ${line}`).toContain(target)
+      }
+    }
+  })
+
+  it('give the exact command of every command-line agent they use', () => {
+    const { instructions: { content }, skill } = artifacts({ harness: 'claude-code', accessIds: ['claude-pro', 'chatgpt-plus', 'opencode-go'] })
+    expect(content).toContain('- Codex CLI: `codex exec -m <model>')
+    expect(content).toContain('- OpenCode CLI: `opencode run -m <model>#<effort> "<brief>"` [`--auto`]')
+    expect(skill.content).toContain('point out the flags under Commands')
+    // Native routes and manual handoffs run no command.
+    for (const s of [{ harness: 'claude-code', accessIds: ['claude-max'] }, { harness: 'generic', accessIds: stack }] satisfies Partial<UserSelection>[]) {
+      expect(artifacts(s).instructions.content).not.toContain('### Commands')
+    }
+    for (const { instructions } of everyExport) {
+      for (const [, tool] of instructions.content.matchAll(/` with ([A-Z][\w ]+ CLI) via /g)) expect(instructions.content).toContain(`\n- ${tool}: \``)
+    }
+  })
+
+  it('leave the effort out when the access or the model has only one', () => {
+    const { instructions, files, json } = artifacts({ harness: 'opencode', accessIds: ['local-qwen4'] })
+    expect(instructions.content).toContain('except where it says default')
+    expect(instructions.content).toMatch(/\| default \|/)
+    const agents = files.filter((f) => f.path.includes('/agents/'))
+    expect(agents.length).toBeGreaterThan(0)
+    for (const f of agents) expect(f.content).toContain('model: "ollama/qwen4:35b-a3b"\n')
+    expect(JSON.parse(json.content).roles[0].primary).toMatchObject({ effort: 'default' })
+    expect(artifacts().instructions.content).not.toContain('says default')
+  })
+
+  it('say that two quotas of one gateway fail together', () => {
+    const line = 'depend on OpenCode. If it is down, skip them all.'
+    expect(artifacts({ accessIds: ['claude-pro', 'opencode-go', 'opencode-free'] }).instructions.content).toContain(`- OpenCode Free and OpenCode Go ${line}`)
+    expect(artifacts({ accessIds: ['claude-pro', 'opencode-go'] }).instructions.content).not.toContain(line)
+  })
+
+  it('repeat the known limits of each access in use', () => {
+    const at = (accessIds: string[]) => artifacts({ accessIds }).files.find((f) => f.path.endsWith('harness.md'))!.content
+    expect(at(['opencode-go', 'claude-pro'])).toContain('- OpenCode Go: Each model has its own monthly limit.')
+    expect(at(['openai-api'])).not.toContain('## Limits to know')
   })
 
   it('keep tables well formed', () => {

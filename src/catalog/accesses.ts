@@ -56,7 +56,7 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
         ...entry,
         drain: Math.round((o.drains?.[id] ?? entry.drain) * factor * (rate ?? 1)),
         ...(rate ? { quotaRate: rate } : {}),
-        ...(o.fixedEffort?.includes(id) ? { fixedEffort: true } : {}),
+        ...(o.kind === 'local' || o.fixedEffort?.includes(id) ? { fixedEffort: true } : {}),
         ...(note ? { trainingNote: note } : {}),
       }
     }),

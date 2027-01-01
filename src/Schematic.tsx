@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Hand, Pin, Plug, Terminal, TriangleAlert } from 'lucide-react'
 import { fallbackNode, laneLabel, ORCHESTRATOR_NODE, workNode, type layoutGraph } from './graph'
-import { accessLabel, DISPATCH_LABEL, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
+import { accessLabel, effortLabel, DISPATCH_LABEL, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
 import { NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
 import { FamilyMark } from './FamilyMark'
 import { ReviewMatrix } from './ReviewMatrix'
@@ -201,6 +201,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
   function facts(route: Route, effort: Effort | null | undefined, badge: ReactNode, brief = false) {
     const Icon = DISPATCH_ICON[route.dispatch]
     const how = DISPATCH_LABEL[route.dispatch]
+    const level = effort && effortLabel(route, effort)
     return (
       <>
         <span>
@@ -209,7 +210,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
         {badge || (
           <span className="how">
             <Icon aria-hidden="true" />
-            {effort ? `${effort[0].toUpperCase() + effort.slice(1)}${brief ? '' : ' effort'}, ${how[0].toLowerCase() + how.slice(1)}` : how}
+            {level ? `${level[0].toUpperCase() + level.slice(1)}${brief ? '' : ' effort'}, ${how[0].toLowerCase() + how.slice(1)}` : how}
           </span>
         )}
       </>

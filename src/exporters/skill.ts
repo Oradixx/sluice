@@ -70,7 +70,9 @@ ${
     agentDir
       ? `   For an update, also list each \`sluice-*.md\` file in \`${agentDir}/\` that is not in \`assets/agents/\`. It comes from an older plan and still sends work to its old model, so propose to remove it.\n`
       : ''
-  }3. Point out every existing rule that conflicts with the new block. Let the user decide. Do not resolve conflicts yourself.
+  }3. Point out every existing rule that conflicts with the new block. Let the user decide. Do not resolve conflicts yourself.${
+    routesInUse(plan).some((r) => ruleOf(r, plan).unattended) ? ' Also point out the flags under Commands: they let other agents edit files without asking.' : ''
+  }
 4. Wait for explicit approval.
 
 ## 5. Back up and write
@@ -145,10 +147,16 @@ export function buildHarnessReference(plan: OrchestrationPlan): string {
     }),
     '',
     'Model IDs come from the Sluice catalog. If a tool lists the same model under another ID, use the ID from the tool.',
+    ...accessNotes([...byAccess.keys()]),
     ...trainingNotes([...routes.values()]),
     ...(harness.sources.length > 0 ? ['', '## Documentation', '', ...harness.sources.map((s) => `- ${s}`)] : []),
     '',
   ].join('\n')
+}
+
+function accessNotes(accessIds: string[]): string[] {
+  const notes = accessIds.flatMap((id) => (ACCESS_BY_ID.get(id)?.notes ?? []).map((note) => `- ${ACCESS_BY_ID.get(id)!.label}: ${note}`))
+  return notes.length > 0 ? ['', '## Limits to know', '', ...notes] : []
 }
 
 function trainingNotes(routes: Route[]): string[] {
