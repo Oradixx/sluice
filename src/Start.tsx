@@ -43,7 +43,8 @@ const options = ACCESSES.map((access) => {
     price: access.price.replace(/^from (.*)\/month$/, '$1+').replace('/month', ''),
     names,
     families,
-    summary: access.kind === 'local' ? `${names[0].match(/\d+B/)?.[0] ?? names[0]}, via Ollama` : `${list(lines)} models`,
+    summary:
+      access.kind === 'local' ? `${names[0].match(/\d+B/)?.[0] ?? names[0]}, via Ollama` : names.length > 1 ? `${list(lines)} models` : names[0],
     search: [access.label, access.providerId, access.kind, ...names, ...access.models.map((m) => m.modelId)].join(' ').toLowerCase(),
   }
 })
