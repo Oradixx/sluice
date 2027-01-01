@@ -643,6 +643,8 @@ aside {
   z-index: 25;
   top: 4px;
   max-height: calc(100% - 10px);
+  /* The title covers what scrolls under it, and a long stack has a lot to tab back through. */
+  scroll-padding-top: 64px;
 }
 .popover.docked {
   position: static;

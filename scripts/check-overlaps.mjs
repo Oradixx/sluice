@@ -5,6 +5,7 @@
  * Fails on crossed review canals, text collisions, horizontal overflow, console
  * errors, or any request that leaves the page's origin. CHROME overrides the browser path.
  */
+import { ACCESSES } from '../src/catalog/index.ts'
 import { reviewCrossings } from './review-crossings.ts'
 import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -142,6 +143,9 @@ function measure() {
       const box = up.getBoundingClientRect()
       clip = { left: Math.max(clip.left, box.left), top: Math.max(clip.top, box.top), right: Math.min(clip.right, box.right), bottom: Math.min(clip.bottom, box.bottom) }
     }
+    // The opaque title of a panel stays in place, and its content scrolls under it.
+    const head = el.closest('.popover,dialog')?.querySelector(':scope > .row')
+    if (head && !head.contains(el)) clip.top = Math.max(clip.top, head.getBoundingClientRect().bottom)
     const range = document.createRange()
     range.selectNodeContents(node)
     const layer = el.closest('.popover,.inspector,dialog,output,header nav') ?? document.body
@@ -234,9 +238,20 @@ const MANY = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['
 const OUTAGE = { ...base, harness: 't3-code', accessIds: ['claude-max', 'local-muse-glimmer'], requireIndependentReview: false }
 const DRAFT = { ...base, accessIds: ['claude-pro'] }
 const EMPTY = { ...base, accessIds: [] }
+/** The longest lists that the catalog can produce. */
+const ALL = { ...base, accessIds: ACCESSES.map((a) => a.id) }
+/** Gateways only: many families, long names and shared quotas. */
+const GATEWAYS = { ...base, harness: 'opencode', budget: 'performance', accessIds: ['openrouter', 'vercel-gateway', 'vercel-pass-plus', 'kilo-expert', 'opencode-go-plus', 'amp-megawatt-100'] }
 
 const press = (label) => `(()=>{const all=[...document.querySelectorAll('button')].filter(b=>b.checkVisibility());const b=all.find(b=>(b.getAttribute('aria-label')??b.textContent).trim()===${JSON.stringify(label)})??all.find(b=>(b.getAttribute('aria-label')??b.textContent).trim().startsWith(${JSON.stringify(label)}));if(!b)throw Error('No button '+${JSON.stringify(label)});b.click()})()`
 const click = (selector) => `document.querySelector(${JSON.stringify(selector)}).click()`
+const type = (selector, text) => `(()=>{
+  const input = document.querySelector(${JSON.stringify(selector)})
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)})
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})()`
+const everyProvider = [press('More providers'), `document.querySelector('.more').scrollIntoView({ block: 'center' })`]
+const openGroups = `document.querySelectorAll('aside details').forEach((d) => (d.open = true))`
 const gate = (role) => press(`Close ${role} gate`)
 const steps = (n) => [press('Pause'), ...Array.from({ length: n }, () => press('Step'))]
 const checkGauges = (rows) => `(()=>{
@@ -353,6 +368,22 @@ const cases = [
     [size, 'export-draft', DRAFT, [press('Export')]],
   ]),
 ]
+
+for (const size of ['1440x900', '1024x768', '768x1024', '390x844', '360x800', '320x700']) {
+  cases.push(
+    [size, 'start-every-provider', START, everyProvider],
+    [size, 'start-search', START, [type('.search input', 'claude')]],
+    [size, 'start-whole-catalog', ALL, [press('Start'), ...everyProvider]],
+    [size, 'panel-stack-every-provider', base, [click('#chip-stack'), ...everyProvider]],
+    [size, 'panel-stack-open', ALL, [click('#chip-stack'), openGroups]],
+    [size, 'whole-catalog', ALL, []],
+    [size, 'whole-catalog-inspector', ALL, [click('[id="role:coding"]')]],
+    [size, 'whole-catalog-export', ALL, [press('Export')]],
+    [size, 'gateways', GATEWAYS, []],
+    [size, 'gateways-inspector', GATEWAYS, [click('[id="role:complex"]')]],
+    [size, 'matrix-gateways', GATEWAYS, [press('Reviews')]],
+  )
+}
 
 const selected = cases.filter(([size, label]) => !only || `${size}-${label}`.match(only))
 async function check({ send, js }, [size, label, selection, actions, light]) {
