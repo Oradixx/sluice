@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useEffect, useMemo, useReducer, useRef, u
 import {
   ArrowDown,
   BookOpen,
+  ChevronRight,
   Lamp,
   Link2,
   RotateCcw,
@@ -9,7 +10,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { ACCESSES, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, ROLE_BY_ID } from './catalog'
+import { CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, PROVIDERS, ROLE_BY_ID } from './catalog'
 import { normalizeSelection, optimize, routeLabel, DISPATCH_LABEL } from './engine'
 import { layoutGraph } from './graph'
 import { clearSelection, initialSelection, saveSelection, encodeSelection } from './state'
@@ -23,13 +24,15 @@ import { basinFamily, WIDE } from './hydraulic/geometry'
 import { useLight } from './hydraulic/lighting'
 import type { UserSelection, AuthorRoleId, DiagnosticWarning } from './types'
 
-const sources = [
-  ...new Set([
-    ...MODELS.flatMap((m) => [...m.evidence.facts.sources, ...m.evidence.ratings.sources]),
-    ...ACCESSES.flatMap((a) => a.evidence.sources),
-    ...HARNESSES.flatMap((h) => h.sources),
-  ]),
-]
+/** Some hundred pages, so they are grouped by what they say. */
+const sources = (
+  [
+    ['Ratings', MODELS.flatMap((m) => m.evidence.ratings.sources)],
+    ['Models and prices', MODELS.flatMap((m) => m.evidence.facts.sources)],
+    ...PROVIDERS.map((p): [string, string[]] => [p.label, p.accesses.flatMap((a) => a.evidence.sources)]),
+    ['Harnesses', HARNESSES.flatMap((h) => h.sources)],
+  ] satisfies [string, string[]][]
+).map(([title, urls]): [string, string[]] => [title, [...new Set(urls)]])
 const date = new Date(CATALOG_DATE + 'T00:00:00Z').toLocaleDateString('en-US', {
   month: 'short',
   day: 'numeric',
@@ -591,14 +594,28 @@ export default function App() {
             </p>
             <p>
               {MODELS[0].evidence.ratings.note} Confidence and verification dates appear in each model
-              inspector.
+              inspector.{' '}
+              <a href="https://github.com/Oradixx/sluice/blob/main/CATALOG.md" target="_blank" rel="noreferrer">
+                What gets in, and what was left out
+              </a>
             </p>
-            {sources.map((url) => (
-              <p key={url}>
-                <a href={url} target="_blank" rel="noreferrer">
-                  {url}
-                </a>
-              </p>
+            {sources.map(([title, urls]) => (
+              <details key={title}>
+                <summary>
+                  <ChevronRight />
+                  {title}
+                  <small>
+                    {urls.length} page{urls.length === 1 ? '' : 's'}
+                  </small>
+                </summary>
+                {urls.map((url) => (
+                  <p key={url}>
+                    <a href={url} target="_blank" rel="noreferrer">
+                      {url}
+                    </a>
+                  </p>
+                ))}
+              </details>
             ))}
           </>
         )}

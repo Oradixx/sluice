@@ -1947,8 +1947,12 @@ dialog::backdrop {
   background: var(--scrim);
 }
 dialog > p,
+dialog > details,
 dialog > .issue {
   margin: 8px 18px;
+}
+dialog > details {
+  margin-block: 0;
 }
 dialog > .issue {
   display: block;

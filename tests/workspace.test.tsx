@@ -661,3 +661,14 @@ test('the inspector of a backup shows who reviews that backup, not the primary',
   const heading = screen.getByText(/^Review if this backup writes/)
   expect(heading.nextElementSibling!.textContent).toContain(modelLabel(reviewer))
 })
+
+test('the catalog dialog links every source, grouped by what it says', () => {
+  renderExample()
+  const dialog = document.querySelector('dialog')!
+  dialog.showModal = () => dialog.setAttribute('open', '')
+  fireEvent.click(screen.getByRole('button', { name: /^Catalog/ }))
+  const titles = [...dialog.querySelectorAll('summary')].map((s) => s.firstElementChild!.nextSibling!.textContent)
+  expect(titles).toEqual(['Ratings', 'Models and prices', ...PROVIDERS.map((p) => p.label), 'Harnesses'])
+  const links = new Set([...dialog.querySelectorAll('a')].map((a) => a.getAttribute('href')))
+  expect(ACCESSES.flatMap((a) => a.evidence.sources).filter((url) => !links.has(url))).toEqual([])
+})

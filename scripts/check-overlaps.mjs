@@ -382,6 +382,7 @@ for (const size of ['1440x900', '1024x768', '768x1024', '390x844', '360x800', '3
     [size, 'gateways', GATEWAYS, []],
     [size, 'gateways-inspector', GATEWAYS, [click('[id="role:complex"]')]],
     [size, 'matrix-gateways', GATEWAYS, [press('Reviews')]],
+    [size, 'sources', base, [press('Catalog ·'), `document.querySelectorAll('dialog details').forEach((d) => (d.open = true))`]],
   )
 }
 
