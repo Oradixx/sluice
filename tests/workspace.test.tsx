@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from '../src/App'
 import { modelLabel, optimize } from '../src/engine'
 import { encodeSelection, saveSelection, loadSelection } from '../src/state'
-import { DEFAULT_SELECTION } from '../src/catalog'
+import { ACCESSES, DEFAULT_SELECTION, PROVIDERS } from '../src/catalog'
 import { EXAMPLES } from './helpers'
 
 afterEach(() => {
@@ -154,6 +154,64 @@ test('a typical setup fills in Start, which the user can then adjust', () => {
   fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
   fireEvent.click(screen.getByText('Build orchestration'))
   expect(loadSelection()).toMatchObject({ budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer', 'claude-pro'] })
+})
+
+test('Start keeps the usual plans in sight and the others one button away', () => {
+  render(<App />)
+  const box = (name: string) => screen.queryByRole('checkbox', { name })
+  for (const a of ACCESSES) expect(!!box(a.label), a.id).toBe(!!a.common)
+  const more = screen.getByRole('button', { name: /^More providers/ })
+  // Every provider that waits there is named, so nobody has to open it to find out.
+  for (const p of PROVIDERS.filter((x) => !x.accesses.some((a) => a.common))) expect(more.textContent).toContain(p.label)
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(more)
+  expect(more.getAttribute('aria-expanded')).toBe('true')
+  for (const a of ACCESSES) expect(box(a.label), a.id).toBeTruthy()
+  // The new rows follow the button, so the next Tab enters them.
+  expect(more.compareDocumentPosition(box('Kimi Pro')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fireEvent.click(box('Kimi Pro')!)
+  fireEvent.click(more)
+  expect((box('Kimi Pro') as HTMLInputElement).checked).toBe(true)
+  expect(box('Kimi Max')).toBeNull()
+  // A row that the user unticks does not vanish under the pointer.
+  fireEvent.click(box('Kimi Pro')!)
+  expect((box('Kimi Pro') as HTMLInputElement).checked).toBe(false)
+})
+
+test.each([
+  ['codex', 'ChatGPT Plus'],
+  ['grok build', 'X Subscription Super'],
+  ['moonshot', 'Kimi Ultra'],
+  ['max kimi', 'Kimi Max'],
+  ['glm-5.4', 'OpenCode Go'],
+  ['openrouter', 'OpenRouter'],
+])('a search for "%s" finds %s in Start and in Stack', (query, label) => {
+  render(<App />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } })
+  expect(screen.getByRole('checkbox', { name: label })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /More providers/ })).toBeNull()
+  fireEvent.click(screen.getByText('Schematic'))
+  openPanel('stack')
+  fireEvent.change(screen.getByLabelText('Search stack'), { target: { value: query } })
+  expect(screen.getAllByRole('checkbox', { name: new RegExp('^' + label) }).length).toBeGreaterThan(0)
+})
+
+test('Stack shows the providers in use, and the others one button away', () => {
+  saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro', 'x-super'] })
+  render(<App />)
+  openPanel('stack')
+  const panel = within(screen.getByRole('dialog'))
+  const groups = () => [...document.querySelectorAll('aside details summary')].map((s) => s.firstChild!.nextSibling!.textContent)
+  expect(groups()).toContain('SpaceXSI (xAI)')
+  expect(groups()).not.toContain('MiniMax')
+  const used = panel.getByRole('checkbox', { name: /^X Subscription Super/, hidden: true })
+  expect(used.closest('label')!.textContent).toContain(ACCESSES.find((a) => a.id === 'x-super')!.notes?.[0] ?? '')
+  fireEvent.click(used)
+  expect(groups()).toContain('SpaceXSI (xAI)')
+  fireEvent.click(panel.getByRole('button', { name: /^More providers/ }))
+  for (const p of PROVIDERS) expect(groups()).toContain(p.label)
+  fireEvent.click(panel.getByRole('button', { name: 'Fewer providers' }))
+  expect(groups()).not.toContain('MiniMax')
 })
 
 test('an access with a single model names it without a tooltip', () => {

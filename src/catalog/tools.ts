@@ -197,3 +197,6 @@ export function reachThrough(harness: HarnessSpec, access: AccessSpec): Dispatch
   const open = throughOpenCode(access, harness.id)
   return (harness.id === 'opencode' ? (open ?? own) : (own ?? open)) ?? harness.fallbackDispatch
 }
+
+/** The provider's own agent, when a plan has one. */
+export const toolName = ({ reach }: AccessSpec): string => (reach.tool ? TOOLS[reach.tool].via : '')

@@ -778,6 +778,18 @@ summary small {
 details[open] > summary .lucide-chevron-right {
   transform: rotate(90deg);
 }
+aside .more {
+  justify-content: start;
+  width: 100%;
+  padding: 0;
+  border-radius: 8px;
+}
+.more .lucide {
+  transition: transform 0.2s;
+}
+.more[aria-expanded='true'] .lucide {
+  transform: rotate(180deg);
+}
 .custom-model {
   margin: 4px 4px 4px 0;
   box-shadow: 0 0 0 1px var(--edge);
