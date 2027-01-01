@@ -48,6 +48,7 @@ export function customAccess(c: CustomModelSpec): AccessSpec {
     providerId: 'custom',
     label: 'Custom model',
     kind: c.kind,
+    reach: {},
     price: c.kind === 'api' ? 'pay per use' : c.kind === 'local' ? 'your hardware' : c.kind,
     capacity: null,
     pool: c.kind === 'local' ? 'local' : id,

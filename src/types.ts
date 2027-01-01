@@ -29,6 +29,8 @@ export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 /** How the harness can reach a route. */
 export type Dispatch = 'native' | 'external-cli' | 'manual'
 export type HarnessId = 'generic' | 't3-code' | 'claude-code' | 'opencode' | 'cursor' | 'antigravity'
+/** Command-line agents that come with an offer. */
+export type ToolId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'vibe'
 export type AccessKind = 'subscription' | 'api' | 'free' | 'local'
 export type TrainingPolicy = 'no' | 'opt-out' | 'yes' | 'unknown'
 export type Confidence = 'high' | 'medium' | 'low'
@@ -106,11 +108,31 @@ export interface SeparateQuota {
   modelIds: string[]
 }
 
+/**
+ * Every way to run an offer from another tool. The rule of each harness derives from it.
+ * An offer with neither can only be used by hand, in its own app.
+ */
+export interface Reach {
+  /** The agent this offer signs in to. */
+  tool?: ToolId
+  opencode?: {
+    /** Provider ID in OpenCode, the part before the slash. */
+    provider: string
+    /** Names that differ from the native ID of the access, by catalog model ID. */
+    aliases?: Record<string, string>
+    /** How to connect it, when `/connect` is not enough. */
+    connect?: string
+    /** Mechanism label, when it is not OpenCode alone. */
+    via?: string
+  }
+}
+
 export interface AccessSpec {
   id: string
   providerId: string
   label: string
   kind: AccessKind
+  reach: Reach
   /** Human-readable price, e.g. "$20/month". */
   price: string
   /** Estimated quota units; null = not limited by a quota. */
@@ -193,9 +215,9 @@ export interface HarnessSpec {
   cloudSession?: true
   /** Several instances of one tool can each hold their own sign-in. */
   multipleSignIns?: true
-  /** Keyed by access ID: Claude through Copilot is not native in Claude Code. */
-  dispatch: Record<string, DispatchRule>
-  /** Applies to accesses missing from `dispatch`, custom models included. */
+  /** It can start other agents. Without a shell, every route is a manual handoff. */
+  hasShell: boolean
+  /** Applies to what it cannot reach on its own: custom models, or an offer without a way in. */
   fallbackDispatch: DispatchRule
   setupNotes: string[]
   sources: string[]

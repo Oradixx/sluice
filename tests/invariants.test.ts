@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID } from '../src/catalog/index.ts'
+import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule } from '../src/catalog/index.ts'
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
@@ -141,7 +141,7 @@ describe('catalog', () => {
   })
 
   it('has a dispatch rule for every access in every harness except Generic', () => {
-    for (const h of HARNESSES.filter((x) => x.id !== 'generic')) expect(ACCESS_IDS.filter((id) => !h.dispatch[id])).toEqual([])
+    for (const h of HARNESSES.filter((x) => x.id !== 'generic')) expect(ACCESS_IDS.filter((id) => dispatchRule(h.id, id).dispatch === 'manual')).toEqual([])
   })
 
   it('keeps quota and cost estimates integral', () => {

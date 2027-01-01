@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, GOALS, HARNESSES, PRESETS, ROLE_BY_ID } from '../src/catalog/index.ts'
+import { ACCESSES, GOALS, HARNESSES, PRESETS, ROLE_BY_ID, dispatchRule } from '../src/catalog/index.ts'
 import { assignRoles, candidatesFor, reasonsFor, searchPlans } from '../src/engine/assign.ts'
 import { hasKnownCost, modelTaskCost, utilityOf } from '../src/engine/score.ts'
 import { buildContext, entryOf } from '../src/engine/context.ts'
@@ -95,7 +95,7 @@ describe('2. exports keep the access identity', () => {
     const agents = files.filter((f) => f.path.includes('/agents/'))
     expect(agents.every((f) => /Runs via (Claude Max|ChatGPT Plus|OpenAI API)\./.test(f.content))).toBe(true)
     for (const h of HARNESSES.filter((x) => x.id !== 'generic')) {
-      expect(h.dispatch['openai-api']!.requirement, h.id).not.toBe(h.dispatch['chatgpt-plus']!.requirement)
+      expect(dispatchRule(h.id, 'openai-api').requirement, h.id).not.toBe(dispatchRule(h.id, 'chatgpt-plus').requirement)
     }
   })
 })
