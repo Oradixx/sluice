@@ -123,33 +123,18 @@ export function Studio({
             Resolve before deploying
           </h3>
           {critical.map((w, i) => {
-            const actions = remedies(w)
-            const chips = (optOut: boolean) => (
-              <div className="chips remedies">
-                {actions
-                  .filter((r) => !!r.optOut === optOut)
-                  .map((r) => (
-                    <button key={r.label} onClick={r.run}>
-                      {r.label}
-                    </button>
-                  ))}
-              </div>
-            )
             return (
               <div key={i}>
                 <p>
                   <strong>{w.message}</strong> {w.remedy}
                 </p>
-                {actions.some((r) => r.optOut) && (
-                  <>
-                    <p>
-                      May train on your data. Turn training off in the provider's account settings first, and confirm
-                      here only after you have done it.
-                    </p>
-                    {chips(true)}
-                  </>
-                )}
-                {chips(false)}
+                <div className="chips remedies">
+                  {remedies(w).map((r) => (
+                    <button key={r.label} onClick={r.run}>
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )
           })}

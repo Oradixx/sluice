@@ -1,3 +1,4 @@
+import { modelLabel } from './engine'
 import { classifyTask, SAMPLE_TASKS } from './simulator'
 import type { AuthorRoleId, OrchestrationPlan, SimulationResult } from './types'
 
@@ -25,4 +26,37 @@ export function primaryOutage(run: SimulationResult, plan: OrchestrationPlan): s
   if (!run.orchestrator && role !== 'orchestrator') return null
   if (run.scenario.sensitiveInput && !plan.protectedLane.some((r) => r.id === primary.id)) return 'Not cleared'
   return run.scenario.quotaExhausted ? 'Quota empty' : 'Unavailable'
+}
+
+/**
+ * - `closed`: the user shut it.
+ * - `stopped`: the simulated task cannot use its primary for another reason.
+ * - `linked`: another role, hit by the same outage because it uses the same route or quota.
+ * - `dry`: no route, so nothing to close.
+ */
+export type GateState = { kind: 'open' | 'closed' | 'stopped' | 'linked' | 'dry'; reason?: string | undefined }
+
+export function gateState(role: AuthorRoleId, plan: OrchestrationPlan, run?: SimulationResult): GateState {
+  const primaryOf = (id: AuthorRoleId) => plan.assignments.find((a) => a.role === id)?.primary
+  const primary = primaryOf(role)
+  if (!primary) return { kind: 'dry' }
+  if (!run) return { kind: 'open' }
+  const { primaryUnavailable, quotaExhausted } = run.scenario
+  if (role === run.classification.role) {
+    // What the user asked of this gate, apart from what the run made of it: quota can stop the
+    // water on an open gate. Both hold even if the orchestrator was blocked first.
+    const reason = primaryOutage(run, plan) ?? (quotaExhausted ? 'Quota empty' : primaryUnavailable ? 'Unavailable' : undefined)
+    return { kind: primaryUnavailable ? 'closed' : reason ? 'stopped' : 'open', reason }
+  }
+  const down = primaryOf(run.classification.role)
+  if (quotaExhausted && primary.pool === down?.pool) return { kind: 'linked', reason: 'Quota empty' }
+  if (primaryUnavailable && primary.id === down?.id) return { kind: 'linked', reason: 'Unavailable' }
+  return { kind: 'open' }
+}
+
+/** What a shut gate leads to, in a few words. A paid orchestrator needs approval before the work too. */
+export function takeover({ orchestrator, author, steps }: SimulationResult): string {
+  if (!orchestrator || !author) return 'Nobody can take over'
+  const asks = steps.some((s) => s.kind !== 'review' && s.askFirst)
+  return `${modelLabel(author)} takes over${asks ? ' once you approve the cost' : ''}`
 }

@@ -9,20 +9,19 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { ACCESSES, customKey, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, ROLE_BY_ID } from './catalog'
+import { ACCESSES, CATALOG_DATE, DEFAULT_SELECTION, HARNESSES, MODELS, ROLE_BY_ID } from './catalog'
 import { normalizeSelection, optimize, routeLabel, DISPATCH_LABEL } from './engine'
 import { layoutGraph } from './graph'
 import { clearSelection, initialSelection, saveSelection, encodeSelection } from './state'
 import { ConfigureChips, ConfigurePanel, type PanelId } from './Configure'
 import { Inspector, ReviewInspector } from './Inspector'
-import { optOutsOf, pendingOptOuts } from './optOuts'
 import type { Playback } from './playback'
 import { jumpToReviews, Schematic, type SchematicMode } from './Schematic'
 import { Start } from './Start'
 import { Studio } from './Studio'
 import { basinFamily, WIDE } from './hydraulic/geometry'
 import { useLight } from './hydraulic/lighting'
-import type { UserSelection, AuthorRoleId, DiagnosticWarning, PrivacyMode } from './types'
+import type { UserSelection, AuthorRoleId, DiagnosticWarning } from './types'
 
 const sources = [
   ...new Set([
@@ -71,7 +70,7 @@ type View = 'start' | 'schematic' | 'export'
 function landing(example: boolean): View {
   return example && !location.hash ? 'start' : 'schematic'
 }
-export type Remedy = { label: string; run: () => void; optOut?: boolean }
+export type Remedy = { label: string; run: () => void }
 const invalidLink = 'Unable to open this link. Showing your saved or example setup.'
 const DRAWER = 404
 /** One measured fact and its denominator. `extra` gives way first when the table is narrow. */
@@ -91,7 +90,7 @@ function Gauge({ value, total, label, compact, name, warn, onClick }: { value: n
 export default function App() {
   const [{ s, past, label, example, shared }, dispatch] = useReducer(reducer, null, readLocation)
   const [view, setView] = useState(() => landing(example))
-  const [draft, setDraft] = useState<{ selection: UserSelection; replaced?: PrivacyMode | undefined }>()
+  const [draft, setDraft] = useState<UserSelection>()
   const schematicTab = useRef<HTMLButtonElement>(null)
   const starting = view === 'start'
   const studio = view === 'export'
@@ -235,32 +234,16 @@ export default function App() {
       section?.scrollIntoView?.({ block: 'center' })
     })
   }
-  function confirmOptOut(id: string) {
-    const label = optOutsOf(s).find((a) => a.id === id)?.label ?? id
-    update({ trainingOptOutIds: [...s.trainingOptOutIds, id] }, 'Confirmed opt-out for ' + label)
-  }
   /** Direct actions for a warning, so a remedy is never only a sentence. */
   function remedies(w: DiagnosticWarning): Remedy[] {
     const actions: Remedy[] = []
-    const byPrivacy = s.privacy === 'no-training' && ['ROLE_UNCOVERED', 'REVIEW_BLOCKED_BY_POLICY'].includes(w.code)
-    if (byPrivacy || w.code === 'TRAINING_OPT_OUT_UNCONFIRMED') {
-      for (const a of pendingOptOuts(s)) {
-        const declared = s.customModels.some((m) => customKey(m.id) === a.id)
-        actions.push({
-          label: 'I already disabled training for ' + a.label + (declared ? ' (custom model)' : ''),
-          run: () => confirmOptOut(a.id),
-          optOut: true,
-        })
-      }
-    }
     const role = w.roles.find((r) => r !== 'review')
     if (role) actions.push({ label: 'Open ' + ROLE_BY_ID[role].label, run: () => focusRole(role) })
-    const settings = byPrivacy || w.code === 'TRAINING_OPT_OUT_UNCONFIRMED' ? 'limits' : 'stack'
     actions.push({
-      label: settings === 'limits' ? 'Open Limits' : 'Open Stack',
+      label: 'Open Stack',
       run: () => {
         setView('schematic')
-        openConfig(settings)
+        openConfig('stack')
       },
     })
     return actions
@@ -283,6 +266,11 @@ export default function App() {
   function leave() {
     inspect(undefined)
     configure(undefined)
+  }
+  /** A tab leads to the plan that the user just described in Start, not to the one before it. */
+  function visit(next: View) {
+    if (draft && (draft.accessIds.length || draft.customModels.length)) update(draft, 'Your choices applied')
+    setView(next)
   }
   const gauges = (
     <div className="gauges" role="group" aria-label="Plan diagnostics">
@@ -339,7 +327,7 @@ export default function App() {
   )
 
   function openSchematic() {
-    setView('schematic')
+    visit('schematic')
     schematicTab.current?.focus()
   }
 
@@ -370,10 +358,10 @@ export default function App() {
           <button aria-pressed={starting} onClick={() => setView('start')}>
             Start
           </button>
-          <button ref={schematicTab} aria-pressed={view === 'schematic'} onClick={() => setView('schematic')}>
+          <button ref={schematicTab} aria-pressed={view === 'schematic'} onClick={() => visit('schematic')}>
             Schematic
           </button>
-          <button aria-pressed={studio} onClick={() => setView('export')}>
+          <button aria-pressed={studio} onClick={() => visit('export')}>
             Export
             {!starting && (
               <>
@@ -437,9 +425,8 @@ export default function App() {
       </header>
       {starting && (
         <Start
-          selection={draft?.selection ?? (example ? { ...s, accessIds: [], harness: 'generic' } : s)}
-          replaced={draft?.replaced}
-          onChange={(next, replaced) => setDraft({ selection: normalizeSelection(next), replaced })}
+          selection={draft ?? (example ? { ...s, accessIds: [], harness: 'generic' } : s)}
+          onChange={(next) => setDraft(normalizeSelection(next))}
           light={light}
           example={example}
           shared={shared}
@@ -447,14 +434,15 @@ export default function App() {
           build={(selection) => {
             leave()
             if (draft || shared) update(selection, 'Orchestration built')
-            openSchematic()
+            setView('schematic')
+            schematicTab.current?.focus()
           }}
         />
       )}
       <div className="shared" role="status" hidden={starting}>
         {shared &&
           'Shared setup · Reconfirm training opt-outs and verify custom models before trusting them as local. Editing saves this setup. Undo restores yours.'}
-        {draft && <div>Start changes are pending. Build in Start to apply them. Editing this plan discards them.</div>}
+        {draft && <div>Your choices in Start need at least one access before they apply. Editing this plan discards them.</div>}
       </div>
       {studio && <Studio plan={plan} light={light} remedies={remedies} />}
       <div hidden={view !== 'schematic'} className="work">
@@ -538,7 +526,6 @@ export default function App() {
               plan={plan}
               run={run}
               update={update}
-              confirmOptOut={confirmOptOut}
               openCatalog={() => setModal('Catalog methodology & sources')}
               close={leave}
             />
@@ -599,7 +586,7 @@ export default function App() {
         {modal === 'Catalog methodology & sources' && (
           <>
             <p>
-              Verified {date}. Sluice filters routes by access, privacy, budget and context, then weighs
+              Verified {date}. Sluice filters routes by access, budget and context, then weighs
               capability ratings by role and goal. It considers quota pools and cost across the team.
             </p>
             <p>

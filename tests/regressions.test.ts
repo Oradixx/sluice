@@ -9,8 +9,8 @@ import { buildExportArtifacts, buildZip } from '../src/exporters/index.ts'
 import { layoutGraph } from '../src/graph/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { decodeSelection, encodeSelection, loadSelection, saveSelection } from '../src/state/index.ts'
-import type { OrchestrationPlan, PrivacyMode, UserSelection } from '../src/types.ts'
-import { custom, flatRatings, seeded, select } from './helpers.ts'
+import type { OrchestrationPlan, UserSelection } from '../src/types.ts'
+import { EXAMPLES, custom, flatRatings, seeded, select } from './helpers.ts'
 
 /** One block per finding of the cross-family review of 29e7f25. */
 
@@ -31,8 +31,8 @@ describe('1. share links cannot forge privacy clearance', () => {
   const accessIds = ['claude-max', 'chatgpt-plus']
   const trainingOptOutIds = [...accessIds, 'custom:evil/opt-out']
 
-  it.each<PrivacyMode>(['standard', 'no-training', 'local-only'])('clears nothing that the sender vouched for in %s mode', (privacy) => {
-    const s = select({ privacy, accessIds, customModels: forged, trainingOptOutIds })
+  it('clears nothing that the sender vouched for', () => {
+    const s = select({ accessIds, customModels: forged, trainingOptOutIds })
     // The sender's own plan is cleared, so the link really does try.
     expect(optimize(s).protectedLane.length).toBeGreaterThan(0)
 
@@ -43,7 +43,6 @@ describe('1. share links cannot forge privacy clearance', () => {
 
     const plan = optimize(decoded)
     expect(plan.protectedLane).toEqual([])
-    if (privacy !== 'standard') expect(plan).toMatchObject({ assignments: [], diagnostics: { status: 'draft' } })
     for (const { text } of SAMPLE_TASKS) expect(simulate(plan, text, { sensitiveInput: true }).status).toBe('blocked')
   })
 
@@ -131,18 +130,18 @@ describe('3. reviewer files never collide', () => {
 describe('4. custom opt-outs can be confirmed', () => {
   // The longest valid ID: its namespaced form is longer than a catalog ID may be.
   const id = 'x'.repeat(80)
-  const s = select({ accessIds: [], privacy: 'no-training', customModels: [custom({ id, trainsOnData: 'opt-out' })] })
+  const s = select({ accessIds: [], customModels: [custom({ id, trainsOnData: 'opt-out' })] })
   const confirmed = { ...s, trainingOptOutIds: [`custom:${id}`] }
 
   it('reports the access, then clears it once confirmed', () => {
     const before = optimize(s)
-    expect(before.assignments).toEqual([])
+    expect(before.protectedLane).toEqual([])
     expect(warning(before, 'TRAINING_OPT_OUT_UNCONFIRMED')).toMatchObject({ routeIds: [`custom:${id}/custom:${id}`] })
-    expect(warning(before, 'TRAINING_OPT_OUT_UNCONFIRMED')!.message).toContain(id)
+    expect(warning(before, 'TRAINING_OPT_OUT_UNCONFIRMED')!.remedy).toContain(id)
 
     const after = optimize(confirmed)
     expect(after.selection.trainingOptOutIds).toEqual([`custom:${id}`])
-    expect(after.assignments).not.toEqual([])
+    expect(after.protectedLane).toHaveLength(1)
     expect(warning(after, 'TRAINING_OPT_OUT_UNCONFIRMED')).toBeUndefined()
   })
 
@@ -359,7 +358,7 @@ describe('9. the highlighted path is continuous', () => {
   })
 
   it('reaches every active node through active edges, for every preset, task and scenario', () => {
-    for (const { selection } of PRESETS) {
+    for (const { selection } of EXAMPLES) {
       const plan = optimize(selection)
       for (const { text } of SAMPLE_TASKS) {
         for (const scenario of SCENARIOS) {

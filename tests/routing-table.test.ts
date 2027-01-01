@@ -38,7 +38,7 @@ describe.each([
     },
   },
 ])('a real T3 Code routing table, $name', ({ accessIds, differences }) => {
-  const plan = optimize(select({ accessIds, privacy: 'no-training', trainingOptOutIds: accessIds }))
+  const plan = optimize(select({ accessIds, trainingOptOutIds: accessIds }))
   const roles = plan.assignments.filter((a) => TABLE[a.role])
 
   it('gets the same models, except for the known differences', () => {

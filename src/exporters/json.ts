@@ -33,7 +33,6 @@ export function buildJson(plan: OrchestrationPlan): string {
     },
     constraints: {
       goal: selection.goal,
-      privacy: selection.privacy,
       budget: selection.budget,
       requireIndependentReview: selection.requireIndependentReview,
       maxConcurrentAgents: selection.maxConcurrentAgents,

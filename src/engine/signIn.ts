@@ -7,8 +7,8 @@ export interface SharedSignIn {
   tool: string
   /** In order of use: the tool should start signed in with the first one. */
   accessIds: string[]
-  /** Owned, so maybe signed in, but ruled out by the user's limits. */
-  excluded: { accessId: string; why: 'training' | 'billing' }[]
+  /** Owned, so maybe signed in, but billed per use under a free-only budget. */
+  excluded: string[]
   /** Each access can have its own instance of the tool, so no switch is needed. */
   separable: boolean
 }
@@ -25,12 +25,8 @@ function signInSlot(rule: DispatchRule, accessId: string): string | null {
 }
 
 /** Read from the catalog, because a route can be missing from the plan for other reasons. */
-function excludedBy(accessId: string, { privacy, budget, trainingOptOutIds }: UserSelection): 'training' | 'billing' | null {
-  const { kind, trainsOnData } = ACCESS_BY_ID.get(accessId)!
-  const cleared = trainsOnData === 'no' || (trainsOnData === 'opt-out' && trainingOptOutIds.includes(accessId))
-  if (privacy === 'no-training' && !cleared) return 'training'
-  return budget === 'free-only' && kind === 'api' ? 'billing' : null
-}
+const overBudget = (accessId: string, { budget }: UserSelection): boolean =>
+  budget === 'free-only' && ACCESS_BY_ID.get(accessId)!.kind === 'api'
 
 /**
  * Assignments that use the user's own accounts. A harness with a cloud session runs the
@@ -53,13 +49,13 @@ export function sharedSignIns({ assignments, review, protectedLane, selection }:
   ].map((r) => r.accessId)
 
   const slots = new Map<string, Set<string>>()
-  for (const id of [...used, ...selection.accessIds.filter((id) => excludedBy(id, selection))]) {
+  for (const id of [...used, ...selection.accessIds.filter((id) => overBudget(id, selection))]) {
     const slot = signInSlot(dispatchRule(selection.harness, id), id)
     if (slot) slots.set(slot, (slots.get(slot) ?? new Set()).add(id))
   }
   return [...slots.values()].flatMap((ids) => {
     const accessIds = [...ids].filter((id) => used.includes(id))
-    const excluded = [...ids].filter((id) => !used.includes(id)).map((accessId) => ({ accessId, why: excludedBy(accessId, selection)! }))
+    const excluded = [...ids].filter((id) => !used.includes(id))
     if (ids.size < 2 || accessIds.length === 0) return []
     const rule = dispatchRule(selection.harness, accessIds[0]!)
     return [{

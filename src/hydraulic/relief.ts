@@ -3,29 +3,48 @@ import { pathLength, type Ink, type Point, type Scene, type Shape } from './geom
 
 /** What actually draws the table. "svg" means that the React layer draws it. */
 export type Renderer = 'webgl2' | 'canvas2d' | 'svg'
-export type ReliefState = { live: boolean; uv: boolean; paused: boolean }
+export type ReliefState = {
+  live: boolean
+  uv: boolean
+  paused: boolean
+  /** Keeps a slow current while somebody is around, instead of letting the water settle. */
+  drift?: boolean
+}
 export type Relief = { set: (scene: Scene, state: ReliefState) => void; destroy: () => void }
 
 type Field = { data: Float32Array; w: number; h: number; scale: number }
+
+/** Rings that the pointer can leave on the water at once. */
+const DROPS = 6
 
 const VERTEX = `#version 300 es
 in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`
 
 /**
  * A, B: distance to the nearest bank (x) and current direction (yz), before and after a
- * layout change. D: dye. The output is premultiplied and fades to nothing away from the
- * canals, so the page's own plaster continues through it.
+ * layout change. D: dye. W: a tile of ripples, see `rippleTile`. dr: rings left by the pointer
+ * (position, age). The output is premultiplied and fades to nothing away from the canals, so
+ * the page's own plaster continues through it.
+ *
+ * The water is carried by the current, faster in the middle than along the banks. So dyes meet
+ * in long tongues, threads follow the bends, and ripples focus light on the bed.
  */
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D A,B,D;uniform float mt,t,sc,k,nt;uniform vec2 size,px;uniform vec3 ptr;out vec4 o;
+uniform sampler2D A,B,D,W;uniform float mt,t,sc,k,nt;uniform vec2 size,px;uniform vec3 dr[${DROPS}];out vec4 o;
 vec4 F(vec2 p){vec2 u=p/size;if(mt>=1.)return texture(B,u);return mix(texture(A,u),texture(B,u),mt);}
 float h(float d){d/=k;float x=(d-4.5)/4.2;return exp(-x*x)*.10-smoothstep(2.2,-6.5,d)-smoothstep(-6.,-24.,d)*.35;}
 vec2 hs(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.xx+p.yx)*p.yx)*2.-1.;}
-vec3 nd(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);
+vec2 grain(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.),du=30.*f*f*(f*(f-2.)+1.);
  vec2 ga=hs(i),gb=hs(i+vec2(1,0)),gc=hs(i+vec2(0,1)),gd=hs(i+vec2(1,1));
  float a=dot(ga,f),b=dot(gb,f-vec2(1,0)),c=dot(gc,f-vec2(0,1)),d=dot(gd,f-vec2(1,1));
- return vec3(a+u.x*(b-a)+u.y*(c-a)+u.x*u.y*(a-b-c+d),ga+u.x*(gb-ga)+u.y*(gc-ga)+u.x*u.y*(ga-gb-gc+gd)+du*(u.yx*(a-b-c+d)+vec2(b,c)-a));}
+ return ga+u.x*(gb-ga)+u.y*(gc-ga)+u.x*u.y*(ga-gb-gc+gd)+du*(u.yx*(a-b-c+d)+vec2(b,c)-a);}
+float focus(vec4 w,float f){return min(1./(abs(1.+f*w.z+f*f*w.w)+.24),3.4);}
+// Turned against the canals, so that the tile never repeats along a straight one.
+const mat2 R1=mat2(.843,.538,-.538,.843),R2=mat2(.309,-.951,.951,.309);
+vec3 swell(vec2 q,float f){vec4 a=textureLod(W,R1*q/(118.*k)+t*vec2(.031,.019),0.),b=textureLod(W,R2*q/(71.*k)-t*vec2(.023,.041),0.);
+ return vec3(a.xy*R1*.6+b.xy*R2*.4,focus(a,f)*focus(b,f*.7));}
+float thread(vec2 q,vec2 dir){float s=0.;for(int i=-3;i<=3;i++)s+=textureLod(W,R1*(q+dir*float(i)*7.*k)/(62.*k),0.).x;return clamp(s*.3,-1.,1.);}
 void main(){
  vec2 p=vec2(gl_FragCoord.x,px.y-gl_FragCoord.y)/sc;
  vec4 f=F(p);float d=f.x;
@@ -36,10 +55,10 @@ void main(){
  vec3 gsat=nt*max(glow-gm*.8,0.)*.62;
  if(al<=0.){o=vec4(gsat*.8,0.);return;}
  vec2 dir=f.yz;float e=1.1;
- vec2 g=vec2(h(F(p+vec2(e,0)).x)-h(F(p-vec2(e,0)).x),h(F(p+vec2(0,e)).x)-h(F(p-vec2(0,e)).x))/(2.*e)*mix(4.6,6.,nt)*k;
- vec3 nb=nd(p*.42);
+ float xa=F(p-vec2(e,0)).x,xb=F(p+vec2(e,0)).x,ya=F(p-vec2(0,e)).x,yb=F(p+vec2(0,e)).x;
+ vec2 g=vec2(h(xb)-h(xa),h(yb)-h(ya))/(2.*e)*mix(4.6,6.,nt)*k;
  vec3 L=normalize(vec3(-.58,-.66,.62));
- vec3 n=normalize(vec3(-(g+nb.yz*.018),1.));
+ vec3 n=normalize(vec3(-(g+grain(p*.42)*.018),1.));
  float dif=clamp(dot(n,L)/L.z,0.,mix(1.26,1.7,nt));
  float inside=smoothstep(1.5,-3.,d/k),sh=0.;
  if(inside>0.){for(int i=1;i<=5;i++){sh+=smoothstep(-2.,3.,F(p+normalize(L.xy)*float(i)*2.6*k).x/k);}sh=sh/5.*inside;}
@@ -50,38 +69,101 @@ void main(){
  vec4 near=textureLod(D,p/size,3.2);
  float ns=max(near.r,max(near.g,near.b))-min(near.r,min(near.g,near.b));
  pl=mix(pl,pl*(near.rgb/max(near.a,.02)),(1.-nt)*.28*near.a*smoothstep(.15,.6,ns)*(1.-inside*.4));
+ // Plaster stays damp just above the waterline.
+ pl*=1.-.16*smoothstep(3.4,-.5,d/k)*smoothstep(.1,.5,near.a);
  pl+=gsat*(.45+.55*dif)*(1.-.35*sh);
  vec3 col=pl;
  if(d<0.){
-  float a1=fract(t*.42),a2=fract(t*.42+.5),w=abs(1.-2.*a1);
-  vec2 q1=p-dir*(a1-.5)*30.*k,q2=p-dir*(a2-.5)*30.*k+41.;
-  float fr=.046/k;
-  vec3 m1=nd(q1*fr+vec2(0,t*.12)),m2=nd(q2*fr+vec2(0,t*.12)),m3=nd(q1*fr*2.3+t*.1),m4=nd(q2*fr*2.3+t*.1);
-  vec2 wg=mix(m1.yz,m2.yz,w)*.50+mix(m3.yz,m4.yz,w)*.22;float wh=mix(m1.x,m2.x,w)+mix(m3.x,m4.x,w)*.5;
-  vec2 pv=p-ptr.xy;float pr=length(pv);wg+=pv/max(pr,1.)*sin(pr*.32-t*9.)*exp(-pr*.035)*1.1*ptr.z;
-  vec4 dy=texture(D,(p+wg*4.*k)/size);
-  float pres=smoothstep(.22,.62,dy.a)*smoothstep(-1.,-2.2,d/k);
-  vec3 c=clamp(dy.rgb/max(dy.a,.02),.015,.99);
-  float dep=smoothstep(-1.,-13.,d/k);
-  vec3 T=pow(c,vec3(.42+dep*1.02+wh*.16));
-  vec3 wn=normalize(vec3(-wg*.55,1.));
-  float rg=1.-smoothstep(0.,.20,abs(wh));float ca=1.+wh*.16+rg*rg*.13;
-  vec3 dw=dayB*1.05*ca*(1.-.42*sh)*T;
-  float sp=pow(max(dot(reflect(-L,wn),vec3(0.,0.,1.)),0.),60.);
-  float men=exp(-pow((d/k+3.1)*.9,2.));
-  dw+=vec3(1.)*(sp*.7+men*.26*(1.-sh))*(1.-.35*sh);
-  float sat=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));float on=smoothstep(.12,.36,sat);
-  vec3 vv=c/max(c.r,max(c.g,c.b));vv=mix(vv,vec3(1.),.10);
-  vec3 nw=mix(vec3(.10,.10,.19)*(1.+wh)*(1.-.4*sh),vv*(.70+.42*dep+wh*.55+sp*.4),on)+men*mix(.05,.28,on)*mix(vec3(1.),vv,.6);
-  col=mix(pl,mix(dw,nw,nt),pres);
+  float dep=smoothstep(-1.,-13.,d/k),mid=min(-d/(11.*k),1.);mid*=2.-mid;
+  float a1=fract(t*.8),a2=fract(t*.8+.5),w=abs(1.-2.*a1);
+  vec2 run=dir*(.3+.7*mid)*44.*k,q1=p-run*(a1-.5),q2=p-run*(a2-.5)+vec2(37.,61.)*k;
+  float fo=.55+.55*dep;vec3 sw=mix(swell(q1,fo),swell(q2,fo),w);
+  float th=mix(thread(q1,dir),thread(q2,dir),w);
+  vec2 wg=sw.xy;
+  for(int i=0;i<${DROPS};i++){float a=dr[i].z;if(a<0.)continue;vec2 v=p-dr[i].xy;float l=length(v),x=(l-a*58.*k)/((5.+a*7.)*k);wg+=v/max(l,1.)*cos(x*2.4)*exp(-x*x-a*2.2)*1.5;}
+  // Dye: a short blur along the current, pulled ahead in the middle. Powers keep the meeting point luminous.
+  vec2 at=p+wg*3.2*k;vec4 here=textureLod(D,at/size,0.),mixed=vec4(0.);float on=0.;
+  for(int i=-2;i<=3;i++){vec4 s=i>2?here*.15:textureLod(D,(at-dir*(mid*24.-10.+th*24.+float(i)*3.6)*k)/size,1.);vec3 c=s.rgb/max(s.a,.02);
+   on+=s.a*smoothstep(.80,.70,min(c.r,min(c.g,c.b)));c*=c;mixed+=vec4(c*c,1.)*s.a;}
+  on/=max(mixed.a,.02);
+  vec3 c=clamp(pow(mixed.rgb/max(mixed.a,.02),vec3(.25)),.015,.99);
+  float pres=smoothstep(.22,.62,here.a)*smoothstep(-1.,-2.2,d/k);
+  // Curved water bends light: it gathers where the surface folds.
+  float ca=clamp((sw.z-1.15)*.34,0.,1.),low=min(sw.z-1.15,0.);
+  vec3 T=pow(c,vec3(.40+dep*(.98+.5*th)));
+  vec3 wn=normalize(vec3(-wg*.30,1.));
+  float sp=pow(max(dot(wn,normalize(L+vec3(0.,0.,1.))),0.),150.);
+  vec2 out2=vec2(xb-xa,yb-ya);out2/=max(length(out2),.001);
+  float lit=dot(out2,-normalize(L.xy)),men=exp(-pow((d/k+2.9)*.95,2.))*(.16+.84*max(lit,0.));
+  float sun=1.-sh;
+  vec3 dw=dayB*(1.03+.06*dot(wn.xy,L.xy))*(1.-.44*sh)*T;
+  dw*=1.+(.12*low+.05*th)*sun;
+  dw=mix(dw,mix(vec3(1.),pow(T,vec3(.42)),.6+.4*on),ca*.62*(.25+.75*sun)*(.35+.65*dep));
+  dw+=vec3(1.)*(sp*.75+men*.34)*(1.-.7*sh);
+  vec3 vv=c/max(c.r,max(c.g,c.b));vv=mix(vv,vec3(1.),.08);
+  vec3 still=vec3(.050,.070,.145)*(1.-.45*sh)+vec3(.16,.30,.52)*(ca*.85+.10+.10*th)*(.4+.6*sun)+vec3(.55,.70,1.)*(sp*.55+men*.22);
+  vec3 lum=vv*(.60+.34*dep+.22*th+.12*low)+mix(vec3(1.),vv,.5)*(ca*.55+sp*.35+men*.22);
+  col=mix(pl,mix(dw,mix(still,lum,on),nt),pres);
  }
  o=vec4(clamp(col,0.,1.)*al+gsat*.8*(1.-al),al);}`
 
-const UNIFORMS = ['A', 'B', 'D', 'mt', 't', 'sc', 'k', 'nt', 'size', 'px', 'ptr'] as const
+const UNIFORMS = ['A', 'B', 'D', 'W', 'mt', 't', 'sc', 'k', 'nt', 'size', 'px', 'dr'] as const
 const DYE_SCALE = 0.5
 const FAR = 40
 /** Milliseconds that dye takes to settle after a change. */
 const SETTLE = 2200
+/** Milliseconds that a ring takes to die out. */
+const RING = 1900
+/** A drifting current runs at this share of full speed, and rests this long after the last move. */
+const DRIFT = 0.42
+const REST = 20000
+/** Milliseconds between two frames at most: a 120 Hz screen gains nothing from more. */
+const FRAME = 12
+
+const TILE = 128
+let ripples: Float32Array | undefined
+/**
+ * One repeating tile of small waves: slope (xy), curvature (z) and its determinant (w). The last
+ * two say where the surface focuses light. Each channel is scaled to a deviation of about 1.
+ */
+function rippleTile(): Float32Array {
+  if (ripples) return ripples
+  let seed = 11
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  // Whole numbers of waves, so that the edges meet. The seed keeps every visit identical.
+  const waves = Array.from({ length: 20 }, () => {
+    const [angle, count] = [random() * 2 * Math.PI, 2 + random() * 5]
+    const [kx, ky] = [Math.round(Math.cos(angle) * count), Math.round(Math.sin(angle) * count)]
+    return { kx, ky, phase: random() * 2 * Math.PI, height: 1 / (kx * kx + ky * ky || 1) }
+  })
+  const tile = new Float32Array(TILE * TILE * 4)
+  const power = [0, 0]
+  for (let y = 0, j = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++, j += 4) {
+      let [sx, sy, xx, yy, xy] = [0, 0, 0, 0, 0]
+      for (const { kx, ky, phase, height } of waves) {
+        const a = ((kx * x + ky * y) / TILE) * 2 * Math.PI + phase
+        const [slope, bend] = [Math.cos(a) * height, -Math.sin(a) * height]
+        sx += slope * kx
+        sy += slope * ky
+        xx += bend * kx * kx
+        yy += bend * ky * ky
+        xy += bend * kx * ky
+      }
+      tile.set([sx, sy, xx + yy, xx * yy - xy * xy], j)
+      power[0] += sx * sx + sy * sy
+      power[1] += (xx + yy) ** 2
+    }
+  }
+  const [slope, bend] = power.map((sum) => Math.sqrt(sum / (TILE * TILE)))
+  for (let j = 0; j < tile.length; j += 4) {
+    tile[j] /= slope
+    tile[j + 1] /= slope
+    tile[j + 2] /= bend
+    tile[j + 3] /= bend * bend
+  }
+  return (ripples = tile)
+}
 
 /** Signed distance and current, rasterised once per layout. */
 function rasterise({ width, height, shapes, k }: Scene): Field {
@@ -140,16 +222,39 @@ function rasterise({ width, height, shapes, k }: Scene): Field {
         const j = i * 4
         const other = data[j]
         const m = Math.max(blend - Math.abs(other - mine), 0) / blend
-        if (mine < other) {
-          data[j + 1] = dx[i]
-          data[j + 2] = dy[i]
-        }
-        data[j] = Math.min(other, mine) - (shape.kind === 'canal' && shape.solo ? 0 : m * m * blend * 0.25)
+        const solo = shape.kind === 'canal' && shape.solo
+        // Where two canals meet, one current turns into the other.
+        const share = solo ? Number(mine < other) : Math.max(0, Math.min(1, 0.5 + (other - mine) / (2 * blend)))
+        data[j + 1] += (dx[i] - data[j + 1]) * share
+        data[j + 2] += (dy[i] - data[j + 2]) * share
+        data[j] = Math.min(other, mine) - (solo ? 0 : m * m * blend * 0.25)
         own[i] = FAR
       }
     }
   }
+  smoothCurrent(data, w, h, Math.round(7 * k * scale))
   return { data, w, h, scale }
+}
+
+/** Averages the current over its neighborhood, so that canals which cross or double back share one without a seam. */
+function smoothCurrent(data: Float32Array, w: number, h: number, reach: number) {
+  const line = new Float32Array(Math.max(w, h))
+  const pass = (count: number, length: number, across: number, along: number) => {
+    for (const channel of [1, 2]) {
+      for (let n = 0; n < count; n++) {
+        const at = n * across * 4 + channel
+        const step = along * 4
+        for (let i = 0; i < length; i++) line[i] = data[at + i * step]
+        let sum = 0
+        for (let i = -reach; i < length; i++) {
+          sum += (i + reach < length ? line[i + reach] : 0) - (i > reach ? line[i - reach - 1] : 0)
+          if (i >= 0) data[at + i * step] = sum / (2 * reach + 1)
+        }
+      }
+    }
+  }
+  pass(h, w, w, 1)
+  pass(w, h, 1, w)
 }
 
 // ------------------------------------------------------------------- brushes
@@ -241,6 +346,7 @@ type Gl = {
   before: WebGLTexture
   after: WebGLTexture
   dye: WebGLTexture
+  ripple: WebGLTexture
   dispose: () => void
 }
 
@@ -277,17 +383,20 @@ function setupGl(canvas: HTMLCanvasElement): Gl | null {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    const texture = (mipmaps: boolean) => {
+    const texture = (mipmaps: boolean, wrap: number = gl.CLAMP_TO_EDGE) => {
       const t = own(gl.createTexture(), (x) => gl.deleteTexture(x))
       gl.bindTexture(gl.TEXTURE_2D, t)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
       return t
     }
+    const ripple = texture(false, gl.REPEAT)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, TILE, TILE, 0, gl.RGBA, gl.FLOAT, rippleTile())
     return {
       gl,
+      ripple,
       uniforms: Object.fromEntries(UNIFORMS.map((u) => [u, gl.getUniformLocation(program, u)])) as Gl['uniforms'],
       before: texture(false),
       after: texture(false),
@@ -354,7 +463,10 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
   let quality = 1
   let slow = 0
   let scale = 1
-  const pointer = { x: -999, y: -999, force: 0 }
+  /** Where the pointer last touched the water, and the rings it left there. */
+  const pointer = { x: -999, y: -999 }
+  const rings = Array.from({ length: DROPS }, () => ({ x: 0, y: 0, at: -Infinity }))
+  let restAt = 0
 
   function drawWithoutGpu() {
     const next = newCanvas()
@@ -419,12 +531,12 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
     gl.generateMipmap(gl.TEXTURE_2D)
   }
 
-  function drawGl({ gl, uniforms: u, before, after, dye }: Gl, { width, height, k }: Scene) {
+  function drawGl({ gl, uniforms: u, before, after, dye, ripple }: Gl, { width, height, k }: Scene, now: number) {
     gl.viewport(0, 0, canvas.width, canvas.height)
-    ;[before, after, dye].forEach((texture, i) => {
+    ;[before, after, dye, ripple].forEach((texture, i) => {
       gl.activeTexture(gl.TEXTURE0 + i)
       gl.bindTexture(gl.TEXTURE_2D, texture)
-      gl.uniform1i(u[(['A', 'B', 'D'] as const)[i]], i)
+      gl.uniform1i(u[(['A', 'B', 'D', 'W'] as const)[i]], i)
     })
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform1f(u.mt, mix)
@@ -434,7 +546,7 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
     gl.uniform1f(u.nt, night)
     gl.uniform2f(u.size, width, height)
     gl.uniform2f(u.px, canvas.width, canvas.height)
-    gl.uniform3f(u.ptr, pointer.x, pointer.y, pointer.force)
+    gl.uniform3fv(u.dr, rings.flatMap(({ x, y, at }) => [x, y, !still && now - at < RING ? Math.max(0, now - at) / 1000 : -1]))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
@@ -482,13 +594,16 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
     raf = 0
     if (!scene || state.paused || document.hidden) return
     const elapsed = now - previous
+    if (elapsed >= 0 && elapsed < FRAME) return wake()
     const dt = Math.min(elapsed, 100) / 1000
     previous = now
-    const active = !still && (state.live || now < settleUntil || pointer.force > 0.01)
-    speed = still ? 0 : speed + ((active ? 1 : 0) - speed) * Math.min(1, dt * 4)
-    if (speed < 0.01 && !active) speed = 0
+    const rippling = !still && rings.some(({ at }) => now - at < RING)
+    // A change sends a surge. The current then falls back to a drift, or to rest.
+    const pace = still ? 0 : state.live || now < settleUntil ? 1 : state.drift && now < restAt ? DRIFT : 0
+    const active = pace > 0 || rippling
+    speed = still ? 0 : speed + (pace - speed) * Math.min(1, dt * (pace && pace < speed ? 1.6 : 4))
+    if (speed < 0.01 && !pace) speed = 0
     clock += dt * speed
-    pointer.force = still ? 0 : pointer.force * Math.pow(0.03, dt)
     if (mix < 1) {
       const u = Math.min(1, (now - mixFrom) / 850)
       mix = still || u >= 1 ? 1 : Math.max(0, u * u * (3 - 2 * u))
@@ -497,7 +612,7 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
     night = still || night < 0 || Math.abs(nightTarget - night) < 0.01 ? nightTarget : night + (nightTarget - night) * Math.min(1, dt * 7)
     dyePass(now, still || now >= settleUntil + 400 ? 1 : 1 - Math.exp(-dt * 6))
     if (flat) drawFlat(flat, scene)
-    else if (gpu) drawGl(gpu, scene)
+    else if (gpu) drawGl(gpu, scene, now)
 
     // Slow GPU: lower the resolution before the interface suffers.
     slow = elapsed > 45 && elapsed < 400 ? slow + 1 : Math.max(0, slow - 1)
@@ -520,18 +635,21 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
   }
 
   function onPointer(e: PointerEvent) {
-    if (still || !scene || !field || state.paused) return
+    if (still || !scene || state.paused) return
+    restAt = performance.now() + REST
+    if (state.drift && !raf) nudge()
+    if (!field) return
     const box = canvas.getBoundingClientRect()
     if (!box.width || e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return
     const x = ((e.clientX - box.left) / box.width) * scene.width
     const y = ((e.clientY - box.top) / box.height) * scene.height
     const at = Math.floor(Math.min(field.h - 1, y * field.scale)) * field.w + Math.floor(Math.min(field.w - 1, x * field.scale))
-    const travelled = Math.hypot(x - pointer.x, y - pointer.y)
+    // Only water ripples. Dry plaster keeps the renderer asleep.
+    if (field.data[at * 4] > 2 || Math.hypot(x - pointer.x, y - pointer.y) < 26) return
     pointer.x = x
     pointer.y = y
-    // Only water ripples. Dry plaster keeps the renderer asleep.
-    if (field.data[at * 4] > 6) return
-    pointer.force = Math.min(1, pointer.force + travelled * 0.012)
+    rings.push({ ...pointer, at: performance.now() })
+    rings.shift()
     if (!raf) nudge()
   }
   function onLost(e: Event) {
@@ -569,6 +687,7 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
     nudge()
   }
   window.addEventListener('pointermove', onPointer, { passive: true })
+  window.addEventListener('pointerdown', onPointer, { passive: true })
   document.addEventListener('visibilitychange', nudge)
   motion?.addEventListener('change', onMotion)
   glCanvas.addEventListener('webglcontextlost', onLost)
@@ -585,6 +704,7 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
       const resized = !scene || next.width !== scene.width || next.height !== scene.height
       const key = JSON.stringify([next.width, next.height, next.k, next.shapes.map((s) => (s.kind === 'basin' ? [s.x0, s.x1, s.y, s.r] : [s.r, s.pts]))])
       if (scene?.inks !== next.inks) settleUntil = now + SETTLE
+      restAt = now + REST
       const ids = new Set(next.inks.map((ink) => `${ink.kind}:${ink.id}`))
       for (const id of started.keys()) if (!ids.has(id)) started.delete(id)
       for (const id of ids) if (!started.has(id)) started.set(id, now)
@@ -615,6 +735,7 @@ export function createRelief(host: HTMLElement, onRenderer: (renderer: Renderer)
       cancelAnimationFrame(raf)
       scene = undefined
       window.removeEventListener('pointermove', onPointer)
+      window.removeEventListener('pointerdown', onPointer)
       document.removeEventListener('visibilitychange', nudge)
       motion?.removeEventListener('change', onMotion)
       glCanvas.removeEventListener('webglcontextlost', onLost)

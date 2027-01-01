@@ -25,7 +25,7 @@ const FAMILY_LABEL: Record<Family, string> = {
 export const familyLabel = (family: Family): string => FAMILY_LABEL[family]
 
 const FILTER_LABEL: Record<ExclusionReason['kind'], string> = {
-  privacy: 'privacy setting', budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
+  budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
 }
 
 /** Roles whose work is mostly critical, so the plan reviews nearly all of it. */
@@ -105,13 +105,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
         ctx.routes.length === 0
           ? 'Add at least one subscription, API access or local model.'
           : harnessOnly && roles.every((r) => r === 'orchestrator')
-            ? harness.cloudSession
-              ? `${harness.label} sends every request through its own servers. ${
-                  selection.privacy === 'local-only'
-                    ? 'Choose another harness.'
-                    : 'Turn on Privacy Mode there and confirm it here, or choose another harness.'
-                }`
-              : `Choose another harness, or add an access that ${harness.label} runs natively.`
+            ? `Choose another harness, or add an access that ${harness.label} runs natively.`
             : `Add an access, or relax your ${list(kinds.map((k) => FILTER_LABEL[k]))}.`,
     })
   }
@@ -217,17 +211,17 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       severity: together && !separable ? 'critical' : 'warning',
       roles: own.filter((a) => uses(a.primary) || a.fallbacks.some((f) => uses(f.route))).map((a) => a.role),
       routeIds: unique(ctx.routes.filter(uses).map((r) => r.id)),
-      message: `${names([...accessIds, ...excluded.map((x) => x.accessId)])} share one sign-in in ${tool}, so nothing in a request tells them apart.`,
+      message: `${names([...accessIds, ...excluded])} share one sign-in in ${tool}, so nothing in a request tells them apart.`,
       remedy: separable
         ? `Set up one ${tool} instance for each, and check which account each one uses.`
         : together
           ? 'Remove one of them from your stack, or pin these roles to a single access.'
           : excluded.length > 0
-            ? `Sign in with ${names(accessIds)} before you start. ${excluded.map((x) => `${names([x.accessId])} ${x.why === 'training' ? 'may train on your data' : 'bills per use'}.`).join(' ')}`
+            ? `Sign in with ${names(accessIds)} before you start. ${excluded.map((id) => `${names([id])} bills per use.`).join(' ')}`
             : 'Switch the sign-in yourself each time the plan moves between them, or remove one of them from your stack.',
     })
   }
-  if (harness.cloudSession && selection.privacy !== 'local-only') {
+  if (harness.cloudSession) {
     add({
       code: 'CLOUD_SESSION',
       severity: 'info',
@@ -247,7 +241,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       severity: 'warning',
       roles,
       routeIds: unique([...manualRoles.map((a) => a.primary.id), ...manualReviewers.map((r) => r.id)]),
-      message: `${harness.label} cannot launch ${handoffs === 1 ? '1 role' : `${handoffs} roles`}: ${roleNames(roles)}.`,
+      message: `${harness.id === 'generic' ? 'Your tool' : harness.label} cannot launch ${handoffs === 1 ? '1 role' : `${handoffs} roles`}: ${roleNames(roles)}.`,
       remedy: 'Carry the brief and the result between tools yourself, or choose another harness.',
     })
   }
@@ -278,31 +272,14 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
   const unconfirmed = [...ctx.accesses.values()].filter(
     (a) => a.kind !== 'local' && a.trainsOnData === 'opt-out' && !selection.trainingOptOutIds.includes(a.id),
   )
-  const noProtectedLane = selection.privacy === 'standard' && protectedLane.length === 0
-  if (unconfirmed.length > 0 && (selection.privacy === 'no-training' || noProtectedLane)) {
+  if (unconfirmed.length > 0 && protectedLane.length === 0) {
     const names = list(unconfirmed.map((a) => (a.providerId === 'custom' ? poolLabel(a.id) : a.label)))
     add({
       code: 'TRAINING_OPT_OUT_UNCONFIRMED',
-      severity: noProtectedLane ? 'info' : 'warning',
+      severity: 'info',
       routeIds: ctx.routes.filter((r) => unconfirmed.some((a) => a.id === r.accessId)).map((r) => r.id),
-      message: noProtectedLane
-        ? 'No route is cleared for sensitive data.'
-        : `${names} ${unconfirmed.length === 1 ? 'is' : 'are'} excluded until you confirm that training is turned off.`,
+      message: 'No route is cleared for sensitive data.',
       remedy: `Turn off training in the settings of ${names}, then confirm it here.`,
-    })
-  }
-
-  const previews = ctx.routes.filter(
-    (r) => entryOf(r, ctx).trainingNote && [...planned, ...assignments.flatMap((a) => a.fallbacks.map((f) => f.route)), ...review.flatMap((x) => x.reviewers)].some((x) => x.id === r.id),
-  )
-  if (selection.privacy === 'no-training' && previews.length > 0) {
-    add({
-      code: 'PREVIEW_TRAINING',
-      severity: 'warning',
-      roles: assignments.filter((a) => previews.some((r) => r.id === a.primary.id)).map((a) => a.role),
-      routeIds: previews.map((r) => r.id),
-      message: unique(previews.map((r) => entryOf(r, ctx).trainingNote!)).join(' '),
-      remedy: 'Pin another model if this matters to you.',
     })
   }
 

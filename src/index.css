@@ -20,6 +20,7 @@
   --shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 10px 14px 34px rgb(16 38 44 / 17%), 2px 3px 8px rgb(16 38 44 / 10%);
   --well-shadow: inset 2px 2px 4px rgb(16 38 44 / 30%), inset -1px -1px 1px rgb(255 255 255 / 90%);
   --lift: 1px 2px 5px rgb(16 38 44 / 25%);
+  --cast: rgb(16 38 44 / 42%);
   --mono: 'Spline Sans Mono', ui-monospace, Menlo, monospace;
   --plaster: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='p' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.16' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeDiffuseLighting surfaceScale='.42' lighting-color='%23fff'%3E%3CfeDistantLight azimuth='228' elevation='60'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix values='0 0 0 0 .06 0 0 0 0 .15 0 0 0 0 .17 -.7 0 0 0 .622'/%3E%3C/filter%3E%3Crect width='360' height='360' filter='url(%23p)'/%3E%3C/svg%3E");
   color-scheme: light;
@@ -57,6 +58,7 @@
   --shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 10px 14px 40px rgb(0 0 0 / 50%);
   --well-shadow: inset 2px 2px 5px rgb(0 0 0 / 80%), inset -1px -1px 1px rgb(255 255 255 / 10%);
   --lift: 1px 2px 6px rgb(0 0 0 / 60%);
+  --cast: rgb(0 0 0 / 70%);
   color-scheme: dark;
 }
 
@@ -359,7 +361,6 @@ label:hover > input:is([type='checkbox'], [type='radio']) {
   margin-top: 7px;
 }
 .chips.remedies button,
-.remedy button,
 button.custom-model {
   max-width: 100%;
   padding-block: 5px;
@@ -369,7 +370,6 @@ button.custom-model {
 }
 .popover label,
 .blocking p,
-.remedy p,
 .start-scroll p,
 .inspector {
   overflow-wrap: anywhere;
@@ -943,9 +943,13 @@ details[open] > summary .lucide-chevron-right {
   inset: 0;
   pointer-events: none;
 }
-/* Glow fades out before the canvas ends. */
+/* Glow fades out before the canvas ends, or before the header cuts it. */
 :is(.wordmark, .outlet) .relief {
-  mask-image: linear-gradient(transparent, #000 40px calc(100% - 40px), transparent);
+  --fade: transparent, #000 40px;
+  mask-image: linear-gradient(var(--fade) calc(100% - 40px), transparent);
+}
+.wordmark .relief {
+  --fade: transparent 48px, #000 64px;
 }
 .relief canvas,
 .relief svg {
@@ -1177,75 +1181,126 @@ details[open] > summary .lucide-chevron-right {
   outline-offset: 4px;
 }
 
-/* Mitre gates: two leaves hinged on the banks. */
+/*
+ * Slide gates. A plate runs in the slot carved across the canal, under two stone piers. Drawn for a
+ * canal that runs down the table, with its free bank on the right, then turned. `--r` is half the
+ * width of the canal. `--sx` and `--sy` keep every shadow away from the lamp once turned.
+ */
 .gate {
+  --travel: calc(2 * var(--r) + 5px);
+  --axis: calc(var(--r) + 11px);
   position: absolute;
   z-index: 2;
-  width: 40px;
+  width: calc(4 * var(--r) + 30px);
+  height: 28px;
   min-height: 0;
-  height: 26px;
+  margin: -14px 0 0 calc(-1 * var(--axis));
   padding: 0;
-  translate: -50% -50%;
+  transform-origin: var(--axis) 50%;
   border-radius: 9px;
 }
-.gate.across {
-  width: 26px;
-  height: 40px;
+.gate.down {
+  --sy: -1;
+  rotate: 90deg;
+}
+.gate.up {
+  --sx: -1;
+  rotate: -90deg;
 }
 .gate:hover:not(:disabled) {
   background: none;
-  box-shadow: 0 0 0 1.5px var(--ink);
 }
-.leaf {
+.pier,
+.plate {
   position: absolute;
-  inset: 0;
-  --l: 14px;
-  --h: 4.5px;
-  --w: 13px;
   pointer-events: none;
 }
-.across .leaf {
-  inset: 50% auto auto 50%;
-  width: 40px;
-  height: 26px;
-  translate: -50% -50%;
-  rotate: -90deg;
+.pier {
+  background: linear-gradient(calc(135deg * var(--sx, 1) * var(--sy, 1)), var(--raise), color-mix(in srgb, var(--panel) 70%, var(--well)));
+  box-shadow:
+    0 0 0 0.75px color-mix(in srgb, var(--edge) 60%, transparent),
+    calc(var(--sx, 1) * 1.5px) calc(var(--sy, 1) * 2px) 3px var(--cast);
 }
-.leaf::before,
-.leaf::after {
+.plate {
+  --steel: var(--ink);
+  background: linear-gradient(color-mix(in srgb, var(--steel) 68%, #fff), var(--steel) 42%);
+  box-shadow:
+    0 0 0 0.75px color-mix(in srgb, var(--base) 70%, transparent),
+    calc(var(--sx, 1) * 1.5px) calc(var(--sy, 1) * 3px) 4px var(--cast);
+  transition: transform 0.45s cubic-bezier(0.3, 1.3, 0.5, 1), background-color 0.3s;
+}
+.gate .pier {
+  top: 7px;
+  left: 1px;
+  width: 7px;
+  height: 14px;
+  border-radius: 3px;
+}
+.gate .guide {
+  left: calc(2 * var(--r) + 14px);
+}
+.gate .plate {
+  top: 11.5px;
+  left: 7px;
+  width: calc(2 * var(--r) + 13px);
+  height: 5px;
+  border-radius: 1.5px;
+  transform: translateX(var(--travel));
+}
+/* The handle: out when open, home against the pier when shut. */
+.gate .plate::after {
   content: '';
   position: absolute;
-  top: calc(50% - var(--h) / 2);
-  width: var(--l);
-  height: var(--h);
-  border-radius: 3px;
-  background: var(--ink);
-  box-shadow: 0 0 0 1px var(--base);
-  transition: transform 0.6s cubic-bezier(0.4, 1.3, 0.6, 1);
+  top: -3px;
+  right: -3px;
+  width: 4px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--steel);
+  box-shadow: 0 0 0 0.75px color-mix(in srgb, var(--base) 70%, transparent);
 }
-.leaf::before {
-  left: calc(50% - var(--w));
-  transform-origin: 0 50%;
-  transform: rotate(-96deg);
+.gate:hover:not(:disabled) .plate {
+  transform: translateX(calc(var(--travel) - 6px));
 }
-.leaf::after {
-  right: calc(50% - var(--w));
-  transform-origin: 100% 50%;
-  transform: rotate(96deg);
+.gate.shut .plate {
+  transform: none;
 }
-.gate:hover:not(:disabled) .leaf::before {
-  transform: rotate(-58deg);
+.gate.shut:hover:not(:disabled) .plate {
+  transform: translateX(5px);
 }
-.gate:hover:not(:disabled) .leaf::after {
-  transform: rotate(58deg);
+.gate:is(.closed, .stopped) .plate {
+  --steel: var(--alert);
 }
-.shut .leaf::before,
-.gate.shut:hover:not(:disabled) .leaf::before {
-  transform: rotate(-28deg);
+.gate.dry .plate {
+  --steel: var(--ink2);
 }
-.shut .leaf::after,
-.gate.shut:hover:not(:disabled) .leaf::after {
-  transform: rotate(28deg);
+.gate-tag {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: var(--raise);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--lift);
+  font-size: 12px;
+  font-stretch: 92%;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.gate-tag.right {
+  translate: 0 -50%;
+}
+.gate-tag.up {
+  translate: 0 -100%;
+}
+/* The way around, shown before the gate shuts. */
+.table path.detour {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
 }
 /* The words that only wide tables have room for. */
 @container (max-width: 1239px) {
@@ -1671,14 +1726,37 @@ textarea::placeholder {
   height: 156px;
   margin: -42px calc(-1 * clamp(14px, 2.5vw, 36px)) -36px;
 }
-.outlet .leaf {
-  inset: 0 auto;
-  width: 76px;
-  margin-left: -38px;
-  rotate: -90deg;
-  --l: 27px;
-  --h: 8px;
-  --w: 24px;
+/* The same gate, wide enough for two plates that part. */
+.outlet .pier,
+.outlet .plate {
+  left: var(--x);
+  translate: -50% 0;
+}
+.outlet .pier {
+  top: calc(50% - var(--r) - 17px);
+  width: 26px;
+  height: 11px;
+  border-radius: 4px;
+}
+.outlet .pier.low {
+  top: calc(50% + var(--r) + 6px);
+}
+.outlet .plate {
+  bottom: 50%;
+  width: 8px;
+  height: calc(var(--r) + 9px);
+  border-radius: 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--steel) 68%, #fff), var(--steel) 42%);
+  transform: translateY(calc(-1 * var(--r) + 1px));
+}
+.outlet .plate.low {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(calc(var(--r) - 1px));
+}
+.outlet.shut .plate {
+  --steel: var(--alert);
+  transform: none;
 }
 .blocking h3 {
   color: var(--alert);
@@ -2115,6 +2193,11 @@ dialog > .issue {
   }
 }
 @media (forced-colors: active) {
+  .plate,
+  .gate .plate::after {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
   .table path[class] {
     stroke: CanvasText;
   }

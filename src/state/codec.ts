@@ -1,14 +1,16 @@
 import * as z from 'zod/mini'
 import {
+  ACCESS_BY_ID,
   AUTHOR_ROLE_IDS,
   DEFAULT_SELECTION,
   GOALS,
   HARNESSES,
+  HARNESS_BY_ID,
   MAX_CUSTOM_MODELS,
   customKey,
 } from '../catalog/index.ts'
 import { normalizeSelection } from '../engine/index.ts'
-import type { UserSelection } from '../types.ts'
+import type { AccessKind, TrainingPolicy, UserSelection } from '../types.ts'
 
 const HASH_KEY = 's'
 const FORMAT = '1'
@@ -45,12 +47,12 @@ const customModel = z.strictObject({
 /** Strict: a link with an unknown field or a free-text value is rejected as a whole. */
 const selectionSchema = z.strictObject({
   v: z.literal(1),
-  goal: z.enum(ids(GOALS)),
+  goal: z.enum([...ids(GOALS), 'privacy']),
   accessIds: z.array(id).check(z.maxLength(64)),
   trainingOptOutIds: z.array(accessId).check(z.maxLength(64)),
   customModels: z.array(customModel).check(z.maxLength(MAX_CUSTOM_MODELS)),
   harness: z.enum(ids(HARNESSES)),
-  privacy: z.enum(['standard', 'no-training', 'local-only']),
+  privacy: z.optional(z.enum(['standard', 'no-training', 'local-only'])),
   budget: z.enum(['free-only', 'balanced', 'performance']),
   pinnedRoutes: z.partialRecord(z.enum(AUTHOR_ROLE_IDS), routeId),
   localContextTokens: z.literal([32768, 65536, 131072, 262144]),
@@ -62,8 +64,28 @@ const selectionSchema = z.strictObject({
 /** Validates untrusted data. Returns null instead of a partial selection. */
 export function parseSelection(data: unknown): UserSelection | null {
   const parsed = z.safeParse(selectionSchema, data)
+  return parsed.success ? normalizeSelection(withoutPrivacy(parsed.data)) : null
+}
+
+/**
+ * Older versions had a privacy setting that kept some accesses out of the plan. Drop those
+ * accesses with it, or a saved plan would start to use them unannounced. The same goes for
+ * a harness that sends the main session through its own servers.
+ */
+function withoutPrivacy({ privacy = 'standard', goal, ...rest }: z.infer<typeof selectionSchema>): UserSelection {
   // Cast: zod types optional keys as `T | undefined`, which is the same shape here.
-  return parsed.success ? normalizeSelection(parsed.data as UserSelection) : null
+  const s = { ...rest, goal: goal === 'privacy' ? 'all-round' : goal } as UserSelection
+  if (privacy === 'standard') return s
+  const allowed = (id: string, a?: { kind: AccessKind; trainsOnData: TrainingPolicy }) =>
+    a?.kind === 'local' ||
+    (privacy === 'no-training' && (a?.trainsOnData === 'no' || (a?.trainsOnData === 'opt-out' && s.trainingOptOutIds.includes(id))))
+  const confirmed = privacy === 'no-training' && s.trainingOptOutIds.includes(s.harness)
+  return {
+    ...s,
+    harness: HARNESS_BY_ID[s.harness].cloudSession && !confirmed ? 'generic' : s.harness,
+    accessIds: s.accessIds.filter((id) => allowed(id, ACCESS_BY_ID.get(id))),
+    customModels: s.customModels.filter((c) => allowed(customKey(c.id), c)),
+  }
 }
 
 // ----------------------------------------------------------------- share link
@@ -103,7 +125,7 @@ function withoutClearance(selection: UserSelection): UserSelection {
 
 /**
  * Reads a hash from `encodeSelection`. Returns null for anything missing, malformed or
- * unsafe. Privacy clearances never survive: see `withoutClearance`.
+ * unsafe. Training opt-outs never survive: see `withoutClearance`.
  */
 export function decodeSelection(hash: string): UserSelection | null {
   if (hash.length > MAX_ENCODED_LENGTH) return null
