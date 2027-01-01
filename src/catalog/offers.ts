@@ -169,6 +169,8 @@ export interface OfferGroup {
    * Not set for GitHub Copilot: an account holds one plan, so there is no second quota to avoid.
    */
   gateway?: true
+  /** The day someone last read the pages in `sources`. A test refuses one that the catalog date outruns. */
+  checked: string
   accesses: Offer[]
 }
 
@@ -199,20 +201,24 @@ const GO: Omit<Offer, 'id' | 'label' | 'kind' | 'price' | 'capacity'> = {
   reach: openCode('opencode-go'),
   training: 'no', trainingNote: 'OpenCode blocks the hosts that train on your data by default.',
   models: [
-    ...GLM, ...KIMI, ...MINIMAX, 'qwen4-max', 'grok-4.7', 'gemini-4-argon', 'claude-haiku-5-5', 'gpt-6-luna', 'muse-ember-1.1',
+    ...GLM, ...KIMI, ...MINIMAX, 'qwen4-max', 'grok-4.7', 'gemini-4-carbon', 'claude-haiku-5-5', 'gpt-6-luna', 'muse-ember-1.1',
     'step-5', 'subq-savant-1.5', 'hy4', 'hy4.1-flash', ...MIMO, 'deepseek-flash',
   ],
-  nativeIds: { 'hy4.1-flash': 'hy4-flash', 'deepseek-flash': 'deepseek-v4.1-flash' },
+  // Go still lists Gemini 4 Argon. Google retired it and answers that ID with Carbon, at the same price.
+  nativeIds: { 'hy4.1-flash': 'hy4-flash', 'deepseek-flash': 'deepseek-v4.1-flash', 'gemini-4-carbon': 'gemini-4-argon' },
   fixedEffort: MIMO,
-  sources: ['https://opencode.ai/docs/console/go/', ZEN_MODELS],
-  notes: ['Each model has its own monthly limit. A fifth of it can be used in 5 hours, and half in a week.'],
+  sources: ['https://opencode.ai/docs/console/go/', ZEN_MODELS, 'https://ai.google.dev/gemini-api/docs/deprecations'],
+  notes: [
+    'Each model has its own monthly limit. A fifth of it can be used in 5 hours, and half in a week.',
+    'Gemini 4 Carbon is listed there as `gemini-4-argon`: Google redirects that older ID to Carbon since December 15, 2026.',
+  ],
 }
 
 const same = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, id]))
 /** Current models only: on a gateway, an older one costs the same. */
 const ZEN_IDS: Record<string, string> = {
   ...same('claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'),
-  ...same(...GEMINI_ALL, 'gemini-4-argon', 'grok-4.7', 'muse-wonder-1.0', 'muse-ember-1.1', 'glm-5.3', 'glm-5.3-flash'),
+  ...same(...GEMINI_ALL, 'grok-4.7', 'muse-wonder-1.0', 'muse-ember-1.1', 'glm-5.3', 'glm-5.3-flash'),
   ...same('kimi-k3.1-pro', 'minimax-m3.1-flash', 'hy4', 'subq-savant-1.5'),
   'mistral-large-4-0': 'mistral-large-4',
   'deepseek-flash': 'deepseek-v4.1-flash',
@@ -228,7 +234,7 @@ const CLAUDE_GATEWAY = {
 const OPENROUTER_IDS: Record<string, string> = {
   ...CLAUDE_GATEWAY,
   ...prefixed('openai', ...GPT_ALL),
-  ...prefixed('google', ...GEMINI_ALL, 'gemini-4-argon'),
+  ...prefixed('google', ...GEMINI_ALL),
   ...prefixed('mistralai', 'mistral-5-flash', 'mistral-5-nano', 'mistral-large-4-0'),
   'deepseek-flash': 'deepseek/deepseek-v4.1-flash-1214',
   ...prefixed('z-ai', ...GLM),
@@ -247,7 +253,7 @@ const OPENROUTER_IDS: Record<string, string> = {
 const VERCEL_IDS: Record<string, string> = {
   ...CLAUDE_GATEWAY,
   ...prefixed('openai', ...GPT_ALL),
-  ...prefixed('google', ...GEMINI_ALL, 'gemini-4-argon'),
+  ...prefixed('google', ...GEMINI_ALL),
   ...prefixed('mistral', 'mistral-5-flash', 'mistral-5-nano'),
   'deepseek-flash': 'deepseek/deepseek-v4.1-flash',
   ...prefixed('zai', ...GLM),
@@ -267,13 +273,13 @@ const NANOGPT = [
   ...GLM, 'kimi-k3.2-flash', ...MINIMAX, 'muse-ember-1.1', 'hy4', 'hy4.1-flash', ...MIMO, 'ergo-1.0', 'deepseek-flash', 'mistral-5-flash', 'mistral-5-nano',
 ]
 const DROID = [
-  'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', ...GPT_ALL, ...GEMINI_ALL, 'gemini-4-argon', 'grok-4.7',
+  'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', ...GPT_ALL, ...GEMINI_ALL, 'grok-4.7',
   'mistral-5-flash', 'mistral-5-nano', 'mistral-large-4-0', 'glm-5.4', 'glm-5.3-flash', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'ergo-1.0', 'deepseek-flash',
 ]
 const AMP_IDS: Record<string, string> = {
   ...prefixed('anthropic', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'),
   ...prefixed('openai', ...GPT_ALL),
-  ...prefixed('google', ...GEMINI_ALL, 'gemini-4-argon'),
+  ...prefixed('google', ...GEMINI_ALL),
   'deepseek-flash': 'deepseek/deepseek-v4.1-flash-1214',
   ...prefixed('moonshotai', ...KIMI),
   ...prefixed('xai', 'grok-4.7'),
@@ -286,6 +292,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'anthropic',
     label: 'Anthropic',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'claude-pro', label: 'Claude Pro', kind: 'subscription', common: true, price: '$20/month',
@@ -328,6 +335,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'openai',
     label: 'OpenAI',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'chatgpt-plus', label: 'ChatGPT Plus', kind: 'subscription', common: true, price: '$20/month',
@@ -359,6 +367,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'google',
     label: 'Google',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'google-ai-pro', label: 'Google AI Pro', kind: 'subscription', common: true, price: '$19.99/month',
@@ -395,7 +404,7 @@ export const OFFERS: OfferGroup[] = [
       {
         id: 'gemini-api', label: 'Gemini API', kind: 'api', common: true, price: 'pay per use',
         reach: { opencode: { provider: 'google' } },
-        capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: ['gemini-4-argon', ...GEMINI_ALL], sources: GOOGLE_API,
+        capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: GEMINI_ALL, sources: GOOGLE_API,
       },
       {
         id: 'gemini-api-free', label: 'Gemini API free tier', kind: 'free', common: true, price: 'free',
@@ -408,6 +417,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'github',
     label: 'GitHub Copilot',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'copilot-pro', label: 'GitHub Copilot Pro', kind: 'subscription', common: true, price: '$10/month',
@@ -438,6 +448,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'mistral',
     label: 'Mistral',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'mistral-vibe-pro', label: 'Mistral Vibe Pro', kind: 'subscription', common: true,
@@ -465,6 +476,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'deepseek',
     label: 'DeepSeek',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'deepseek-api', label: 'DeepSeek API', kind: 'api', common: true, price: 'pay per use',
@@ -477,6 +489,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'opencode',
     label: 'OpenCode',
+    checked: '2027-01-01',
     gateway: true,
     accesses: [
       {
@@ -504,6 +517,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'zai',
     label: 'Z.ai',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('GLM Coding', {
         reach: openCode('zai-coding-plan'), training: 'no', trainingNote: 'Z.ai states that it does not train on this content, except to handle abuse and faults.',
@@ -526,6 +540,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'moonshot',
     label: 'Moonshot AI',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('Kimi', {
         reach: openCode('kimi-code-plan-global'), training: 'opt-out', trainingNote: 'May be used for training unless you ask Kimi support to stop it.',
@@ -546,6 +561,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'minimax',
     label: 'MiniMax',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('MiniMax M Plan', {
         reach: openCode('minimax-coding-plan'), training: 'unknown', trainingNote: UNKNOWN,
@@ -568,6 +584,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'alibaba',
     label: 'Alibaba Cloud',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'alibaba-api', label: 'Alibaba Cloud API', kind: 'api', price: 'pay per use', reach: openCode('alibaba'),
@@ -579,6 +596,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'xai',
     label: 'SpaceXSI (xAI)',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('X Subscription', {
         reach: { tool: 'grok' }, training: 'unknown',
@@ -602,6 +620,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'meta',
     label: 'Meta',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'meta-api', label: 'Meta Model API', kind: 'api', price: 'pay per use', reach: openCode('meta'),
@@ -613,6 +632,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'xiaomi',
     label: 'Xiaomi',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('MiMo Token Plan', {
         reach: openCode('xiaomi-token-plan-sgp'), training: 'unknown', trainingNote: UNKNOWN, models: MIMO, fixedEffort: MIMO,
@@ -634,6 +654,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'stepfun',
     label: 'StepFun',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('Step Plan', {
         reach: openCode('stepfun-ai-step-plan'), training: 'unknown', trainingNote: UNKNOWN,
@@ -657,6 +678,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'subq',
     label: 'SubQ',
+    checked: '2027-01-01',
     accesses: [
       ...sizes('SubQ', {
         reach: openCode('subq'), training: 'unknown', trainingNote: 'Data is deleted within 60 days, but no page says whether it trains models.',
@@ -676,6 +698,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'openrouter',
     label: 'OpenRouter',
+    checked: '2027-01-01',
     gateway: true,
     accesses: [
       {
@@ -690,6 +713,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'vercel',
     label: 'Vercel AI Gateway',
+    checked: '2027-01-01',
     gateway: true,
     accesses: [
       ...sizes('Vercel', {
@@ -712,6 +736,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'ollama-cloud',
     label: 'Ollama Cloud',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('Ollama Cloud', {
       reach: openCode('ollama-cloud'), training: 'no', trainingNote: 'Ollama keeps no prompt or answer and never trains on them.',
@@ -726,6 +751,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'kilo',
     label: 'Kilo',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('Kilo Pass', {
       reach: openCode('kilo'), training: 'unknown', trainingNote: UNKNOWN,
@@ -742,6 +768,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'synthetic',
     label: 'Synthetic',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('Synthetic', {
       reach: openCode('synthetic'), training: 'no', trainingNote: 'Synthetic and its partners do not train on prompts or answers.',
@@ -762,6 +789,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'hyper',
     label: 'Charm Hyper',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('Charm Hyper', {
       reach: openCode('hyper'), training: 'unknown', trainingNote: UNKNOWN,
@@ -778,6 +806,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'nanogpt',
     label: 'NanoGPT',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('NanoGPT', {
       reach: openCode('nano-gpt'), training: 'unknown', trainingNote: 'Prompts are not logged by default, but no page says whether the hosts train on them.',
@@ -789,6 +818,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'kiro',
     label: 'Kiro',
+    checked: '2027-01-01',
     accesses: sizes('Kiro', {
       reach: { tool: 'kiro' }, training: 'opt-out', trainingNote: 'May be used to improve the service unless you opt out in the Kiro settings.',
       models: ['claude-opus-5-5', 'claude-sonnet-5-5'], nativeIds: { 'claude-opus-5-5': 'claude-opus-5.5', 'claude-sonnet-5-5': 'claude-sonnet-5.5' },
@@ -807,6 +837,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'factory',
     label: 'Factory',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('Factory Droid', {
       reach: { tool: 'droid' }, training: 'unknown', trainingNote: UNKNOWN,
@@ -821,6 +852,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'amp',
     label: 'Amp',
+    checked: '2027-01-01',
     gateway: true,
     accesses: sizes('Amp', {
       reach: { tool: 'amp' }, training: 'no', trainingNote: 'Amp and its providers do not train on your data unless you opt in.',
@@ -836,6 +868,7 @@ export const OFFERS: OfferGroup[] = [
   {
     id: 'local',
     label: 'Local models',
+    checked: '2027-01-01',
     accesses: [
       {
         id: 'local-muse-glimmer', label: 'Local Muse Glimmer 1.5 (Ollama)', kind: 'local', common: true,

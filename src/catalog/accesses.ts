@@ -1,5 +1,4 @@
 import type { AccessKind, AccessModelEntry, AccessSpec, ModelPricing, Provider } from '../types.ts'
-import { CATALOG_DATE } from './meta.ts'
 import { MODEL_BY_ID } from './models.ts'
 import { OFFERS, type Offer, type OfferGroup } from './offers.ts'
 
@@ -61,7 +60,7 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
       }
     }),
     ...(o.notes ? { notes: o.notes } : {}),
-    evidence: { confidence: o.confidence ?? 'high', asOf: CATALOG_DATE, sources: o.sources },
+    evidence: { confidence: o.confidence ?? 'high', asOf: group.checked, sources: o.sources },
   }
 }
 

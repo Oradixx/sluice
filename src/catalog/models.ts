@@ -362,9 +362,6 @@ export const MODELS: ModelSpec[] = [
     taskCost: { high: 0.96 },
     evidence: { facts: facts('high', SOURCES.deepseek), ratings: ratings('medium') },
   },
-  model('google', 'gemini-4-argon', 'Gemini 4 Argon', [4, 20], FULL_MILLION, UP_TO_HIGH, scores(4, 3, 4, 3, 3, 4, 2), 'low', SOURCES.google, {
-    cost: { high: 12.3 }, estimated: ['high'],
-  }),
   model('mistral', 'mistral-5-nano', 'Mistral 5 Nano', [0.105, 0.3], FULL_MILLION, LOW_HIGH_MAX, scores(2, 3, 3, 3, 2, 2, 5), 'low', SOURCES.mistral, {
     cost: { max: 0.57 }, fact: 'Public preview.',
   }),
@@ -413,8 +410,8 @@ export const MODELS: ModelSpec[] = [
   model('tencent', 'hy4.1-flash', 'Hy4.1 Flash', [0.07, 0.281], FULL_MILLION, ON, scores(2, 2, 3, 2, 2, 2, 4), 'low', SOURCES.zen, {
     cost: { high: 0.07 }, rating: 'Measured as Hy4 Flash, before its 4.1 update.',
   }),
-  model('subq', 'subq-savant-1.5', 'SubQ Savant 1.5', [0.05, 0.25], 4_194_304, LOW_HIGH_MAX, scores(3, 3, 4, 3, 3, 3, 3), 'low', SOURCES.subq, {
-    cost: { high: 0.92 }, fact: 'Early access. Some gateways bill it at twice this price.',
+  model('subq', 'subq-savant-1.5', 'SubQ Savant 1.5', [0.1, 0.5], 4_194_304, LOW_HIGH_MAX, scores(3, 3, 4, 3, 3, 3, 3), 'low', SOURCES.subq, {
+    cost: { high: 0.92 }, fact: 'Early access. Price after the half-price offer that ended on December 27, 2026. Some gateways still apply it.',
   }),
   model('amazon', 'ergo-1.0', 'Ergo 1.0', [1, 3], FULL_MILLION, ALL_EFFORTS, scores(3, 3, 4, 3, 3, 3, 5), 'low', SOURCES.gateway, {
     cost: { high: 2.15 },
