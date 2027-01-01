@@ -442,7 +442,7 @@ export default function App() {
       <div className="shared" role="status" hidden={starting}>
         {shared &&
           'Shared setup · Reconfirm training opt-outs and verify custom models before trusting them as local. Editing saves this setup. Undo restores yours.'}
-        {draft && <div>Your choices in Start need at least one access. Until then, this plan stays as it was.</div>}
+        {draft && <div>Your choices in Start need at least one access before they apply. Editing this plan discards them.</div>}
       </div>
       {studio && <Studio plan={plan} light={light} remedies={remedies} />}
       <div hidden={view !== 'schematic'} className="work">

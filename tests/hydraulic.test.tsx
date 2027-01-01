@@ -21,7 +21,7 @@ import {
   type TableInput,
 } from '../src/hydraulic/geometry'
 import { createRelief } from '../src/hydraulic/relief'
-import { gateState } from '../src/playback'
+import { gateState, takeover } from '../src/playback'
 import { SAMPLE_TASKS, simulate } from '../src/simulator'
 import { loadSelection, saveSelection } from '../src/state'
 import type { AuthorRoleId, OrchestrationPlan, SimulationResult, UserSelection } from '../src/types'
@@ -182,6 +182,14 @@ describe('sluice gates', () => {
     expect(screen.queryByLabelText('Task simulator')).toBeNull()
     fireEvent.pointerLeave(gate('Research'))
     expect(document.querySelector('.gate-tag, path.detour')).toBeNull()
+  })
+
+  test('a gate announces the cost of a paid orchestrator too', () => {
+    // The backup is included in a plan, but only a paid route can lead while Claude Pro is out.
+    const plan = optimize({ ...DEFAULT_SELECTION, harness: 'claude-code', accessIds: ['claude-pro', 'google-ai-pro', 'anthropic-api'] })
+    const run = simulate(plan, SAMPLE_TASKS.find((t) => t.id === 'storage-decision')!.text, { primaryUnavailable: true })
+    expect(run.steps.filter((s) => s.askFirst).map((s) => s.kind)).toEqual(['classify'])
+    expect(takeover(run)).toBe(`${modelLabel(run.author!)} takes over once you approve the cost`)
   })
 
   test('a gate without a backup says so', () => {

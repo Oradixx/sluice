@@ -7,6 +7,7 @@ import {
   HARNESS_BY_ID,
   PROVIDERS,
   PRESETS,
+  presetOf,
   ACCESSES,
   MODEL_BY_ID,
   customKey,
@@ -24,11 +25,6 @@ export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelect
 export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
 
 const BUDGET = { 'free-only': 'Free only', balanced: 'Balanced', performance: 'Performance' }
-
-const presetOf = (s: UserSelection) =>
-  PRESETS.find((p) =>
-    (Object.keys(p.selection) as (keyof UserSelection)[]).every((k) => JSON.stringify(p.selection[k]) === JSON.stringify(s[k])),
-  )
 
 /** The settings behind the plan, one chip each. A chip opens its panel. */
 export function ConfigureChips({ s, panel, open }: { s: UserSelection; panel?: PanelId; open: (panel?: PanelId) => void }) {

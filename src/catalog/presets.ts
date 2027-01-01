@@ -49,5 +49,11 @@ export const PRESETS: PresetSpec[] = [
   },
 ]
 
+/** The preset this selection still matches in every setting. */
+export const presetOf = (s: UserSelection) =>
+  PRESETS.find((p) =>
+    (Object.keys(p.selection) as (keyof UserSelection)[]).every((k) => JSON.stringify(p.selection[k]) === JSON.stringify(s[k])),
+  )
+
 /** Example shown when exploring the schematic before building a setup. */
 export const DEFAULT_SELECTION: UserSelection = PRESETS[0]!.selection

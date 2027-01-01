@@ -136,7 +136,7 @@ test('a tab leaves the plan alone while Start has no access', () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
   fireEvent.click(screen.getByText('Schematic'))
   expect(screen.getByText('Example setup')).toBeTruthy()
-  expect(screen.getByText(/need at least one access/)).toBeTruthy()
+  expect(screen.getByText(/need at least one access.*Editing this plan discards them/)).toBeTruthy()
   expect(loadSelection()).toBeNull()
   fireEvent.click(screen.getByText('Start'))
   expect(screen.getByRole('radio', { name: 'Coding', checked: true })).toBeTruthy()
@@ -154,6 +154,15 @@ test('a typical setup fills in Start, which the user can then adjust', () => {
   fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
   fireEvent.click(screen.getByText('Build orchestration'))
   expect(loadSelection()).toMatchObject({ budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer', 'claude-pro'] })
+})
+
+test('a typical setup is no longer selected once the user changes any part of it', () => {
+  render(<App />)
+  const local = () => within(screen.getByRole('group', { name: 'Typical setups' })).getByText('Local only')
+  fireEvent.click(local())
+  expect(local().getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('radio', { name: 'Cursor' }))
+  expect(local().getAttribute('aria-pressed')).toBe('false')
 })
 
 test('the budget goal offers its budget, and undo restores the previous one', () => {

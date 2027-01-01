@@ -257,7 +257,7 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
       {
         id: 'deepseek-api', label: 'DeepSeek API', kind: 'api', price: 'pay per use',
         reach: { opencode: { provider: 'deepseek' } },
-        capacity: null, training: 'unknown', trainingNote: 'No clear training policy found, so it fails "no training".',
+        capacity: null, training: 'unknown', trainingNote: 'No clear training policy found, so it is never cleared for sensitive data.',
         models: ['deepseek-flash'], sources: ['https://api-docs.deepseek.com/quick_start/pricing'],
       },
     ],
