@@ -156,6 +156,11 @@ test('a typical setup fills in Start, which the user can then adjust', () => {
   expect(loadSelection()).toMatchObject({ budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer', 'claude-pro'] })
 })
 
+test('an access with a single model names it without a tooltip', () => {
+  render(<App />)
+  expect(screen.getByRole('checkbox', { name: 'OpenCode Free' }).closest('label')!.textContent).toContain('DeepSeek V4.1 Flash')
+})
+
 test('a typical setup is no longer selected once the user changes any part of it', () => {
   render(<App />)
   const local = () => within(screen.getByRole('group', { name: 'Typical setups' })).getByText('Local only')
