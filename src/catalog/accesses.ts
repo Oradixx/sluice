@@ -238,7 +238,7 @@ export const ACCESSES: AccessSpec[] = [
   }),
   access({
     id: 'deepseek-api', providerId: 'deepseek', label: 'DeepSeek API', kind: 'api', price: 'pay per use',
-    capacity: null, training: 'unknown', trainingNote: 'No clear training policy found, so it fails "no training".',
+    capacity: null, training: 'unknown', trainingNote: 'No clear training policy found, so it is never cleared for sensitive data.',
     models: ['deepseek-flash'], sources: ['https://api-docs.deepseek.com/quick_start/pricing'],
   }),
   access({

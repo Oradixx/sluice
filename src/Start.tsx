@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
-import { ACCESSES, GOALS, HARNESSES, MODEL_BY_ID, PRESETS } from './catalog'
+import { ACCESSES, GOALS, HARNESSES, MODEL_BY_ID, PRESETS, presetOf } from './catalog'
 import { modelLabel, optimize } from './engine'
 import { dyeOf, sortFamilies, wellDye } from './hydraulic/dyes'
 import type { Light } from './hydraulic/lighting'
@@ -119,7 +119,7 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
                     <button
                       key={p.id}
                       title={p.description}
-                      aria-pressed={p.selection.accessIds.join() === accessIds.join()}
+                      aria-pressed={p === presetOf(selection)}
                       onClick={() => onChange(p.selection)}
                     >
                       {p.label}

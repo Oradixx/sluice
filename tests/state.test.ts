@@ -113,6 +113,16 @@ describe('the privacy setting of older versions', () => {
     expect(old('no-training')).toMatchObject({ accessIds: ['claude-pro', 'openai-api', 'local-qwen4'], customModels: [local] })
     expect(old('local-only')).toMatchObject({ accessIds: ['local-qwen4'], customModels: [local], trainingOptOutIds: [] })
   })
+
+  it('takes a cloud session that it blocked with it', () => {
+    const inCursor = (privacy: string, trainingOptOutIds: string[] = []) =>
+      parseSelection({ ...select({ harness: 'cursor', accessIds: ['openai-api', 'local-qwen4'], trainingOptOutIds }), privacy })!.harness
+    expect(inCursor('local-only', ['cursor'])).toBe('generic')
+    expect(inCursor('no-training')).toBe('generic')
+    // The user had confirmed Privacy Mode, or had asked for nothing.
+    expect(inCursor('no-training', ['cursor'])).toBe('cursor')
+    expect(inCursor('standard')).toBe('cursor')
+  })
 })
 
 describe('clearances stay with their owner', () => {

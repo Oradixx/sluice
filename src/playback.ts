@@ -54,9 +54,9 @@ export function gateState(role: AuthorRoleId, plan: OrchestrationPlan, run?: Sim
   return { kind: 'open' }
 }
 
-/** What a shut gate leads to, in a few words. */
+/** What a shut gate leads to, in a few words. A paid orchestrator needs approval before the work too. */
 export function takeover({ orchestrator, author, steps }: SimulationResult): string {
   if (!orchestrator || !author) return 'Nobody can take over'
-  const asks = steps.some((s) => s.kind === 'reroute' && s.askFirst)
+  const asks = steps.some((s) => s.kind !== 'review' && s.askFirst)
   return `${modelLabel(author)} takes over${asks ? ' once you approve the cost' : ''}`
 }

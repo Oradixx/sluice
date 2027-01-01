@@ -5,6 +5,7 @@ import {
   DEFAULT_SELECTION,
   GOALS,
   HARNESSES,
+  HARNESS_BY_ID,
   MAX_CUSTOM_MODELS,
   customKey,
 } from '../catalog/index.ts'
@@ -68,7 +69,8 @@ export function parseSelection(data: unknown): UserSelection | null {
 
 /**
  * Older versions had a privacy setting that kept some accesses out of the plan. Drop those
- * accesses with it, or a saved plan would start to use them unannounced.
+ * accesses with it, or a saved plan would start to use them unannounced. The same goes for
+ * a harness that sends the main session through its own servers.
  */
 function withoutPrivacy({ privacy = 'standard', goal, ...rest }: z.infer<typeof selectionSchema>): UserSelection {
   // Cast: zod types optional keys as `T | undefined`, which is the same shape here.
@@ -77,8 +79,10 @@ function withoutPrivacy({ privacy = 'standard', goal, ...rest }: z.infer<typeof 
   const allowed = (id: string, a?: { kind: AccessKind; trainsOnData: TrainingPolicy }) =>
     a?.kind === 'local' ||
     (privacy === 'no-training' && (a?.trainsOnData === 'no' || (a?.trainsOnData === 'opt-out' && s.trainingOptOutIds.includes(id))))
+  const confirmed = privacy === 'no-training' && s.trainingOptOutIds.includes(s.harness)
   return {
     ...s,
+    harness: HARNESS_BY_ID[s.harness].cloudSession && !confirmed ? 'generic' : s.harness,
     accessIds: s.accessIds.filter((id) => allowed(id, ACCESS_BY_ID.get(id))),
     customModels: s.customModels.filter((c) => allowed(customKey(c.id), c)),
   }
