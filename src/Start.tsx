@@ -1,11 +1,11 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
-import { ACCESSES, GOALS, HARNESSES, MODEL_BY_ID, PRESETS, presetOf } from './catalog'
+import { ACCESSES, FAMILIES, GOALS, HARNESSES, MODEL_BY_ID, PRESETS, presetOf } from './catalog'
 import { modelLabel, optimize } from './engine'
 import { dyeOf, sortFamilies, wellDye } from './hydraulic/dyes'
 import type { Light } from './hydraulic/lighting'
 import { StartWordmark } from './hydraulic/StartWordmark'
-import type { AccessKind, Family, OrchestrationPlan, Route, UserSelection } from './types'
+import type { AccessKind, OrchestrationPlan, Route, UserSelection } from './types'
 import './start.css'
 
 const writes = (h: (typeof HARNESSES)[number]) =>
@@ -20,18 +20,13 @@ const columns: [AccessKind, string, string][][] = [
     ['local', 'Local models', 'Nothing leaves your machine'],
   ],
 ]
-/** What people call the models of each family. */
-const LINE: Record<Family, string> = {
-  anthropic: 'Claude', openai: 'GPT', google: 'Gemini', mistral: 'Mistral',
-  deepseek: 'DeepSeek', meta: 'Muse', qwen: 'Qwen', other: 'Other',
-}
 const list = (items: string[]) => (items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
 
 const options = ACCESSES.map((access) => {
   const names = access.models.map(({ modelId }) => MODEL_BY_ID.get(modelId)!.label)
   const families = sortFamilies(access.models.map((m) => MODEL_BY_ID.get(m.modelId)!.family))
   // The provider's own models come first, whatever the order of the dyes.
-  const lines = [...families].sort((a, b) => +(b === access.providerId) - +(a === access.providerId)).map((f) => LINE[f])
+  const lines = [...families].sort((a, b) => +(b === access.providerId) - +(a === access.providerId)).map((f) => FAMILIES[f].line)
   const tier = access.label.lastIndexOf(' ')
   return {
     id: access.id,

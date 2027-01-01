@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react'
 import {
+  FAMILIES,
+  FAMILY_IDS,
   GOALS,
   GOAL_BY_ID,
   HARNESSES,
@@ -247,8 +249,10 @@ function Custom({ s, update }: ConfigProps) {
         <label>
           Family
           <select name="family">
-            {['other', 'anthropic', 'openai', 'google', 'mistral', 'deepseek', 'qwen', 'meta'].map((k) => (
-              <option key={k}>{k}</option>
+            {(['other', ...FAMILY_IDS.filter((f) => f !== 'other')] as const).map((f) => (
+              <option key={f} value={f}>
+                {FAMILIES[f].label}
+              </option>
             ))}
           </select>
         </label>

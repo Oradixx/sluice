@@ -3,6 +3,7 @@ import {
   ACCESS_BY_ID,
   AUTHOR_ROLE_IDS,
   DEFAULT_SELECTION,
+  FAMILY_IDS,
   GOALS,
   HARNESSES,
   HARNESS_BY_ID,
@@ -17,6 +18,9 @@ const FORMAT = '1'
 export const STORAGE_KEY = 'sluice:selection:v1'
 /** Far above any real selection; rejects oversized links before parsing. */
 const MAX_ENCODED_LENGTH = 16_000
+
+/** More than the whole catalog, so that ticking everything can still be saved and shared. */
+const MAX_ACCESSES = 256
 
 const ids = <T extends string>(items: { id: T }[]) => items.map((i) => i.id) as [T, ...T[]]
 
@@ -34,7 +38,7 @@ const price = z.number().check(z.gte(0), z.lte(10_000))
 
 const customModel = z.strictObject({
   id,
-  family: z.enum(['anthropic', 'openai', 'google', 'mistral', 'deepseek', 'qwen', 'meta', 'other']),
+  family: z.enum(FAMILY_IDS),
   kind: z.enum(['subscription', 'api', 'free', 'local']),
   contextTokens: z.int().check(z.gte(1024), z.lte(20_000_000)),
   capabilities: z.strictObject({
@@ -48,8 +52,8 @@ const customModel = z.strictObject({
 const selectionSchema = z.strictObject({
   v: z.literal(1),
   goal: z.enum([...ids(GOALS), 'privacy']),
-  accessIds: z.array(id).check(z.maxLength(64)),
-  trainingOptOutIds: z.array(accessId).check(z.maxLength(64)),
+  accessIds: z.array(id).check(z.maxLength(MAX_ACCESSES)),
+  trainingOptOutIds: z.array(accessId).check(z.maxLength(MAX_ACCESSES)),
   customModels: z.array(customModel).check(z.maxLength(MAX_CUSTOM_MODELS)),
   harness: z.enum(ids(HARNESSES)),
   privacy: z.optional(z.enum(['standard', 'no-training', 'local-only'])),

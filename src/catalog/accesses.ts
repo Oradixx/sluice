@@ -1,7 +1,7 @@
 import type { AccessKind, AccessModelEntry, AccessSpec, ModelPricing, Provider } from '../types.ts'
 import { CATALOG_DATE } from './meta.ts'
 import { MODEL_BY_ID } from './models.ts'
-import { OFFERS, type Offer } from './offers.ts'
+import { OFFERS, type Offer, type OfferGroup } from './offers.ts'
 
 /** Blended price (3 parts input, 1 part output), USD per 1M tokens. */
 export function blendedPrice(pricing: Pick<ModelPricing, 'input' | 'output'> | null): number {
@@ -28,11 +28,16 @@ export function accessEntry(
   }
 }
 
-function access(providerId: string, o: Offer): AccessSpec {
+function access(group: OfferGroup, o: Offer): AccessSpec {
+  const tier = o.tier ?? o.label.slice(o.label.lastIndexOf(' ') + 1)
   return {
     id: o.id,
-    providerId,
+    providerId: group.id,
     label: o.label,
+    plan: o.label.slice(0, -tier.length).trim() || o.label,
+    tier,
+    ...(o.common ? { common: true } : {}),
+    ...(group.gateway ? { gateway: true } : {}),
     kind: o.kind,
     reach: o.reach,
     price: o.price,
@@ -45,8 +50,15 @@ function access(providerId: string, o: Offer): AccessSpec {
     models: o.models.map((id) => {
       const entry = accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, o.kind, o.nativeIds?.[id])
       const factor = o.separateQuotas?.find((q) => q.modelIds.includes(id))?.drainFactor ?? 1
+      const rate = o.rates?.[id]
       const note = o.modelNotes?.[id]
-      return { ...entry, drain: (o.drains?.[id] ?? entry.drain) * factor, ...(note ? { trainingNote: note } : {}) }
+      return {
+        ...entry,
+        drain: Math.round((o.drains?.[id] ?? entry.drain) * factor * (rate ?? 1)),
+        ...(rate ? { quotaRate: rate } : {}),
+        ...(o.fixedEffort?.includes(id) ? { fixedEffort: true } : {}),
+        ...(note ? { trainingNote: note } : {}),
+      }
     }),
     ...(o.notes ? { notes: o.notes } : {}),
     evidence: { confidence: o.confidence ?? 'high', asOf: CATALOG_DATE, sources: o.sources },
@@ -54,10 +66,10 @@ function access(providerId: string, o: Offer): AccessSpec {
 }
 
 /** Accesses grouped for the "Your stack" picker. */
-export const PROVIDERS: Provider[] = OFFERS.map(({ id, label, accesses }) => ({
-  id,
-  label,
-  accesses: accesses.map((o) => access(id, o)),
+export const PROVIDERS: Provider[] = OFFERS.map((group) => ({
+  id: group.id,
+  label: group.label,
+  accesses: group.accesses.map((o) => access(group, o)),
 }))
 
 export const ACCESSES: AccessSpec[] = PROVIDERS.flatMap((p) => p.accesses)

@@ -6,10 +6,11 @@
  * quotas, costs and privacy policies.
  */
 
+import type { Family } from './catalog/families.ts'
+export type { Family }
+
 // ---------------------------------------------------------------- primitives
 
-/** Lab that trained the base weights, never the reseller. */
-export type Family = 'anthropic' | 'openai' | 'google' | 'mistral' | 'deepseek' | 'qwen' | 'meta' | 'other'
 /** Coarse on purpose: no fake precision. */
 export type Rating = 1 | 2 | 3 | 4 | 5
 export type Effort = 'low' | 'medium' | 'high' | 'max'
@@ -30,7 +31,7 @@ export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 export type Dispatch = 'native' | 'external-cli' | 'manual'
 export type HarnessId = 'generic' | 't3-code' | 'claude-code' | 'opencode' | 'cursor' | 'antigravity'
 /** Command-line agents that come with an offer. */
-export type ToolId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'vibe'
+export type ToolId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'vibe' | 'grok' | 'kiro' | 'droid' | 'amp'
 export type AccessKind = 'subscription' | 'api' | 'free' | 'local'
 export type TrainingPolicy = 'no' | 'opt-out' | 'yes' | 'unknown'
 export type Confidence = 'high' | 'medium' | 'low'
@@ -76,6 +77,8 @@ export interface ModelSpec {
   pricing: ModelPricing | null
   /** Measured USD per benchmark task at API prices. Missing efforts are estimated. */
   taskCost?: Partial<Record<Effort, number>>
+  /** Efforts of `taskCost` derived from another board or interpolated. They rank models and are never quoted. */
+  estimatedCost?: Effort[]
   /** Approximate download size for local models. */
   sizeGb?: number
   supersededBy?: string
@@ -87,8 +90,15 @@ export interface AccessModelEntry {
   modelId: string
   /** Identifier this access expects, when it differs from the catalog ID. */
   nativeId: string
-  /** Estimated quota units consumed per unit of role volume. */
+  /** Estimated quota units consumed per unit of role volume. Includes `quotaRate`. */
   drain: number
+  /**
+   * How fast this model uses up this plan, compared with what its API price suggests.
+   * Set when the provider publishes it: 0.25 means that the plan includes four times more of it.
+   */
+  quotaRate?: number
+  /** This access has no effort setting for the model, so exports never pass one. */
+  fixedEffort?: true
   /** Utility points (0–2,000) charged to pay-per-use routes before the budget factor. */
   costPenalty: number
   /** A data policy of its own that the user should know about. It never excludes the route. */
@@ -131,6 +141,13 @@ export interface AccessSpec {
   id: string
   providerId: string
   label: string
+  /** The plan and its size, such as "Google AI" and "Ultra 20x". Sizes of one plan share a row. */
+  plan: string
+  tier: string
+  /** Shown in the pickers before any search. */
+  common?: true
+  /** Resells models from several labs through its own servers, which can all fail at once. */
+  gateway?: true
   kind: AccessKind
   reach: Reach
   /** Human-readable price, e.g. "$20/month". */
@@ -200,6 +217,10 @@ export interface DispatchRule {
   modelAliases?: Record<string, string>
   /** What the user must have in place for this to work. */
   requirement: string
+  /** How a shell calls it. Absent when the harness dispatches the route itself, or cannot. */
+  command?: string
+  /** What its documentation adds to that command so that it can edit files without asking. */
+  unattended?: string
 }
 
 export interface HarnessSpec {

@@ -33,6 +33,17 @@ const SOURCES = {
     'https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview',
   ],
   deepseek: ['https://api-docs.deepseek.com/quick_start/pricing'],
+  zai: ['https://docs.z.ai/guides/overview/pricing'],
+  moonshot: ['https://platform.kimi.ai/docs/pricing'],
+  minimax: ['https://platform.minimax.io/docs/pricing/overview'],
+  alibaba: ['https://www.alibabacloud.com/help/en/model-studio/model-pricing'],
+  xai: ['https://docs.grok.com/developers/pricing'],
+  metaApi: ['https://dev.meta.ai/docs/pricing-rate-limits'],
+  stepfun: ['https://platform.stepfun.ai/docs/en/guides/pricing/details'],
+  subq: ['https://docs.subq.ai/'],
+  zen: ['https://opencode.ai/docs/console/models/'],
+  gateway: ['https://vercel.com/ai-gateway/models'],
+  copilot: ['https://docs.github.com/en/copilot/reference/ai-models/supported-models'],
   qwen4: ['https://ollama.com/library/qwen4', 'https://docs.ollama.com/context-length'],
   qwen38: ['https://ollama.com/library/qwen3.8', 'https://docs.ollama.com/context-length'],
   museGlimmer: ['https://ollama.com/library/muse-glimmer-1.5', 'https://docs.ollama.com/context-length'],
@@ -63,7 +74,9 @@ const SOURCES = {
  * - writing: Arena writing boards, then the Lech Mazur story benchmark.
  * - research: AA-Omniscience, Arena factuality, FACTS, GDP.pdf, MLCR.
  * - speed: output speed and measured time per task, compared at equal effort.
- * - taskCost: Artificial Analysis cost per task. Token prices mislead: Gemini 4 Carbon has
+ * - taskCost: Artificial Analysis cost per task. When a model is only on its Coding Agent Index,
+ *   divide that cost by 250, the median ratio among models on both boards, and list the effort
+ *   in `estimatedCost`. Token prices mislead: Gemini 4 Carbon has
  *   half the token price of GPT-6.3 Astra, but costs six times more per task at medium.
  * Change a rating only when a clear gap separates the model from its old level at every
  * measured effort, and when the result survives leaving out most boards in turn, both
@@ -90,8 +103,8 @@ function facts(confidence: Confidence, sources: string[], note?: string): Eviden
   return { confidence, asOf: CATALOG_DATE, sources, ...(note ? { note } : {}) }
 }
 
-function ratings(confidence: Confidence): EvidenceRecord {
-  return { confidence, asOf: CATALOG_DATE, sources: SOURCES.ratings, note: RATINGS_NOTE }
+function ratings(confidence: Confidence, note = ''): EvidenceRecord {
+  return { confidence, asOf: CATALOG_DATE, sources: SOURCES.ratings, note: note ? `${RATINGS_NOTE} ${note}` : RATINGS_NOTE }
 }
 
 function openai(
@@ -119,6 +132,51 @@ function openai(
 function longContext(input: number, output: number): ModelPricing {
   return { input, output, longContext: { aboveTokens: 272_000, input: input * 2, output: output * 1.5 } }
 }
+
+type Costs = Partial<Record<Effort, number>>
+/** For a model whose facts all come from one or two pages of its lab. */
+function model(
+  family: Family,
+  id: string,
+  label: string,
+  [input, output]: [number, number],
+  contextTokens: number,
+  efforts: [Effort, ...Effort[]],
+  capabilities: CapabilityScores,
+  confidence: Confidence,
+  sources: string[],
+  {
+    cost,
+    estimated,
+    fact,
+    rating,
+    longContext,
+  }: { cost?: Costs; estimated?: Effort[]; fact?: string; rating?: string; longContext?: ModelPricing['longContext'] } = {},
+): ModelSpec {
+  return {
+    id,
+    label,
+    family,
+    contextTokens,
+    efforts,
+    capabilities,
+    pricing: { input, output, ...(longContext ? { longContext } : {}) },
+    ...(cost ? { taskCost: cost } : {}),
+    ...(estimated ? { estimatedCost: estimated } : {}),
+    evidence: {
+      facts: facts('high', sources, fact),
+      ratings: ratings(
+        confidence,
+        [rating, estimated ? `Estimated cost per task at ${estimated.join(', ')} effort.` : ''].filter(Boolean).join(' '),
+      ),
+    },
+  }
+}
+const LOW_HIGH_MAX: [Effort, ...Effort[]] = ['low', 'high', 'max']
+/** These models only switch reasoning on or off, so "high" stands for on. */
+const ON: [Effort, ...Effort[]] = ['high']
+const MILLION = 1_000_000
+const FULL_MILLION = 1_048_576
 
 export const MODELS: ModelSpec[] = [
   {
@@ -304,6 +362,66 @@ export const MODELS: ModelSpec[] = [
     taskCost: { high: 0.96 },
     evidence: { facts: facts('high', SOURCES.deepseek), ratings: ratings('medium') },
   },
+  model('google', 'gemini-4-argon', 'Gemini 4 Argon', [4, 20], FULL_MILLION, UP_TO_HIGH, scores(4, 3, 4, 3, 3, 4, 2), 'low', SOURCES.google, {
+    cost: { high: 12.3 }, estimated: ['high'],
+  }),
+  model('mistral', 'mistral-5-nano', 'Mistral 5 Nano', [0.105, 0.3], FULL_MILLION, LOW_HIGH_MAX, scores(2, 3, 3, 3, 2, 2, 5), 'low', SOURCES.mistral, {
+    cost: { max: 0.57 }, fact: 'Public preview.',
+  }),
+  model('zai', 'glm-5.4', 'GLM-5.4', [1.4, 4.4], MILLION, LOW_HIGH_MAX, scores(3, 3, 3, 3, 3, 3, 3), 'medium', SOURCES.zai, {
+    cost: { low: 8.42, high: 8.9, max: 9.25 }, estimated: ['high'],
+  }),
+  // Not superseded by GLM-5.4: several plans include far more of it.
+  model('zai', 'glm-5.3', 'GLM-5.3', [1.4, 4.4], MILLION, LOW_HIGH_MAX, scores(3, 3, 3, 3, 3, 2, 2), 'low', SOURCES.zai, {
+    cost: { max: 6.4 }, estimated: ['max'],
+  }),
+  model('zai', 'glm-5.3-flash', 'GLM-5.3 Flash', [0.15, 0.5], MILLION, LOW_HIGH_MAX, scores(2, 3, 3, 2, 2, 2, 2), 'medium', SOURCES.zai, {
+    cost: { max: 1.26 },
+  }),
+  model('moonshot', 'kimi-k3.1-pro', 'Kimi K3.1 Pro', [2, 10], FULL_MILLION, LOW_HIGH_MAX, scores(3, 3, 3, 4, 3, 3, 2), 'medium', SOURCES.moonshot, {
+    cost: { high: 3.73, max: 4.55 }, estimated: ['high'],
+  }),
+  model('moonshot', 'kimi-k3.2-flash', 'Kimi K3.2 Flash', [0.3, 1.2], FULL_MILLION, LOW_HIGH_MAX, scores(3, 3, 4, 3, 3, 3, 4), 'medium', SOURCES.moonshot, {
+    cost: { low: 0.24, medium: 0.4, high: 0.55, max: 1.13 },
+  }),
+  model('minimax', 'minimax-m4', 'MiniMax M4', [0.8, 3.1], MILLION, ALL_EFFORTS, scores(3, 3, 4, 4, 3, 3, 3), 'medium', SOURCES.minimax, {
+    cost: { low: 1.19, medium: 1.4, high: 1.6, max: 1.8 }, estimated: ['medium', 'high'],
+  }),
+  model('minimax', 'minimax-m3.1-flash', 'MiniMax M3.1 Flash', [0.15, 0.6], MILLION, ALL_EFFORTS, scores(2, 3, 3, 3, 2, 2, 4), 'low', SOURCES.minimax),
+  model('qwen', 'qwen4-max', 'Qwen4 Max', [1.5, 4.5], MILLION, ['low', 'high'], scores(3, 3, 4, 3, 3, 3, 3), 'medium', SOURCES.alibaba, {
+    cost: { high: 2.38 },
+  }),
+  model('xai', 'grok-4.7', 'Grok 4.7', [2, 6], 500_000, UP_TO_HIGH, scores(3, 3, 3, 2, 3, 3, 3), 'low', SOURCES.xai, {
+    cost: { max: 17.5 }, estimated: ['max'], longContext: { aboveTokens: 200_000, input: 4, output: 12 },
+  }),
+  model('meta', 'muse-wonder-1.0', 'Muse Wonder 1.0', [4, 20], FULL_MILLION, ALL_EFFORTS, scores(3, 3, 3, 3, 3, 3, 4), 'medium', SOURCES.metaApi, {
+    cost: { high: 5.64, max: 8.32 },
+  }),
+  model('meta', 'muse-ember-1.1', 'Muse Ember 1.1', [0.07, 0.35], FULL_MILLION, ALL_EFFORTS, scores(3, 3, 3, 3, 3, 3, 5), 'medium', SOURCES.metaApi, {
+    cost: { high: 0.07, max: 0.09 },
+  }),
+  model('xiaomi', 'mimo-v2.6-pro', 'MiMo V2.6 Pro', [0.435, 0.87], FULL_MILLION, ON, scores(2, 3, 3, 3, 2, 2, 4), 'low', SOURCES.gateway, {
+    cost: { high: 0.32 },
+  }),
+  model('xiaomi', 'mimo-v2.6-flash', 'MiMo V2.6 Flash', [0.14, 0.28], FULL_MILLION, ON, scores(2, 3, 3, 2, 2, 2, 4), 'low', SOURCES.gateway),
+  model('stepfun', 'step-5', 'Step 5', [1, 2.7], MILLION, ALL_EFFORTS, scores(3, 3, 3, 3, 3, 3, 4), 'low', SOURCES.stepfun, {
+    cost: { high: 1.9 },
+  }),
+  model('tencent', 'hy4', 'Hy4', [0.834, 2.501], FULL_MILLION, ON, scores(3, 3, 3, 3, 3, 3, 3), 'low', SOURCES.zen, {
+    cost: { high: 1.19 },
+  }),
+  model('tencent', 'hy4.1-flash', 'Hy4.1 Flash', [0.07, 0.281], FULL_MILLION, ON, scores(2, 2, 3, 2, 2, 2, 4), 'low', SOURCES.zen, {
+    cost: { high: 0.07 }, rating: 'Measured as Hy4 Flash, before its 4.1 update.',
+  }),
+  model('subq', 'subq-savant-1.5', 'SubQ Savant 1.5', [0.05, 0.25], 4_194_304, LOW_HIGH_MAX, scores(3, 3, 4, 3, 3, 3, 3), 'low', SOURCES.subq, {
+    cost: { high: 0.92 }, fact: 'Early access. Some gateways bill it at twice this price.',
+  }),
+  model('amazon', 'ergo-1.0', 'Ergo 1.0', [1, 3], FULL_MILLION, ALL_EFFORTS, scores(3, 3, 4, 3, 3, 3, 5), 'low', SOURCES.gateway, {
+    cost: { high: 2.15 },
+  }),
+  model('microsoft', 'mai-code-2', 'MAI Code 2', [1, 5], 1_050_000, ALL_EFFORTS, scores(2, 3, 3, 2, 2, 2, 3), 'low', SOURCES.copilot, {
+    cost: { max: 0.57 }, estimated: ['max'],
+  }),
   {
     id: 'muse-glimmer-1.5:30b',
     label: 'Muse Glimmer 1.5 30B (local)',

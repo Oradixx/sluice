@@ -158,7 +158,7 @@ test('a typical setup fills in Start, which the user can then adjust', () => {
 
 test('an access with a single model names it without a tooltip', () => {
   render(<App />)
-  expect(screen.getByRole('checkbox', { name: 'OpenCode Free' }).closest('label')!.textContent).toContain('DeepSeek V4.1 Flash')
+  expect(screen.getByRole('checkbox', { name: 'DeepSeek API' }).closest('label')!.textContent).toContain('DeepSeek V4.1 Flash')
 })
 
 test('a typical setup is no longer selected once the user changes any part of it', () => {

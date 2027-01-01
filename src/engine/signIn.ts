@@ -24,6 +24,12 @@ function signInSlot(rule: DispatchRule, accessId: string): string | null {
   return `${rule.instance ?? rule.via}|${rule.modelPrefix ?? ''}`
 }
 
+/** One OpenCode key can cover two offers whose models have different names. An agent has one account for all. */
+function sameRequest(rule: DispatchRule, a: string, b: string): boolean {
+  const names = (id: string) => ACCESS_BY_ID.get(id)!.models.map((m) => m.nativeId)
+  return !rule.modelPrefix || names(a).some((name) => names(b).includes(name))
+}
+
 /** Read from the catalog, because a route can be missing from the plan for other reasons. */
 const overBudget = (accessId: string, { budget }: UserSelection): boolean =>
   budget === 'free-only' && ACCESS_BY_ID.get(accessId)!.kind === 'api'
@@ -53,11 +59,12 @@ export function sharedSignIns({ assignments, review, protectedLane, selection }:
     const slot = signInSlot(dispatchRule(selection.harness, id), id)
     if (slot) slots.set(slot, (slots.get(slot) ?? new Set()).add(id))
   }
-  return [...slots.values()].flatMap((ids) => {
-    const accessIds = [...ids].filter((id) => used.includes(id))
-    const excluded = [...ids].filter((id) => !used.includes(id))
-    if (ids.size < 2 || accessIds.length === 0) return []
-    const rule = dispatchRule(selection.harness, accessIds[0]!)
+  return [...slots.values()].flatMap((slot) => {
+    const rule = dispatchRule(selection.harness, [...slot][0]!)
+    const ids = [...slot].filter((id) => [...slot].some((other) => other !== id && sameRequest(rule, id, other)))
+    const accessIds = ids.filter((id) => used.includes(id))
+    const excluded = ids.filter((id) => !used.includes(id))
+    if (accessIds.length === 0) return []
     return [{
       tool: rule.instance || rule.dispatch !== 'native' ? rule.via : harness.label,
       accessIds,

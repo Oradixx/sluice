@@ -1,9 +1,18 @@
 import type { AccessKind, Confidence, Reach, SeparateQuota, TrainingPolicy } from '../types.ts'
 
-/** One offer, in one place: what it costs, what it serves, how it is reached, and where that was read. */
+/**
+ * One offer, in one place: what it costs, what it serves, how it is reached, and where that
+ * was read. Nothing else needs an entry: pickers, dispatch rules and exports derive from it.
+ *
+ * What gets in, and what was left out and why: `CATALOG.md`.
+ */
 export interface Offer {
   id: string
   label: string
+  /** The end of the label that names the size of the plan. Its last word when absent. */
+  tier?: string
+  /** One of the offers most people have: pickers show it before any search. */
+  common?: true
   kind: AccessKind
   reach: Reach
   price: string
@@ -17,12 +26,35 @@ export interface Offer {
   separateQuotas?: SeparateQuota[]
   /** Replaces the price-based drain, by model ID. */
   drains?: Record<string, number>
+  /**
+   * How fast a model uses up this plan, compared with what its API price suggests, by model
+   * ID. Only from published limits: 0.25 means that the plan includes four times more of it.
+   */
+  rates?: Record<string, number>
+  /** Models whose effort cannot be set through this offer. */
+  fixedEffort?: string[]
   /** Data policies that differ from the access, by model ID. For information only. */
   modelNotes?: Record<string, string>
   notes?: string[]
   confidence?: Confidence
   sources: string[]
 }
+
+/** Sizes of one plan: same models and ways in, one quota each. */
+function sizes(
+  plan: string,
+  shared: Omit<Offer, 'id' | 'label' | 'kind' | 'price' | 'capacity'>,
+  tiers: [id: string, tier: string, price: string, capacity: number, own?: Partial<Offer>][],
+): Offer[] {
+  return tiers.map(([id, tier, price, capacity, own]) => ({
+    ...shared, id, label: `${plan} ${tier}`, tier, kind: 'subscription', price, capacity, ...own,
+  }))
+}
+
+/** A provider that OpenCode connects to with a key, without an agent of its own. */
+const openCode = (provider: string, aliases?: Record<string, string>): Reach => ({
+  opencode: { provider, ...(aliases ? { aliases } : {}) },
+})
 
 const CLAUDE_CORE = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLAUDE_ALL = ['claude-fable-5-2', ...CLAUDE_CORE]
@@ -40,6 +72,9 @@ const COPILOT_PRO = [
   'gemini-4-hydrogen',
   'gpt-6.1-terra',
   'gpt-6-luna',
+  'grok-4.7',
+  'kimi-k3.1-pro',
+  'mai-code-2',
 ]
 const COPILOT_PRO_PLUS = [
   ...COPILOT_PRO,
@@ -74,12 +109,19 @@ const CHATGPT_DRAINS = { 'gpt-6.3-astra': 47, 'gpt-6.2-sol': 40, 'gpt-6.1-terra'
  * Mistral may train on data sent to Preview models, and an opt-out made for its other
  * products does not apply to them (Commercial Terms, section 4.3).
  */
-const MISTRAL_PREVIEW = { 'mistral-5-flash': 'Mistral 5 Flash is a public preview: Mistral may train on its data, even after an opt-out.' }
+const MISTRAL_PREVIEW = {
+  'mistral-5-flash': 'Mistral 5 Flash is a public preview: Mistral may train on its data, even after an opt-out.',
+  'mistral-5-nano': 'Mistral 5 Nano is a public preview: Mistral may train on its data, even after an opt-out.',
+}
 const MISTRAL_TERMS = 'https://legal.mistral.ai/terms/commercial-terms-of-service'
+const VIBE = ['mistral-5-flash', 'mistral-5-nano', 'mistral-large-4-0']
+const VIBE_PLANS = ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt', MISTRAL_TERMS]
 
 const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
 const API_NO_TRAINING = 'API inputs are not used for training by default.'
 const LOCAL = 'Nothing leaves your machine.'
+const UNKNOWN = 'No clear training policy found, so it is never cleared for sensitive data.'
+const SEAT_NO_TRAINING = 'Business data is not used for training by default.'
 
 const CLAUDE_PLANS = ['https://claude.com/pricing']
 const CHATGPT_PLANS = ['https://learn.chatgpt.com/docs/pricing']
@@ -119,26 +161,164 @@ const CHATGPT_PLAN: Reach = { tool: 'codex', opencode: { provider: 'openai', con
 const COPILOT: Reach = { tool: 'copilot', opencode: { provider: 'github-copilot', connect: 'Signed in with GitHub Copilot in OpenCode.' } }
 const OLLAMA: Reach = { opencode: { provider: 'ollama' } }
 
+export interface OfferGroup {
+  id: string
+  label: string
+  /**
+   * Resells models from several labs through its own servers, which can all fail at once.
+   * Not set for GitHub Copilot: an account holds one plan, so there is no second quota to avoid.
+   */
+  gateway?: true
+  accesses: Offer[]
+}
+
+const GLM = ['glm-5.4', 'glm-5.3', 'glm-5.3-flash']
+const KIMI = ['kimi-k3.1-pro', 'kimi-k3.2-flash']
+const MINIMAX = ['minimax-m4', 'minimax-m3.1-flash']
+const MINIMAX_IDS = { 'minimax-m4': 'MiniMax-M4', 'minimax-m3.1-flash': 'MiniMax-M3.1-Flash' }
+const MIMO = ['mimo-v2.6-pro', 'mimo-v2.6-flash']
+const SUBQ_PLANS = ['https://docs.subq.ai/markdown/using-the-api/plans.md', 'https://docs.subq.ai/markdown/using-the-api/models.md', 'https://docs.subq.ai/markdown/using-the-api/data-retention.md']
+const ZEN_MODELS = 'https://opencode.ai/docs/console/models/'
+
+/**
+ * OpenCode Go publishes a monthly limit per model, in USD at API prices: $15 for most, more
+ * for these. A rate is $15 divided by that limit.
+ */
+const GO_RATES = {
+  'minimax-m3.1-flash': 0.75,
+  'kimi-k3.1-pro': 0.25, 'glm-5.3-flash': 0.25, 'mimo-v2.6-flash': 0.25, 'subq-savant-1.5': 0.25, 'muse-ember-1.1': 0.25,
+  'deepseek-flash': 0.15, 'hy4.1-flash': 0.15,
+  'glm-5.3': 0.075,
+}
+/** Same rule on Go Plus, where most models stop at $60. */
+const GO_PLUS_RATES = {
+  ...GO_RATES,
+  'kimi-k3.1-pro': 0.5, 'mimo-v2.6-flash': 0.5, 'glm-5.3-flash': 0.33, 'deepseek-flash': 0.3, 'hy4.1-flash': 0.3, 'glm-5.3': 0.15,
+}
+const GO: Omit<Offer, 'id' | 'label' | 'kind' | 'price' | 'capacity'> = {
+  reach: openCode('opencode-go'),
+  training: 'no', trainingNote: 'OpenCode blocks the hosts that train on your data by default.',
+  models: [
+    ...GLM, ...KIMI, ...MINIMAX, 'qwen4-max', 'grok-4.7', 'gemini-4-argon', 'claude-haiku-5-5', 'gpt-6-luna', 'muse-ember-1.1',
+    'step-5', 'subq-savant-1.5', 'hy4', 'hy4.1-flash', ...MIMO, 'deepseek-flash',
+  ],
+  nativeIds: { 'hy4.1-flash': 'hy4-flash', 'deepseek-flash': 'deepseek-v4.1-flash' },
+  fixedEffort: MIMO,
+  sources: ['https://opencode.ai/docs/console/go/', ZEN_MODELS],
+  notes: ['Each model has its own monthly limit. A fifth of it can be used in 5 hours, and half in a week.'],
+}
+
+const same = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, id]))
+/** Current models only: on a gateway, an older one costs the same. */
+const ZEN_IDS: Record<string, string> = {
+  ...same('claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'),
+  ...same(...GEMINI_ALL, 'gemini-4-argon', 'grok-4.7', 'muse-wonder-1.0', 'muse-ember-1.1', 'glm-5.3', 'glm-5.3-flash'),
+  ...same('kimi-k3.1-pro', 'minimax-m3.1-flash', 'hy4', 'subq-savant-1.5'),
+  'mistral-large-4-0': 'mistral-large-4',
+  'deepseek-flash': 'deepseek-v4.1-flash',
+  'ergo-1.0': 'amazon-ergo-1.0',
+}
+const prefixed = (prefix: string, ...ids: string[]) => Object.fromEntries(ids.map((id) => [id, `${prefix}/${id}`]))
+/** Gateways write Claude versions with a dot. */
+const CLAUDE_GATEWAY = {
+  'claude-fable-5-2': 'anthropic/claude-fable-5.2', 'claude-opus-5-6': 'anthropic/claude-opus-5.6',
+  'claude-sonnet-5-6': 'anthropic/claude-sonnet-5.6', 'claude-haiku-5-5': 'anthropic/claude-haiku-5.5',
+}
+/** Kilo and NanoGPT name models the same way. */
+const OPENROUTER_IDS: Record<string, string> = {
+  ...CLAUDE_GATEWAY,
+  ...prefixed('openai', ...GPT_ALL),
+  ...prefixed('google', ...GEMINI_ALL, 'gemini-4-argon'),
+  ...prefixed('mistralai', 'mistral-5-flash', 'mistral-5-nano', 'mistral-large-4-0'),
+  'deepseek-flash': 'deepseek/deepseek-v4.1-flash-1214',
+  ...prefixed('z-ai', ...GLM),
+  ...prefixed('moonshotai', ...KIMI),
+  ...prefixed('minimax', ...MINIMAX),
+  ...prefixed('qwen', 'qwen4-max'),
+  ...prefixed('x-ai', 'grok-4.7'),
+  ...prefixed('meta', 'muse-ember-1.1'),
+  ...prefixed('xiaomi', ...MIMO),
+  ...prefixed('stepfun', 'step-5'),
+  ...prefixed('tencent', 'hy4', 'hy4.1-flash'),
+  ...prefixed('subquadratic', 'subq-savant-1.5'),
+  ...prefixed('amazon', 'ergo-1.0'),
+}
+/** Mistral Large 4 is missing: this gateway only turns its reasoning on or off. */
+const VERCEL_IDS: Record<string, string> = {
+  ...CLAUDE_GATEWAY,
+  ...prefixed('openai', ...GPT_ALL),
+  ...prefixed('google', ...GEMINI_ALL, 'gemini-4-argon'),
+  ...prefixed('mistral', 'mistral-5-flash', 'mistral-5-nano'),
+  'deepseek-flash': 'deepseek/deepseek-v4.1-flash',
+  ...prefixed('zai', ...GLM),
+  ...prefixed('moonshotai', ...KIMI),
+  ...prefixed('minimax', ...MINIMAX),
+  ...prefixed('alibaba', 'qwen4-max'),
+  ...prefixed('spacexai', 'grok-4.7'),
+  ...prefixed('meta', 'muse-wonder-1.0', 'muse-ember-1.1'),
+  ...prefixed('xiaomi', ...MIMO),
+  ...prefixed('stepfun', 'step-5'),
+  ...prefixed('tencent', 'hy4', 'hy4.1-flash'),
+  ...prefixed('subquadratic', 'subq-savant-1.5'),
+  ...prefixed('amazon', 'ergo-1.0'),
+}
+/** What the subscription includes, from the public list of its API. */
+const NANOGPT = [
+  ...GLM, 'kimi-k3.2-flash', ...MINIMAX, 'muse-ember-1.1', 'hy4', 'hy4.1-flash', ...MIMO, 'ergo-1.0', 'deepseek-flash', 'mistral-5-flash', 'mistral-5-nano',
+]
+const DROID = [
+  'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', ...GPT_ALL, ...GEMINI_ALL, 'gemini-4-argon', 'grok-4.7',
+  'mistral-5-flash', 'mistral-5-nano', 'mistral-large-4-0', 'glm-5.4', 'glm-5.3-flash', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'ergo-1.0', 'deepseek-flash',
+]
+const AMP_IDS: Record<string, string> = {
+  ...prefixed('anthropic', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'),
+  ...prefixed('openai', ...GPT_ALL),
+  ...prefixed('google', ...GEMINI_ALL, 'gemini-4-argon'),
+  'deepseek-flash': 'deepseek/deepseek-v4.1-flash-1214',
+  ...prefixed('moonshotai', ...KIMI),
+  ...prefixed('xai', 'grok-4.7'),
+  ...prefixed('zhipuai', ...GLM),
+  ...prefixed('amazon', 'ergo-1.0'),
+}
+
 /** Offers grouped by who sells them, in the order of the picker. */
-export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
+export const OFFERS: OfferGroup[] = [
   {
     id: 'anthropic',
     label: 'Anthropic',
     accesses: [
       {
-        id: 'claude-pro', label: 'Claude Pro', kind: 'subscription', price: '$20/month',
+        id: 'claude-pro', label: 'Claude Pro', kind: 'subscription', common: true, price: '$20/month',
         reach: CLAUDE_PLAN,
         capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: CLAUDE_CORE, sources: CLAUDE_PLANS,
         notes: ['Fable 5.2 is not included. It needs paid usage credits on this plan.'],
       },
       {
-        id: 'claude-max', label: 'Claude Max', kind: 'subscription', price: 'from $100/month',
+        id: 'claude-max', label: 'Claude Max', kind: 'subscription', common: true, price: '$100/month',
         reach: CLAUDE_PLAN,
         capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: CLAUDE_ALL, sources: CLAUDE_PLANS,
         notes: ['Fable 5.2 can use at most half of the weekly limits.'],
       },
       {
-        id: 'anthropic-api', label: 'Anthropic API', kind: 'api', price: 'pay per use',
+        id: 'claude-ultra', label: 'Claude Ultra', kind: 'subscription', common: true, price: '$200/month',
+        reach: CLAUDE_PLAN,
+        capacity: 6000, training: 'opt-out', trainingNote: OPT_OUT, models: CLAUDE_ALL, sources: CLAUDE_PLANS,
+        notes: ['Ten times the weekly usage of Claude Pro. Fable 5.2 can use at most half of the weekly limits.'],
+      },
+      {
+        id: 'claude-team', label: 'Claude Team Standard', tier: 'Team Standard', kind: 'subscription', price: '$25/seat/month',
+        reach: CLAUDE_PLAN,
+        capacity: 600, training: 'no', trainingNote: SEAT_NO_TRAINING, models: CLAUDE_CORE, sources: CLAUDE_PLANS,
+        notes: ['$20 per seat and month with annual billing. Fable 5.2 needs paid usage credits.'],
+      },
+      {
+        id: 'claude-team-premium', label: 'Claude Team Premium', tier: 'Team Premium', kind: 'subscription', price: '$125/seat/month',
+        reach: CLAUDE_PLAN,
+        capacity: 3000, training: 'no', trainingNote: SEAT_NO_TRAINING, models: CLAUDE_ALL, sources: CLAUDE_PLANS,
+        notes: ['$100 per seat and month with annual billing. Five times the usage of a Standard seat.'],
+      },
+      {
+        id: 'anthropic-api', label: 'Anthropic API', kind: 'api', common: true, price: 'pay per use',
         reach: { tool: 'claude', opencode: { provider: 'anthropic' } },
         capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: CLAUDE_ALL,
         sources: ['https://platform.claude.com/docs/en/about-claude/models/overview'],
@@ -150,17 +330,26 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
     label: 'OpenAI',
     accesses: [
       {
-        id: 'chatgpt-plus', label: 'ChatGPT Plus', kind: 'subscription', price: '$20/month',
+        id: 'chatgpt-plus', label: 'ChatGPT Plus', kind: 'subscription', common: true, price: '$20/month',
         reach: CHATGPT_PLAN,
         capacity: 600, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, drains: CHATGPT_DRAINS, sources: CHATGPT_PLANS,
       },
       {
-        id: 'chatgpt-pro', label: 'ChatGPT Pro', kind: 'subscription', price: 'from $100/month',
+        id: 'chatgpt-pro', label: 'ChatGPT Pro', kind: 'subscription', common: true, price: 'from $100/month',
         reach: CHATGPT_PLAN,
-        capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, drains: CHATGPT_DRAINS, sources: CHATGPT_PLANS,
+        capacity: 3000, training: 'opt-out', trainingNote: OPT_OUT, models: GPT_ALL, drains: CHATGPT_DRAINS,
+        sources: [...CHATGPT_PLANS, 'https://help.openai.com/en/articles/9793128'],
+        notes: ['Counted at its $100 size. OpenAI sells larger ones but does not publish how much more they include.'],
       },
       {
-        id: 'openai-api', label: 'OpenAI API', kind: 'api', price: 'pay per use',
+        id: 'chatgpt-business', label: 'ChatGPT Business', kind: 'subscription', price: '€21/seat/month',
+        reach: CHATGPT_PLAN,
+        capacity: 600, training: 'no', trainingNote: SEAT_NO_TRAINING, models: GPT_ALL, drains: CHATGPT_DRAINS, confidence: 'medium',
+        sources: [...CHATGPT_PLANS, 'https://chatgpt.com/business/'],
+        notes: ['Standard seat, billed annually. The price comes from the French page: no US price was found. Same published limits as ChatGPT Plus.'],
+      },
+      {
+        id: 'openai-api', label: 'OpenAI API', kind: 'api', common: true, price: 'pay per use',
         reach: { tool: 'codex', opencode: { provider: 'openai' } },
         capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: GPT_ALL,
         sources: ['https://developers.openai.com/api/docs/pricing'],
@@ -172,7 +361,7 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
     label: 'Google',
     accesses: [
       {
-        id: 'google-ai-pro', label: 'Google AI Pro', kind: 'subscription', price: '$19.99/month',
+        id: 'google-ai-pro', label: 'Google AI Pro', kind: 'subscription', common: true, price: '$19.99/month',
         reach: { tool: 'antigravity' },
         capacity: 600, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
         models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS,
@@ -180,26 +369,36 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
         notes: [GOOGLE_CLAUDE_NOTE, 'Standard trials include only Gemini Helium and Gemini Hydrogen. Trials bundled with an eligible device add Neon and Carbon.'],
       },
       {
-        id: 'google-ai-ultra', label: 'Google AI Ultra', kind: 'subscription',
+        id: 'google-ai-ultra', label: 'Google AI Ultra', kind: 'subscription', common: true,
         reach: { tool: 'antigravity' },
-        price: 'from $99.99/month', capacity: 3000, training: 'opt-out',
+        price: '$99.99/month', capacity: 3000, training: 'opt-out',
         trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
         models: GOOGLE_PAID, confidence: 'medium', sources: GOOGLE_PLANS,
         ...googleQuotas('google-ai-ultra', 'Google AI Ultra'), notes: [GOOGLE_CLAUDE_NOTE],
       },
       {
-        id: 'antigravity-free', label: 'Antigravity Free', kind: 'free', price: 'free',
+        id: 'google-ai-ultra-20x', label: 'Google AI Ultra 20x', tier: 'Ultra 20x', kind: 'subscription', common: true,
+        reach: { tool: 'antigravity' },
+        price: '$199.99/month', capacity: 12_000, training: 'opt-out',
+        trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
+        models: GOOGLE_PAID, confidence: 'medium',
+        sources: [...GOOGLE_PLANS, 'https://blog.google/products-and-platforms/products/google-one/google-ai-subscriptions'],
+        ...googleQuotas('google-ai-ultra-20x', 'Google AI Ultra 20x'),
+        notes: [GOOGLE_CLAUDE_NOTE, 'Twenty times the Antigravity usage of Google AI Pro, for twice the price of the first Ultra size.'],
+      },
+      {
+        id: 'antigravity-free', label: 'Antigravity Free', kind: 'free', common: true, price: 'free',
         reach: { tool: 'antigravity' },
         capacity: 100, training: 'opt-out', trainingNote: 'Opt out with the telemetry toggle in Antigravity.',
         models: GEMINI_FREE, sources: GOOGLE_PLANS,
       },
       {
-        id: 'gemini-api', label: 'Gemini API', kind: 'api', price: 'pay per use',
+        id: 'gemini-api', label: 'Gemini API', kind: 'api', common: true, price: 'pay per use',
         reach: { opencode: { provider: 'google' } },
-        capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: GEMINI_ALL, sources: GOOGLE_API,
+        capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: ['gemini-4-argon', ...GEMINI_ALL], sources: GOOGLE_API,
       },
       {
-        id: 'gemini-api-free', label: 'Gemini API free tier', kind: 'free', price: 'free',
+        id: 'gemini-api-free', label: 'Gemini API free tier', kind: 'free', common: true, price: 'free',
         reach: { opencode: { provider: 'google' } },
         capacity: 100, training: 'yes', trainingNote: 'Free-tier content is used to improve Google products.',
         models: GEMINI_FREE, sources: GOOGLE_API,
@@ -211,21 +410,28 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
     label: 'GitHub Copilot',
     accesses: [
       {
-        id: 'copilot-pro', label: 'GitHub Copilot Pro', kind: 'subscription', price: '$10/month',
+        id: 'copilot-pro', label: 'GitHub Copilot Pro', kind: 'subscription', common: true, price: '$10/month',
         reach: COPILOT,
         capacity: 300, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO, nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
       },
       {
-        id: 'copilot-pro-plus', label: 'GitHub Copilot Pro+', kind: 'subscription',
+        id: 'copilot-pro-plus', label: 'GitHub Copilot Pro+', kind: 'subscription', common: true,
         reach: COPILOT,
         price: '$39/month', capacity: 1400, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO_PLUS,
         nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
       },
       {
-        id: 'copilot-max', label: 'GitHub Copilot Max', kind: 'subscription',
+        id: 'copilot-max', label: 'GitHub Copilot Max', kind: 'subscription', common: true,
         reach: COPILOT,
         price: '$100/month', capacity: 4000, training: 'opt-out', trainingNote: OPT_OUT, models: COPILOT_PRO_PLUS,
         nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
+      },
+      {
+        id: 'copilot-business', label: 'GitHub Copilot Business', kind: 'subscription',
+        reach: COPILOT,
+        price: '$19/seat/month', capacity: 380, training: 'no', trainingNote: SEAT_NO_TRAINING, models: COPILOT_PRO_PLUS,
+        nativeIds: COPILOT_IDS, sources: COPILOT_PLANS,
+        notes: ['An administrator can turn models off.'],
       },
     ],
   },
@@ -234,18 +440,24 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
     label: 'Mistral',
     accesses: [
       {
-        id: 'mistral-vibe-pro', label: 'Mistral Vibe Pro', kind: 'subscription',
+        id: 'mistral-vibe-pro', label: 'Mistral Vibe Pro', kind: 'subscription', common: true,
         reach: { tool: 'vibe' },
         price: '$14.99/month', capacity: 450, training: 'opt-out', trainingNote: OPT_OUT,
-        models: ['mistral-5-flash', 'mistral-large-4-0'], modelNotes: MISTRAL_PREVIEW, confidence: 'medium',
-        sources: ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt', MISTRAL_TERMS],
+        models: VIBE, modelNotes: MISTRAL_PREVIEW, confidence: 'medium', sources: VIBE_PLANS,
         notes: ['The Vibe CLI does not include Mistral Medium 3.5 on Free or Pro plans.'],
       },
       {
-        id: 'mistral-api', label: 'Mistral API', kind: 'api', price: 'pay per use',
+        id: 'mistral-vibe-max', label: 'Mistral Vibe Max', kind: 'subscription',
+        reach: { tool: 'vibe' },
+        price: '$74.99/month', capacity: 2250, training: 'opt-out', trainingNote: OPT_OUT,
+        models: VIBE, modelNotes: MISTRAL_PREVIEW, confidence: 'medium', sources: VIBE_PLANS,
+        notes: ['Five times the usage of Mistral Vibe Pro.'],
+      },
+      {
+        id: 'mistral-api', label: 'Mistral API', kind: 'api', common: true, price: 'pay per use',
         reach: { opencode: { provider: 'mistral', aliases: { 'mistral-large-4-0': 'mistral-large-4' } } },
         capacity: null, training: 'no', trainingNote: API_NO_TRAINING,
-        models: ['mistral-5-flash', 'mistral-large-4-0', 'mistral-medium-latest'], modelNotes: MISTRAL_PREVIEW,
+        models: [...VIBE, 'mistral-medium-latest'], modelNotes: MISTRAL_PREVIEW,
         sources: ['https://docs.mistral.ai/models', MISTRAL_TERMS],
       },
     ],
@@ -255,9 +467,9 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
     label: 'DeepSeek',
     accesses: [
       {
-        id: 'deepseek-api', label: 'DeepSeek API', kind: 'api', price: 'pay per use',
+        id: 'deepseek-api', label: 'DeepSeek API', kind: 'api', common: true, price: 'pay per use',
         reach: { opencode: { provider: 'deepseek' } },
-        capacity: null, training: 'unknown', trainingNote: 'No clear training policy found, so it is never cleared for sensitive data.',
+        capacity: null, training: 'unknown', trainingNote: UNKNOWN,
         models: ['deepseek-flash'], sources: ['https://api-docs.deepseek.com/quick_start/pricing'],
       },
     ],
@@ -265,35 +477,381 @@ export const OFFERS: { id: string; label: string; accesses: Offer[] }[] = [
   {
     id: 'opencode',
     label: 'OpenCode',
+    gateway: true,
     accesses: [
       {
-        id: 'opencode-free', label: 'OpenCode Free', kind: 'free', price: 'free, limited time',
+        id: 'opencode-free', label: 'OpenCode Free', kind: 'free', common: true, price: 'free, limited time',
         reach: { opencode: { provider: 'opencode', connect: 'OpenCode Zen connected.' } },
-        capacity: 100, training: 'no', trainingNote: 'OpenCode Zen states that this model does not train on your data.',
-        models: ['deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-free' },
-        sources: ['https://opencode.ai/docs/zen/'], notes: ['Only available through OpenCode.'],
+        capacity: 100, training: 'no', trainingNote: 'OpenCode Zen states that these models do not train on your data.',
+        models: ['deepseek-flash', 'hy4.1-flash'],
+        nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-free', 'hy4.1-flash': 'hy4-flash-free' },
+        sources: ['https://opencode.ai/docs/zen/', ZEN_MODELS],
+        notes: ['Only available through OpenCode.', 'Muse Ember 1.1 is free too, but only in regions that OpenCode does not list, so no plan relies on it.', 'The list changes often, and most other free models do train on your data.'],
+      },
+      ...sizes('OpenCode', GO, [
+        ['opencode-go', 'Go', '$10/month', 300, { common: true, rates: GO_RATES }],
+        ['opencode-go-plus', 'Go Plus', '$40/month', 1200, { common: true, rates: GO_PLUS_RATES }],
+      ]),
+      {
+        id: 'opencode-zen', label: 'OpenCode Zen', kind: 'api', price: 'pay per use',
+        reach: openCode('opencode'),
+        capacity: null, training: 'no', trainingNote: 'OpenCode Zen states that these models do not train on your data.',
+        models: Object.keys(ZEN_IDS), nativeIds: ZEN_IDS, sources: [ZEN_MODELS, 'https://opencode.ai/docs/zen/'],
+        notes: ['List prices, plus 4.6% and $0.31 when you buy credits.'],
       },
     ],
+  },
+  {
+    id: 'zai',
+    label: 'Z.ai',
+    accesses: [
+      ...sizes('GLM Coding', {
+        reach: openCode('zai-coding-plan'), training: 'no', trainingNote: 'Z.ai states that it does not train on this content, except to handle abuse and faults.',
+        models: GLM,
+        // Published credits per model. GLM-5.3 costs as much as GLM-5.4 on the API, but more credits here.
+        rates: { 'glm-5.3': 1.5, 'glm-5.3-flash': 4.6 },
+        sources: ['https://z.ai/subscribe', 'https://docs.z.ai/devpack/overview', 'https://docs.z.ai/legal-agreement/privacy-policy'],
+      }, [
+        ['glm-coding-lite', 'Lite', '$18/month', 540],
+        ['glm-coding-pro', 'Pro', '$80/month', 3240],
+        ['glm-coding-max', 'Max', '$168/month', 7560],
+      ]),
+      {
+        id: 'zai-api', label: 'Z.ai API', kind: 'api', price: 'pay per use', reach: openCode('zai'),
+        capacity: null, training: 'no', trainingNote: 'Z.ai states that it does not train on this content, except to handle abuse and faults.',
+        models: GLM, sources: ['https://docs.z.ai/guides/overview/pricing', 'https://docs.z.ai/legal-agreement/privacy-policy'],
+      },
+    ],
+  },
+  {
+    id: 'moonshot',
+    label: 'Moonshot AI',
+    accesses: [
+      ...sizes('Kimi', {
+        reach: openCode('kimi-code-plan-global'), training: 'opt-out', trainingNote: 'May be used for training unless you ask Kimi support to stop it.',
+        models: KIMI, nativeIds: { 'kimi-k3.1-pro': 'k3.1-pro', 'kimi-k3.2-flash': 'k3.2-flash' },
+        sources: ['https://www.kimi.com/membership/pricing', 'https://www.kimi.com/code/docs/en/kimi-code/models.html', 'https://www.kimi.com/user/agreement/userPrivacy?version=v2'],
+      }, [
+        ['kimi-plus', 'Plus', '$19/month', 570, { notes: ['Kimi K3.1 Pro has a shorter context on this size. The full 1M starts with Pro.'] }],
+        ['kimi-pro', 'Pro', '$39/month', 1140],
+        ['kimi-max', 'Max', '$99/month', 2850],
+        ['kimi-ultra', 'Ultra', '$199/month', 5700],
+      ]),
+      {
+        id: 'moonshot-api', label: 'Moonshot API', kind: 'api', price: 'pay per use', reach: openCode('moonshotai'),
+        capacity: null, training: 'unknown', trainingNote: UNKNOWN, models: KIMI, sources: ['https://platform.kimi.ai/docs/pricing'],
+      },
+    ],
+  },
+  {
+    id: 'minimax',
+    label: 'MiniMax',
+    accesses: [
+      ...sizes('MiniMax M Plan', {
+        reach: openCode('minimax-coding-plan'), training: 'unknown', trainingNote: UNKNOWN,
+        models: [...MINIMAX, 'deepseek-flash'], nativeIds: { ...MINIMAX_IDS, 'deepseek-flash': 'DeepSeek-Flash' },
+        sources: ['https://platform.minimax.io/docs/m-plan/monthly-offer', 'https://platform.minimax.io/docs/m-plan/faq'],
+      }, [
+        ['minimax-go', 'Go', '$22/month', 660],
+        ['minimax-explore', 'Explore', '$55/month', 1980],
+        ['minimax-build', 'Build', '$132/month', 4950],
+        ['minimax-scale', 'Scale', '$200/month', 7590, { confidence: 'low', notes: ['MiniMax publishes what this size includes, 11.5 times Go. Its price comes from third-party trackers only.'] }],
+      ]),
+      {
+        id: 'minimax-api', label: 'MiniMax API', kind: 'api', price: 'pay per use', reach: openCode('minimax'),
+        capacity: null, training: 'unknown', trainingNote: UNKNOWN, models: MINIMAX, nativeIds: MINIMAX_IDS,
+        sources: ['https://platform.minimax.io/docs/pricing/overview', 'https://platform.minimax.io/docs/guides/models-intro'],
+        notes: ['The US endpoint keeps no data, at 1.5 times the price.'],
+      },
+    ],
+  },
+  {
+    id: 'alibaba',
+    label: 'Alibaba Cloud',
+    accesses: [
+      {
+        id: 'alibaba-api', label: 'Alibaba Cloud API', kind: 'api', price: 'pay per use', reach: openCode('alibaba'),
+        capacity: null, training: 'unknown', trainingNote: UNKNOWN, models: ['qwen4-max'],
+        sources: ['https://www.alibabacloud.com/help/en/model-studio/model-pricing'],
+      },
+    ],
+  },
+  {
+    id: 'xai',
+    label: 'SpaceXSI (xAI)',
+    accesses: [
+      ...sizes('X Subscription', {
+        reach: { tool: 'grok' }, training: 'unknown',
+        trainingNote: 'The promise not to train covers the API only. Grok has an "Improve the model" setting, but no page says whether it applies to Grok Build.',
+        models: ['grok-4.7'],
+        sources: ['https://grok.com/pricing', 'https://docs.grok.com/x-subscription/pricing', 'https://docs.grok.com/build/cli/reference'],
+        notes: ['Models from other labs in Grok Build are billed apart.'],
+      }, [
+        ['x-plus', 'Plus', '$8/month', 240],
+        ['x-premium', 'Premium', '$30/month', 960],
+        ['x-super', 'Super', '$100/month', 3600],
+        ['x-ultra', 'Ultra', '$200/month', 12_000],
+      ]),
+      {
+        id: 'xai-api', label: 'xAI API', kind: 'api', price: 'pay per use', reach: openCode('xai'),
+        capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: ['grok-4.7'],
+        sources: ['https://docs.grok.com/developers/pricing', 'https://docs.grok.com/developers/faq/security'],
+      },
+    ],
+  },
+  {
+    id: 'meta',
+    label: 'Meta',
+    accesses: [
+      {
+        id: 'meta-api', label: 'Meta Model API', kind: 'api', price: 'pay per use', reach: openCode('meta'),
+        capacity: null, training: 'no', trainingNote: API_NO_TRAINING, models: ['muse-wonder-1.0', 'muse-ember-1.1'],
+        sources: ['https://dev.meta.ai/docs/pricing-rate-limits'],
+      },
+    ],
+  },
+  {
+    id: 'xiaomi',
+    label: 'Xiaomi',
+    accesses: [
+      ...sizes('MiMo Token Plan', {
+        reach: openCode('xiaomi-token-plan-sgp'), training: 'unknown', trainingNote: UNKNOWN, models: MIMO, fixedEffort: MIMO,
+        sources: ['https://mimo.mi.com/platform/docs/pricing/token-plan'],
+        notes: ['For a plan hosted in Europe, the OpenCode provider is `xiaomi-token-plan-ams`.'],
+      }, [
+        ['mimo-lite', 'Lite', '$6/month', 120],
+        ['mimo-standard', 'Standard', '$16/month', 320],
+        ['mimo-pro', 'Pro', '$50/month', 1100],
+        ['mimo-max', 'Max', '$100/month', 2380],
+      ]),
+      {
+        id: 'xiaomi-api', label: 'Xiaomi MiMo API', kind: 'api', price: 'pay per use', reach: openCode('xiaomi'),
+        capacity: null, training: 'unknown', trainingNote: UNKNOWN, models: MIMO, fixedEffort: MIMO,
+        sources: ['https://mimo.mi.com/docs/en-US/terms/privacy-policy', 'https://vercel.com/ai-gateway/models'],
+      },
+    ],
+  },
+  {
+    id: 'stepfun',
+    label: 'StepFun',
+    accesses: [
+      ...sizes('Step Plan', {
+        reach: openCode('stepfun-ai-step-plan'), training: 'unknown', trainingNote: UNKNOWN,
+        models: ['step-5', 'deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash' },
+        // DeepSeek can use at most a tenth of the plan.
+        rates: { 'deepseek-flash': 10 },
+        confidence: 'medium', sources: ['https://platform.stepfun.ai/docs/en/step-plan/overview'],
+        notes: ['Credits last half as long at peak hours.'],
+      }, [
+        ['step-plus', 'Plus', '$13.99/month', 4570],
+        ['step-pro', 'Pro', '$29/month', 22_860],
+        ['step-max', 'Max', '$59/month', 57_100],
+      ]),
+      {
+        id: 'stepfun-api', label: 'StepFun API', kind: 'api', price: 'pay per use', reach: openCode('stepfun-ai'),
+        capacity: null, training: 'unknown', trainingNote: UNKNOWN, models: ['step-5'],
+        sources: ['https://platform.stepfun.ai/docs/en/guides/pricing/details'],
+      },
+    ],
+  },
+  {
+    id: 'subq',
+    label: 'SubQ',
+    accesses: [
+      ...sizes('SubQ', {
+        reach: openCode('subq'), training: 'unknown', trainingNote: 'Data is deleted within 60 days, but no page says whether it trains models.',
+        models: ['subq-savant-1.5'], sources: SUBQ_PLANS,
+      }, [
+        ['subq-scout', 'Scout', '$20/month', 600],
+        ['subq-explorer', 'Explorer', '$50/month', 3000],
+        ['subq-adventurer', 'Adventurer', '$100/month', 7500],
+      ]),
+      {
+        id: 'subq-api', label: 'SubQ API', kind: 'api', price: 'pay per use', reach: openCode('subq'),
+        capacity: null, training: 'unknown', trainingNote: 'Data is deleted within 60 days, but no page says whether it trains models.',
+        models: ['subq-savant-1.5'], sources: SUBQ_PLANS,
+      },
+    ],
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    gateway: true,
+    accesses: [
+      {
+        id: 'openrouter', label: 'OpenRouter', kind: 'api', price: 'pay per use', reach: openCode('openrouter'),
+        capacity: null, training: 'opt-out', trainingNote: 'Some hosts train on your data. Exclude them in the privacy settings of your account.',
+        models: Object.keys(OPENROUTER_IDS), nativeIds: OPENROUTER_IDS, fixedEffort: [...MIMO, 'ergo-1.0'],
+        sources: ['https://openrouter.ai/pricing', 'https://openrouter.ai/docs/guides/privacy/provider-logging', 'https://openrouter.ai/models'],
+        notes: ['List prices, plus 5.5% when you buy credits.'],
+      },
+    ],
+  },
+  {
+    id: 'vercel',
+    label: 'Vercel AI Gateway',
+    gateway: true,
+    accesses: [
+      ...sizes('Vercel', {
+        reach: openCode('vercel'), training: 'no', trainingNote: 'Token Pass keeps no data and does not train on it. Your team settings apply when another provider takes over.',
+        models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'ergo-1.0', 'deepseek-flash'], nativeIds: VERCEL_IDS,
+        rates: { 'glm-5.3': 0.25, 'glm-5.4': 0.33, 'deepseek-flash': 0.5 },
+        sources: ['https://vercel.com/docs/ai-gateway/token-pass'],
+      }, [
+        ['vercel-pass', 'Token Pass', '$5/month', 500],
+        ['vercel-pass-plus', 'Token Pass Plus', '$20/month', 1000],
+      ]),
+      {
+        id: 'vercel-gateway', label: 'Vercel AI Gateway', kind: 'api', price: 'pay per use', reach: openCode('vercel'),
+        capacity: null, training: 'opt-out', trainingNote: 'Some hosts may train on your data. Turn that off in the settings of AI Gateway.',
+        models: Object.keys(VERCEL_IDS), nativeIds: VERCEL_IDS,
+        sources: ['https://vercel.com/docs/ai-gateway/pricing', 'https://vercel.com/ai-gateway/models'],
+      },
+    ],
+  },
+  {
+    id: 'ollama-cloud',
+    label: 'Ollama Cloud',
+    gateway: true,
+    accesses: sizes('Ollama Cloud', {
+      reach: openCode('ollama-cloud'), training: 'no', trainingNote: 'Ollama keeps no prompt or answer and never trains on them.',
+      models: [...GLM, ...KIMI, 'minimax-m3.1-flash', 'hy4', ...MIMO, 'ergo-1.0', 'deepseek-flash'],
+      nativeIds: { 'ergo-1.0': 'ergo', 'deepseek-flash': 'deepseek-v4.1-flash' }, fixedEffort: MIMO,
+      sources: ['https://ollama.com/pricing', 'https://docs.ollama.com/cloud'],
+    }, [
+      ['ollama-pro', 'Pro', '$20/month', 1200],
+      ['ollama-max', 'Max', '$100/month', 6000],
+    ]),
+  },
+  {
+    id: 'kilo',
+    label: 'Kilo',
+    gateway: true,
+    accesses: sizes('Kilo Pass', {
+      reach: openCode('kilo'), training: 'unknown', trainingNote: UNKNOWN,
+      // Kilo cannot set the effort that Sluice needs for these two.
+      models: Object.keys(OPENROUTER_IDS).filter((id) => id !== 'mistral-large-4-0'), nativeIds: OPENROUTER_IDS, fixedEffort: ['ergo-1.0'],
+      sources: ['https://kilo.ai/pricing', 'https://kilo.ai/docs/getting-started/kilo-pass'],
+      notes: ['Credits at list prices. Bonus credits depend on how long you stay subscribed, so they are not counted.'],
+    }, [
+      ['kilo-starter', 'Starter', '$19/month', 380],
+      ['kilo-pro', 'Pro', '$49/month', 980],
+      ['kilo-expert', 'Expert', '$199/month', 3980],
+    ]),
+  },
+  {
+    id: 'synthetic',
+    label: 'Synthetic',
+    gateway: true,
+    accesses: sizes('Synthetic', {
+      reach: openCode('synthetic'), training: 'no', trainingNote: 'Synthetic and its partners do not train on prompts or answers.',
+      models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'ergo-1.0', 'deepseek-flash'],
+      nativeIds: {
+        'glm-5.3': 'hf:zai-org/GLM-5.3', 'glm-5.3-flash': 'hf:zai-org/GLM-5.3-Flash', 'kimi-k3.1-pro': 'hf:moonshotai/Kimi-K3.1-Pro',
+        'ergo-1.0': 'hf:Amazon-FMR/Ergo', 'deepseek-flash': 'hf:deepseek-ai/DeepSeek-V4.1-Flash-1214',
+      },
+      confidence: 'medium', sources: ['https://synthetic.new/pricing', 'https://synthetic.new/policies/privacy'],
+      notes: ['These models are limited to a 512K context here.'],
+    }, [
+      ['synthetic-go', 'Go', '$9/month', 270],
+      ['synthetic-standard', 'Standard', '$30/month', 900],
+      ['synthetic-big', 'Big', '$90/month', 2700],
+      ['synthetic-bigger', 'Bigger', '$300/month', 9000],
+    ]),
+  },
+  {
+    id: 'hyper',
+    label: 'Charm Hyper',
+    gateway: true,
+    accesses: sizes('Charm Hyper', {
+      reach: openCode('hyper'), training: 'unknown', trainingNote: UNKNOWN,
+      models: [...GLM, 'kimi-k3.1-pro', 'qwen4-max', 'ergo-1.0', 'deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-1214' },
+      confidence: 'medium', sources: ['https://hyper.charm.land'],
+    }, [
+      ['hyper-diet', 'Diet', '$10/month', 780],
+      ['hyper-classic', 'Classic', '$20/month', 1080],
+      ['hyper-energy', 'Energy', '$50/month', 1740],
+      ['hyper-nitro', 'Nitro', '$100/month', 3000],
+      ['hyper-animal', 'Animal', '$200/month', 5200],
+    ]),
+  },
+  {
+    id: 'nanogpt',
+    label: 'NanoGPT',
+    gateway: true,
+    accesses: sizes('NanoGPT', {
+      reach: openCode('nano-gpt'), training: 'unknown', trainingNote: 'Prompts are not logged by default, but no page says whether the hosts train on them.',
+      models: NANOGPT, nativeIds: OPENROUTER_IDS, confidence: 'medium',
+      sources: ['https://nano-gpt.com/subscription', 'https://nano-gpt.com/privacy', 'https://docs.nano-gpt.com/integrations/opencode'],
+      notes: ['At most 60 million input tokens a week. Models outside this list are billed apart.'],
+    }, [['nanogpt-pro', 'Pro', '$12/month', 360]]),
+  },
+  {
+    id: 'kiro',
+    label: 'Kiro',
+    accesses: sizes('Kiro', {
+      reach: { tool: 'kiro' }, training: 'opt-out', trainingNote: 'May be used to improve the service unless you opt out in the Kiro settings.',
+      models: ['claude-opus-5-5', 'claude-sonnet-5-5'], nativeIds: { 'claude-opus-5-5': 'claude-opus-5.5', 'claude-sonnet-5-5': 'claude-sonnet-5.5' },
+      // Published credit multipliers: 2.0 for Opus, 1.3 for Sonnet.
+      rates: { 'claude-opus-5-5': 0.78 },
+      confidence: 'medium',
+      sources: ['https://kiro.dev/pricing/', 'https://kiro.dev/docs/models/', 'https://kiro.dev/docs/cli/headless/', 'https://kiro.dev/docs/privacy-and-security/data-protection/', 'https://dev.classmethod.jp/en/articles/kiro-claude-sonnet-5-5-ga-model-list/'],
+      notes: ['Kiro also includes newer models, but no public page gives their command-line IDs. Run `kiro-cli chat --list-models` and add the one you want as a custom model.'],
+    }, [
+      ['kiro-pro', 'Pro', '$20/month', 600],
+      ['kiro-pro-plus', 'Pro+', '$40/month', 1200],
+      ['kiro-pro-max', 'Pro Max', '$100/month', 3000],
+      ['kiro-power', 'Power', '$200/month', 6000],
+    ]),
+  },
+  {
+    id: 'factory',
+    label: 'Factory',
+    gateway: true,
+    accesses: sizes('Factory Droid', {
+      reach: { tool: 'droid' }, training: 'unknown', trainingNote: UNKNOWN,
+      models: DROID, nativeIds: { 'claude-fable-5-2': 'claude-fable-5.2', 'mistral-large-4-0': 'mistral-large-4', 'deepseek-flash': 'deepseek-v4.1-flash-1214' },
+      sources: ['https://factory.com/pricing', 'https://docs.factory.com/models', 'https://docs.factory.com/droid-exec/overview'],
+    }, [
+      ['droid-pro', 'Pro', '$20/month', 600],
+      ['droid-plus', 'Plus', '$100/month', 3000],
+      ['droid-max', 'Max', '$200/month', 6000],
+    ]),
+  },
+  {
+    id: 'amp',
+    label: 'Amp',
+    gateway: true,
+    accesses: sizes('Amp', {
+      reach: { tool: 'amp' }, training: 'no', trainingNote: 'Amp and its providers do not train on your data unless you opt in.',
+      models: Object.keys(AMP_IDS), nativeIds: AMP_IDS,
+      sources: ['https://ampcode.com/pricing', 'https://ampcode.com/models', 'https://ampcode.com/security', 'https://ampcode.com/docs/markdown/cli/execute-mode'],
+    }, [
+      ['amp-megawatt', 'Megawatt', '$20/month', 400],
+      ['amp-megawatt-50', 'Megawatt 50', '$50/month', 1000],
+      ['amp-megawatt-100', 'Megawatt 100', '$100/month', 2000],
+      ['amp-gigawatt', 'Gigawatt', '$200/month', 4000],
+    ]),
   },
   {
     id: 'local',
     label: 'Local models',
     accesses: [
       {
-        id: 'local-muse-glimmer', label: 'Local Muse Glimmer 1.5 (Ollama)', kind: 'local',
+        id: 'local-muse-glimmer', label: 'Local Muse Glimmer 1.5 (Ollama)', kind: 'local', common: true,
         reach: OLLAMA,
         price: 'your hardware', capacity: null, pool: 'local', training: 'no', trainingNote: LOCAL,
         models: ['muse-glimmer-1.5:30b'], sources: ['https://ollama.com/library/muse-glimmer-1.5'],
         notes: ['Needs about 19 GB of memory, plus context.'],
       },
       {
-        id: 'local-qwen4', label: 'Local Qwen4 (Ollama)', kind: 'local', price: 'your hardware',
+        id: 'local-qwen4', label: 'Local Qwen4 (Ollama)', kind: 'local', common: true, price: 'your hardware',
         reach: OLLAMA,
         capacity: null, pool: 'local', training: 'no', trainingNote: LOCAL, models: ['qwen4:35b-a3b'],
         sources: ['https://ollama.com/library/qwen4'], notes: ['Needs about 37 GB of memory, plus context.'],
       },
       {
-        id: 'local-qwen3.8', label: 'Local Qwen3.8 (Ollama)', kind: 'local', price: 'your hardware',
+        id: 'local-qwen3.8', label: 'Local Qwen3.8 (Ollama)', kind: 'local', common: true, price: 'your hardware',
         reach: OLLAMA,
         capacity: null, pool: 'local', training: 'no', trainingNote: LOCAL, models: ['qwen3.8:27b'],
         sources: ['https://ollama.com/library/qwen3.8'], notes: ['Needs about 19 GB of memory, plus context.'],

@@ -10,9 +10,14 @@ interface Host {
   via: string
   effortOption?: string
   ready: Ready
+  /** One prompt from a shell, without an interface. `<model>`, `<effort>` and `<brief>` stand for the values. */
+  command?: string
+  /** What its documentation adds to that command so that it can edit files without asking. */
+  unattended?: string
 }
 
 interface Tool extends Host {
+  command: string
   /** Harness whose own sessions and subagents are this tool. */
   native?: Host & { harness: HarnessId }
   /** Provider instance in T3 Code. Absent when T3 Code cannot choose the model there. */
@@ -23,6 +28,8 @@ interface Tool extends Host {
 const TOOLS: Record<ToolId, Tool> = {
   claude: {
     via: 'Claude Code CLI',
+    command: 'claude -p --model <model> --effort <effort> "<brief>"',
+    unattended: '--permission-mode acceptEdits',
     effortOption: 'effort',
     ready: {
       plan: 'Claude Code installed and signed in (`claude -p`).',
@@ -46,6 +53,8 @@ const TOOLS: Record<ToolId, Tool> = {
   },
   codex: {
     via: 'Codex CLI',
+    command: 'codex exec -m <model> --effort <effort> "<brief>"',
+    unattended: '--sandbox workspace-write',
     effortOption: 'effort',
     ready: {
       plan: 'Codex CLI installed and signed in (`codex exec`).',
@@ -63,6 +72,8 @@ const TOOLS: Record<ToolId, Tool> = {
   },
   antigravity: {
     via: 'Antigravity CLI',
+    command: 'agy --model <model> --effort <effort> -p "<brief>"',
+    unattended: '--mode accept-edits',
     effortOption: 'effort',
     ready: { plan: 'Antigravity CLI installed and signed in (`agy -p`). Test it once from a subprocess first.' },
     native: { harness: 'antigravity', via: 'Antigravity subagent', ready: { plan: 'Antigravity signed in with this plan.' } },
@@ -74,9 +85,16 @@ const TOOLS: Record<ToolId, Tool> = {
     },
   },
   // T3 Code exposes Copilot as a single "default" model, so a given model needs the CLI.
-  copilot: { via: 'Copilot CLI', ready: { plan: 'GitHub Copilot CLI installed and signed in (`copilot -p`).' } },
+  copilot: {
+    via: 'Copilot CLI',
+    command: 'copilot --model <model> --reasoning-effort <effort> -p "<brief>"',
+    unattended: '--allow-all-tools',
+    ready: { plan: 'GitHub Copilot CLI installed and signed in (`copilot -p`).' },
+  },
   vibe: {
     via: 'Mistral Vibe CLI',
+    command: 'vibe --model <model> --thinking <effort> -p "<brief>"',
+    unattended: '--approval-policy accept-edits',
     ready: { plan: 'Mistral Vibe CLI installed and signed in.' },
     t3: {
       instance: 'acpRegistry_mistral_vibe',
@@ -85,12 +103,41 @@ const TOOLS: Record<ToolId, Tool> = {
       ready: { plan: 'Mistral Vibe enabled in T3 Code and signed in.' },
     },
   },
+  grok: {
+    via: 'Grok Build CLI',
+    command: 'grok -m <model> --effort <effort> -p "<brief>"',
+    unattended: '--always-approve',
+    ready: { plan: 'Grok Build CLI installed and signed in with this subscription (`grok -p`).' },
+  },
+  kiro: {
+    via: 'Kiro CLI',
+    command: 'kiro-cli chat --no-interactive --model <model> --effort <effort> "<brief>"',
+    unattended: '--trust-all-tools',
+    ready: { plan: 'Kiro CLI installed and signed in with this plan (`kiro-cli chat --no-interactive`).' },
+  },
+  droid: {
+    via: 'Droid CLI',
+    command: 'droid exec -m <model> -r <effort> "<brief>"',
+    unattended: '--auto medium',
+    ready: { plan: 'Factory Droid CLI installed and signed in with this plan (`droid exec`).' },
+  },
+  amp: {
+    via: 'Amp CLI',
+    command: 'amp --model <model> --effort <effort> -x "<brief>"',
+    ready: { plan: 'Amp CLI installed and signed in with this plan (`amp -x`).' },
+  },
 }
 
-const rule = (dispatch: DispatchRule['dispatch'], { via, effortOption, ready }: Host, metered: boolean, extra: Partial<DispatchRule> = {}): DispatchRule => ({
+const rule = (
+  dispatch: DispatchRule['dispatch'],
+  { via, effortOption, ready, command, unattended }: Host,
+  metered: boolean,
+  extra: Partial<DispatchRule> = {},
+): DispatchRule => ({
   dispatch,
   via,
   ...(effortOption ? { effortOption } : {}),
+  ...(dispatch === 'external-cli' && command ? { command, ...(unattended ? { unattended } : {}) } : {}),
   requirement: (metered && ready.api) || ready.plan,
   ...extra,
 })
@@ -129,7 +176,11 @@ function throughOpenCode({ reach, kind }: AccessSpec, harness: HarnessId): Dispa
   }
   return rule(
     'external-cli',
-    host('OpenCode CLI', 'OpenCode installed, with this provider connected (`opencode run`).', 'OpenCode installed and Ollama running with the model pulled.'),
+    {
+      ...host('OpenCode CLI', 'OpenCode installed, with this provider connected (`opencode run`).', 'OpenCode installed and Ollama running with the model pulled.'),
+      command: 'opencode run -m <model>#<effort> "<brief>"',
+      unattended: '--auto',
+    },
     false,
     ids,
   )

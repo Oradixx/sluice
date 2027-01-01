@@ -20,7 +20,7 @@ const tableRows = (markdown: string) => markdown.split('\n').filter((l) => l.sta
 describe('instructions', () => {
   it('sit between exactly one pair of markers', () => {
     for (const { instructions } of everyExport) {
-      expect(instructions.content.startsWith('<!-- sluice:start v1 catalog=2026-12-22 -->\n')).toBe(true)
+      expect(instructions.content.startsWith('<!-- sluice:start v1 catalog=2027-01-01 -->\n')).toBe(true)
       expect(instructions.content.trimEnd().endsWith('<!-- sluice:end -->')).toBe(true)
       expect(instructions.content.match(/<!-- sluice:/g)).toHaveLength(2)
     }
@@ -177,7 +177,7 @@ describe('JSON', () => {
   it('is portable and agrees with the plan', () => {
     const plan = optimize(select({ harness: 't3-code' }))
     const data = JSON.parse(buildExportArtifacts(plan).json.content)
-    expect(data).toMatchObject({ schemaVersion: 1, catalogDate: '2026-12-22', status: 'ready', harness: { id: 't3-code' } })
+    expect(data).toMatchObject({ schemaVersion: 1, catalogDate: '2027-01-01', status: 'ready', harness: { id: 't3-code' } })
     expect(data.roles.map((r: { role: string; primary: { model: string } }) => [r.role, r.primary.model])).toEqual(
       plan.assignments.map((a) => [a.role, a.primary.modelId]),
     )

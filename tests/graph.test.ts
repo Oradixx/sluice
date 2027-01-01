@@ -63,7 +63,7 @@ describe('layout', () => {
     expect(state('role:coding', [])).toBe('uncovered')
     expect(state('reviewer:coding', ['claude-max'])).toBe('same-family')
     expect(state('fallback:coding', ['claude-max'])).toBe('assigned') // Another Claude model, for an outage.
-    expect(state('fallback:coding', ['opencode-free'])).toBe('none')
+    expect(state('fallback:coding', ['deepseek-api'])).toBe('none')
   })
 })
 

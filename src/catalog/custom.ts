@@ -47,6 +47,8 @@ export function customAccess(c: CustomModelSpec): AccessSpec {
     id,
     providerId: 'custom',
     label: 'Custom model',
+    plan: 'Custom model',
+    tier: '',
     kind: c.kind,
     reach: {},
     price: c.kind === 'api' ? 'pay per use' : c.kind === 'local' ? 'your hardware' : c.kind,
@@ -54,7 +56,7 @@ export function customAccess(c: CustomModelSpec): AccessSpec {
     pool: c.kind === 'local' ? 'local' : id,
     trainsOnData: c.kind === 'local' ? 'no' : c.trainsOnData,
     trainingNote: 'Declared by the user.',
-    models: [accessEntry(id, customPricing(c), c.kind, c.id)],
+    models: [{ ...accessEntry(id, customPricing(c), c.kind, c.id), fixedEffort: true }],
     evidence: { confidence: 'low', asOf: CATALOG_DATE, sources: [], note: 'Entered by the user.' },
   }
 }

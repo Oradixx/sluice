@@ -1,4 +1,4 @@
-import { ACCESS_BY_ID, CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
+import { ACCESS_BY_ID, CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, FAMILIES, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
 import type {
   Assignment,
   DiagnosticWarning,
@@ -18,11 +18,7 @@ import { hardExclusions } from './eligibility.ts'
 import { modelLabel, poolLabel, routeLabel } from './explain.ts'
 import { onOwnAccounts, sharedSignIns } from './signIn.ts'
 
-const FAMILY_LABEL: Record<Family, string> = {
-  anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', mistral: 'Mistral',
-  deepseek: 'DeepSeek', qwen: 'Qwen', meta: 'Meta', other: 'Other',
-}
-export const familyLabel = (family: Family): string => FAMILY_LABEL[family]
+export const familyLabel = (family: Family): string => FAMILIES[family].label
 
 const FILTER_LABEL: Record<ExclusionReason['kind'], string> = {
   budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
