@@ -216,7 +216,7 @@ function measure() {
 
 const base = {
   v: 1, goal: 'all-round', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro'], trainingOptOutIds: [], customModels: [], harness: 'claude-code',
-  privacy: 'standard', budget: 'balanced', pinnedRoutes: {}, localContextTokens: 65536, requireIndependentReview: true, maxConcurrentAgents: 3, allowPaidFallback: false,
+  budget: 'balanced', pinnedRoutes: {}, localContextTokens: 65536, requireIndependentReview: true, maxConcurrentAgents: 3, allowPaidFallback: false,
 }
 const rated = (n) => ({ reasoning: n, coding: n, agentic: n, design: n, writing: n, research: n, speed: n })
 const long = (family, n) => ({ id: `acme-corporation/${family}-super-long-custom-model-identifier-with-eighty-characters:v${n}`.slice(0, 80), family, kind: 'api', contextTokens: 200000, capabilities: rated(5), trainsOnData: 'unknown' })
@@ -232,7 +232,7 @@ const SEVEN = {
 }
 const MANY = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'mistral-api', 'deepseek-api', 'local-muse-glimmer', 'local-qwen4'], pinnedRoutes: { writing: 'mistral-api/mistral-large-4-0', mechanical: 'deepseek-api/deepseek-flash', research: 'google-ai-pro/gemini-4-carbon' } }
 const OUTAGE = { ...base, harness: 't3-code', accessIds: ['claude-max', 'local-muse-glimmer'], requireIndependentReview: false }
-const DRAFT = { ...base, privacy: 'no-training' }
+const DRAFT = { ...base, accessIds: ['claude-pro'] }
 const EMPTY = { ...base, accessIds: [] }
 
 const press = (label) => `(()=>{const all=[...document.querySelectorAll('button')].filter(b=>b.checkVisibility());const b=all.find(b=>(b.getAttribute('aria-label')??b.textContent).trim()===${JSON.stringify(label)})??all.find(b=>(b.getAttribute('aria-label')??b.textContent).trim().startsWith(${JSON.stringify(label)}));if(!b)throw Error('No button '+${JSON.stringify(label)});b.click()})()`
@@ -267,10 +267,12 @@ const checkJump = `(()=>{
   if (document.querySelector('footer .review-jump') || !document.querySelector('footer .hint')) throw Error('Shortcut still showing')
 })()`
 const START = null
+const owned = (...labels) => labels.map((label) => click(`[aria-label="${label}"]`))
 const cases = [
   ['1440x900', 'start-day', START, []],
   ['1440x900', 'start-uv', START, [], 'uv'],
-  ['1440x900', 'start-owned', START, ['chatgpt-plus', 'claude-pro', 'copilot-pro-plus'].map((a) => click(`[aria-describedby="models-${a}"]`))],
+  ['1440x900', 'start-owned', START, owned('ChatGPT Plus', 'Claude Pro', 'GitHub Copilot Pro+')],
+  ['1440x900', 'start-local', START, [press('Local only')]],
   ['1440x900', 'workspace-day', base, [`(()=>{
     if (document.querySelector('footer .review-jump') || !document.querySelector('footer .hint')) throw Error('Expected the hint when reviews fit')
   })()`]],
@@ -289,7 +291,7 @@ const cases = [
   ['1440x900', 'matrix-next', base, [press('Reviews'), click('.matrix .alternate')]],
   ['1024x768', 'matrix', base, [press('Reviews')]],
   ['390x844', 'matrix-long', LONG, [press('Reviews')], 'uv'],
-  ['390x844', 'matrix-blocked', { ...base, accessIds: ['local-qwen4', 'chatgpt-plus'], privacy: 'local-only' }, [press('Reviews')]],
+  ['390x844', 'matrix-blocked', { ...base, accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' }, [press('Reviews')]],
   ['1440x900', 'export-ready', base, [press('Export')]],
   ['1440x900', 'export-draft', DRAFT, [press('Export')]],
   ['1440x900', 'long-names', LONG, []],
@@ -305,6 +307,8 @@ const cases = [
   ['1280x800', 'simulation', base, [gate('Research'), ...steps(3)]],
   ['1280x800', 'long-names', LONG, []],
   ['1024x768', 'start', START, []],
+  ['1024x768', 'start-local', START, [press('Local only')]],
+  ['768x1024', 'start-owned', START, owned('Claude Pro', 'ChatGPT Plus')],
   ['1024x768', 'workspace', base, []],
   ['1024x768', 'review-jump', base, [jumpToReviews, checkJump]],
   ['844x390', 'review-jump-short', base, [press('Simulate a task'), jumpToReviews, checkJump]],
@@ -333,6 +337,7 @@ const cases = [
   ['834x1112', 'workspace', base, []],
   ...['390x844', '360x800'].flatMap((size) => [
     [size, 'start', START, []],
+    [size, 'start-owned', START, owned('Claude Pro', 'Anthropic API')],
     [size, 'start-uv', START, [], 'uv'],
     [size, 'workspace', base, []],
     [size, 'workspace-uv', base, [], 'uv'],

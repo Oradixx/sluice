@@ -58,7 +58,10 @@ Below 768px, views move to the bottom, and panels and the inspector become botto
 The river runs from top to bottom: the orchestrator, seven specialists on two staggered tiers, then a row of review basins. **Specialists never move.** Their order is always Design & UI, Standard coding, Complex coding, Architecture, Writing, Research, Mechanical. Changing a setting changes the dye, the gate and the reviewer, so two plans compare at a glance. Adjacent specialists of one family share a review basin. When the family appears again, it gets another basin. Basins and their inlets follow the same left-to-right order as the authors, so review canals never cross. Up to four basins have captions beside them. Larger groups put captions underneath. Basin length follows effort.
 
 - **Direct work** is a spillway on the left of the orchestrator, with its own gate and backup. Its review canal only appears while a simulation uses it: it passes below the Direct work label, then runs down the empty left edge.
-- **Gates** stand at the entrance of each author basin. Closing one opens the simulator with Primary unavailable. It picks a matching sample, or sets the type of work when the user typed a task, and keeps the other scenario flags. Only a run launched from a gate names that role and its unavailable primary on the first step. Show the selected backup there if one exists, before it takes over.
+- **Gates** stand at the entrance of each author basin. A plate slides in a slot carved across the canal, between two stone piers. Open, it waits on the free bank with its handle out. Shut, it spans the water, which stops against it. The plate is ink, and turns alert when the simulated task finds it shut.
+- **Before the click**, hovering or focusing a gate nudges the plate, says who would take over and dots the way around. The same words describe the button to screen readers. Keep them in `playback.ts`, next to the state of the gate.
+- **An outage is never local.** When a route or a quota fails, every gate that depends on it shuts, and its basin says why. Only the gate of the simulated task turns alert.
+- **Closing a gate** opens the simulator with Primary unavailable. It picks a matching sample, or sets the type of work when the user typed a task, and keeps the other scenario flags. Only a run launched from a gate names that role and its unavailable primary on the first step. Show the selected backup there if one exists, before it takes over.
 - **Backup loops** leave upstream of the gate, go around the author basin and rejoin below it. The loop stays dry around a small basin in the backup's dye until a fallback runs. The Backups switch hides every loop except the active one.
 - **A simulation** drains every canal outside the traced task. Text never fades: inactive names move from ink to ink2, which stays above 4.5:1. The drained primary says why, and the backup that takes over says Active fallback. Direct work and cross-family backups use the nearest basin for the actual author family. Dry drains that would cross that path stop before the bend or the exit from the shared rail until the simulation ends.
 - **Excluded roles** keep their carved, dry lane, with a shut gate and "No route".
@@ -79,7 +82,9 @@ The buttons wrap naturally. `useReviewScene.ts` measures their focus rings and p
 
 ## Start and Export
 
-Start writes the product name as one canal. Each owned family adds its dye to the stream. Export ends in one outlet: open when the bundle is deployable, shut with water held back while a critical warning remains. A draft stays downloadable, with each remedy one click away above the files. The instruction to turn training off in the provider's settings always comes before the buttons that confirm it.
+Start asks for access first, the only question without a default answer. The tiers of one plan share a row, and the well of each tier fills with the dyes it brings. The full list of models is in a tooltip, or under the checked tier on touch screens. Every goal explains itself before the click. The bar at the bottom names who leads, codes, researches and reviews, or gives the first blocking reason. Leaving Start by any tab applies the choices, with Undo.
+
+Start writes the product name as one canal. Each owned family adds its dye to the stream and sends a surge through it. The current then drifts while the name is in sight, and rests 20 seconds after the last pointer move. Export ends in one outlet with a gate of two plates: open when the bundle is deployable, shut with water held back while a critical warning remains. A draft stays downloadable, with each remedy one click away above the files. The instruction to turn training off in the provider's settings always comes before the boxes that confirm it, in Limits.
 
 ## Rendering
 
@@ -95,7 +100,8 @@ Start writes the product name as one canal. Each owned family adds its dye to th
 Real buttons and SVG paths lie over the relief in the same coordinates. The relief is decorative and hidden from assistive technology.
 
 - WebGL2 with the default power preference, then Canvas2D, then SVG. A lost context falls back to Canvas2D until the browser restores it.
-- The distance field is computed once per layout. Frames run only while dye settles, a layout changes, a simulation plays or the pointer crosses water. Then rendering stops. Hidden tabs and hidden views never draw.
+- Water runs faster in the middle of a canal than along its banks, so dyes meet in tongues. Ripples come from one small tile of waves that stores slope and curvature. Curvature tells where light gathers on the bed. Turn the tile against the canals, or it repeats along the straight ones. The current is smoothed where canals cross, or a seam shows.
+- The distance field is computed once per layout. Frames run only while dye settles, a layout changes, a simulation plays, the pointer crosses water or Start drifts. Then rendering stops. Hidden tabs, hidden views and a name scrolled out of sight never draw. Nothing draws more than about 60 times a second.
 - Slow frames lower the resolution before they slow the interface.
 - Reduced motion, including a change while the page is open, draws still frames without caustics, ripples or transitions.
 

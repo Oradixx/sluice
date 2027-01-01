@@ -67,11 +67,13 @@ type Props = {
   light: Light
   /** Keeps the water moving. Otherwise it settles, then rendering stops. */
   live?: boolean
+  /** Keeps a slow current while somebody is around. */
+  drift?: boolean
   paused?: boolean
   className?: string
 }
 /** The carved table under a view. Decorative: controls and text live in the layers above. */
-export function HydraulicCanvas({ scene, light, live = false, paused = false, className = '' }: Props) {
+export function HydraulicCanvas({ scene, light, live = false, drift = false, paused = false, className = '' }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const relief = useRef<Relief>(undefined)
   const [renderer, setRenderer] = useState<Renderer>()
@@ -88,8 +90,8 @@ export function HydraulicCanvas({ scene, light, live = false, paused = false, cl
     }
   }, [shown])
   useEffect(() => {
-    if (scene.width > 0 && scene.height > 0) relief.current?.set(scene, { live, uv: light === 'uv', paused })
-  }, [shown, scene, light, live, paused])
+    if (scene.width > 0 && scene.height > 0) relief.current?.set(scene, { live, drift, uv: light === 'uv', paused })
+  }, [shown, scene, light, live, drift, paused])
   return (
     <div ref={host} className={'relief ' + className} data-renderer={renderer} aria-hidden="true">
       {renderer === 'svg' && <SvgRelief {...scene} />}

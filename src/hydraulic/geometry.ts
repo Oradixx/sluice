@@ -59,6 +59,11 @@ const EFFORT_LENGTH: Record<Effort, number> = { low: 12, medium: 34, high: 58, m
 /** Until a caption has been measured. */
 const GUESS = 96
 
+/** A plate across a canal of half-width `r`. Open, it waits in its slot on the `side` of the canal that is free. */
+export type Gate = { x: number; y: number; r: number; side: 'right' | 'down' | 'up' }
+/** How far the plate and its handle reach past the axis of the canal when the gate is open. */
+export const gateReach = (r: number): number => 3 * r + 17
+
 export type Caption = { x: number; y: number; width: number; align?: 'right' | 'center' }
 export type Trace = {
   role: AuthorRoleId
@@ -87,7 +92,7 @@ export type TableGeometry = {
   shapes: Shape[]
   basins: Record<string, Basin>
   captions: Record<string, Caption>
-  gates: Record<AuthorRoleId, { x: number; y: number; vertical: boolean }>
+  gates: Record<AuthorRoleId, Gate>
   /** Basin reached by each role, including any simulated diversion. */
   reviews: Partial<Record<AuthorRoleId, string>>
   /** Canonical connections, by graph edge ID. */
@@ -199,11 +204,17 @@ function carving(width: number, wide: boolean, radius: TableGeometry['radius']) 
     g.edges[id] = pts
     g.shapes.push({ kind: 'canal', id, pts: carved, r, ...(solo ? { solo } : {}) })
   }
-  return { g, basin, canal }
+  /** Carves the slot too. It stays dry: water only fills what is poured. */
+  const gate = (role: AuthorRoleId, x: number, y: number, side: Gate['side'], r = radius.canal) => {
+    g.gates[role] = { x, y, r, side }
+    const along = (n: number): Point => (side === 'right' ? [x + n, y] : [x, side === 'down' ? y + n : y - n])
+    g.shapes.push({ kind: 'canal', id: 'slot:' + role, pts: [along(-r - 4), along(gateReach(r) - 6)], r: 2.2, solo: true })
+  }
+  return { g, basin, canal, gate }
 }
 
 function layoutWide({ width, height, authorOf, effortOf, backup, heights, trace }: TableInput, widths: CaptionWidths, groups: Group[]): TableGeometry {
-  const { g, basin, canal } = carving(width, true, { canal: 6.5, bypass: 4.6 })
+  const { g, basin, canal, gate } = carving(width, true, { canal: 6.5, bypass: 4.6 })
   const lane = widths.lane!
   const xOf = (i: number) => 90 + lane * i
   const cx = xOf(3) - 4
@@ -261,8 +272,9 @@ function layoutWide({ width, height, authorOf, effortOf, backup, heights, trace 
   const feed: Point[] = [[cx - 34, top], [cx - 142, top]]
   canal(delegationEdge(direct), feed, { r: 5 })
   g.feeds[direct] = feed
-  g.upstream[direct] = [[cx - 34, top], [cx - 88, top]]
-  g.gates[direct] = { x: cx - 88, y: top, vertical: false }
+  // Water stops against the plate, not under it.
+  g.upstream[direct] = [[cx - 34, top], [cx - 78, top]]
+  gate(direct, cx - 88, top, 'down', 5)
   const label = heights[workNode(direct)] ?? 18
   const labelY = Math.max(0, Math.min(top - 9, top + 12 - label))
   g.captions[workNode(direct)] = {
@@ -294,9 +306,9 @@ function layoutWide({ width, height, authorOf, effortOf, backup, heights, trace 
     const work: Point[] = [...above, [x, y]]
     canal(delegationEdge(role), work)
     g.feeds[role] = work
-    g.upstream[role] = [...above, [x, y - 40]]
+    g.upstream[role] = [...above, [x, y - 44]]
     basin(workNode(role), x, y, 20, Math.min(EFFORT_LENGTH[effortOf(role) ?? 'low'], lane - 100))
-    g.gates[role] = { x, y: y - 37, vertical: true }
+    gate(role, x, y - 33, 'right')
     g.captions[workNode(role)] = { x: x + 15, y: y + 27, width: widths.role }
     if (!backup(role)) return
     canal(
@@ -359,7 +371,7 @@ function layoutWide({ width, height, authorOf, effortOf, backup, heights, trace 
 }
 
 function layoutTall({ width, authorOf, effortOf, backup, heights, trace }: TableInput, widths: CaptionWidths, groups: Group[]): TableGeometry {
-  const { g, basin, canal } = carving(width, false, { canal: 5.6, bypass: 3.8 })
+  const { g, basin, canal, gate } = carving(width, false, { canal: 5.6, bypass: 3.8 })
   const [trunkX, workX, railX] = [30, 84, width - 24]
   const top = 38
   const heightOf = (id: string) => heights[id] ?? GUESS
@@ -383,12 +395,12 @@ function layoutTall({ width, authorOf, effortOf, backup, heights, trace }: Table
     const at = y
     const drop = direct ? Math.max(66, heightOf(id) + 6) : Math.max(76, heightOf(id) - 10)
     basin(id, workX - 2, at, 16, 8 + EFFORT_LENGTH[effortOf(role) ?? 'low'] * 0.52)
-    g.gates[role] = { x: workX - 38, y: at, vertical: false }
+    gate(role, workX - 33, at, 'up')
     g.captions[id] = { x: 152, y: at - (direct ? 10 : 28), width: widths.role }
     const branch = polyline(['M', trunkX, at - 30], ['L', trunkX, at - 26], ['C', trunkX, at - 4, trunkX + 12, at, trunkX + 28, at], ['L', workX, at])
     canal(delegationEdge(role), [[trunkX, top + 6], ...branch], { carved: branch })
     g.feeds[role] = branch
-    g.upstream[role] = [[trunkX, top + 6], ...branch.slice(0, 17)]
+    g.upstream[role] = [[trunkX, top + 6], ...branch.slice(0, 16)]
     if (backup(role)) {
       const joins = !direct || trace?.role === role
       canal(
@@ -562,7 +574,10 @@ export function layoutOutlet(width: number, height: number, r: number, gateX: nu
     width,
     height,
     k: 1,
-    shapes: [{ kind: 'canal', id: 'outlet', pts: [[-40, y], [width + 40, y]], r }],
+    shapes: [
+      { kind: 'canal', id: 'outlet', pts: [[-40, y], [width + 40, y]], r },
+      { kind: 'canal', id: 'slot', pts: [[gateX, y - 2 * r - 6], [gateX, y + 2 * r + 6]], r: 3, solo: true },
+    ],
     inks: [{ kind: 'strata', id: `outlet:${open}`, x0: -40, x1: open ? width + 40 : gateX, y, r, colors: colors.length ? colors : [CLEAR] }],
   }
 }

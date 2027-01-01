@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { MODEL_BY_ID, PRESETS } from '../src/catalog/index.ts'
+import { MODEL_BY_ID } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { LANE_ORDER, layoutGraph, roundedPath } from '../src/graph/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
-import { select } from './helpers.ts'
+import { EXAMPLES, select } from './helpers.ts'
 
 const plan = optimize(select())
 const graph = layoutGraph(plan)
@@ -69,7 +69,7 @@ describe('layout', () => {
 
 describe('simulation overlay', () => {
   it('uses only IDs that exist in the graph, for every preset, task and scenario', () => {
-    for (const p of PRESETS) {
+    for (const p of EXAMPLES) {
       const current = optimize(p.selection)
       for (const { text } of SAMPLE_TASKS) {
         for (const scenario of [{}, { primaryUnavailable: true }, { quotaExhausted: true }, { sensitiveInput: true }, { reviewRequested: true }]) {

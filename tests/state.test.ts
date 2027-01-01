@@ -93,6 +93,28 @@ describe('local storage', () => {
   })
 })
 
+describe('the privacy setting of older versions', () => {
+  const local = custom({ id: 'my/local', kind: 'local', trainsOnData: 'unknown' })
+  const cloud = custom({ id: 'my/cloud', trainsOnData: 'opt-out' })
+  const old = (privacy: string) =>
+    parseSelection({
+      ...select({ accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api', 'local-qwen4'], trainingOptOutIds: ['claude-pro'], customModels: [local, cloud] }),
+      goal: 'privacy',
+      privacy,
+    })!
+
+  it('is dropped without losing the plan', () => {
+    const s = old('standard')
+    expect(s).not.toHaveProperty('privacy')
+    expect(s).toMatchObject({ goal: 'all-round', accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api', 'local-qwen4'], customModels: [local, cloud] })
+  })
+
+  it('takes the accesses that it kept out with it', () => {
+    expect(old('no-training')).toMatchObject({ accessIds: ['claude-pro', 'openai-api', 'local-qwen4'], customModels: [local] })
+    expect(old('local-only')).toMatchObject({ accessIds: ['local-qwen4'], customModels: [local], trainingOptOutIds: [] })
+  })
+})
+
 describe('clearances stay with their owner', () => {
   it('forgets the opt-out of a removed access, so adding it back asks again', () => {
     const confirmed = select({ accessIds: ['claude-pro', 'chatgpt-plus'], trainingOptOutIds: ['chatgpt-plus'] })

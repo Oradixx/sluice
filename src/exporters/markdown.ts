@@ -54,7 +54,6 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     ]
     lines.push(
       `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}.`,
-      ...(selection.privacy === 'no-training' ? ['Keep Privacy Mode on. If it is off, stop and tell the user.'] : []),
     )
   } else if (orchestrator) {
     lines.push(
@@ -157,9 +156,9 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     const label = (id: string) => ACCESS_BY_ID.get(id)!.label
     return sharedSignIns(p).map(({ tool, accessIds, excluded, separable }) => {
       const names = accessIds.map(label)
-      const never = excluded.map((x) => ` Never use it with ${label(x.accessId)}, which ${x.why === 'training' ? 'may train on the data' : 'bills per use'}.`).join('')
+      const never = excluded.map((id) => ` Never use it with ${label(id)}, which bills per use.`).join('')
       if (separable) {
-        return `- ${[...names, ...excluded.map((x) => label(x.accessId))].join(' and ')} need separate ${tool} instances. Use the one signed in with the access named above.${never} If you cannot tell them apart, ask the user.`
+        return `- ${[...names, ...excluded.map(label)].join(' and ')} need separate ${tool} instances. Use the one signed in with the access named above.${never} If you cannot tell them apart, ask the user.`
       }
       const change = names.length > 1 ? ` Before you move between ${names.join(' and ')}, in either direction, stop and ask the user to switch it.` : ''
       return `- ${tool} holds one sign-in at a time. Start with ${names[0]}.${change}${never}`

@@ -212,7 +212,7 @@ export const HARNESSES: HarnessSpec[] = [
   },
   {
     id: 'generic',
-    label: 'Generic',
+    label: 'Another tool',
     description: 'Any agent that reads AGENTS.md. Every handoff is manual.',
     instructionFile: 'AGENTS.md',
     requiresNativeOrchestrator: false,

@@ -7,6 +7,7 @@ import {
   HARNESS_BY_ID,
   PROVIDERS,
   PRESETS,
+  ACCESSES,
   MODEL_BY_ID,
   customKey,
   dispatchRule,
@@ -16,14 +17,12 @@ import {
 } from './catalog'
 import { DISPATCH_LABEL } from './engine'
 import { directEdge } from './hydraulic/geometry'
-import { optOutsOf } from './optOuts'
 import { useFocusTrap } from './useFocusTrap'
 import type { UserSelection, CustomModelSpec } from './types'
 
 export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelection>, label: string) => void }
 export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
 
-const PRIVACY = { standard: 'Standard', 'no-training': 'No training', 'local-only': 'Local only' }
 const BUDGET = { 'free-only': 'Free only', balanced: 'Balanced', performance: 'Performance' }
 
 const presetOf = (s: UserSelection) =>
@@ -39,7 +38,7 @@ export function ConfigureChips({ s, panel, open }: { s: UserSelection; panel?: P
     ['goal', 'Goal', GOAL_BY_ID[s.goal].label],
     ['harness', 'Runs in', HARNESS_BY_ID[s.harness].label],
     ['stack', 'Stack', `${count} access${count === 1 ? '' : 'es'}`],
-    ['limits', 'Limits', `${PRIVACY[s.privacy]} privacy, ${BUDGET[s.budget].toLowerCase()} budget`],
+    ['limits', 'Limits', `${BUDGET[s.budget]} budget`],
   ]
   return (
     <div className="chipRail" role="group" aria-label="Plan settings">
@@ -119,7 +118,7 @@ export function ConfigurePanel({ panel, width, docked, close, query, search, s, 
   const [title, content] = {
     preset: ['Start from a team', <PresetPanel key="preset" s={s} update={update} />] as const,
     goal: ['What matters most?', <GoalPanel key="goal" s={s} update={update} />] as const,
-    harness: ['Where do your agents run?', <HarnessPanel key="harness" s={s} update={update} />] as const,
+    harness: ['Where will it run?', <HarnessPanel key="harness" s={s} update={update} />] as const,
     stack: ['Your stack', <StackPanel key="stack" s={s} update={update} query={query} search={search} />] as const,
     limits: ['Limits', <LimitsPanel key="limits" s={s} update={update} />] as const,
   }[panel]
@@ -170,10 +169,7 @@ function Picks({ label, name, options, value, pick }: { label: string; name: str
 }
 
 function GoalPanel({ s, update }: ConfigProps) {
-  const rank = { standard: 0, 'no-training': 1, 'local-only': 2 }
-  const suggested = { ...GOAL_BY_ID[s.goal].suggested }
-  if (suggested.privacy && rank[s.privacy] >= rank[suggested.privacy]) delete suggested.privacy
-  if (suggested.budget === s.budget) delete suggested.budget
+  const { suggested } = GOAL_BY_ID[s.goal]
   return (
     <section>
       <Picks
@@ -183,9 +179,9 @@ function GoalPanel({ s, update }: ConfigProps) {
         value={s.goal}
         pick={(o) => update({ goal: o.id as UserSelection['goal'] }, o.label)}
       />
-      {Object.keys(suggested).length > 0 && (
-        <button className="soft" onClick={() => update(suggested, 'Applied suggested constraints')}>
-          Apply suggested constraints · {Object.values(suggested).join(', ')}
+      {suggested && suggested.budget !== s.budget && (
+        <button className="soft" onClick={() => update(suggested, 'Budget updated')}>
+          Also set the budget to {BUDGET[suggested.budget]}
         </button>
       )}
     </section>
@@ -369,38 +365,14 @@ function StackPanel({ s, update, query, search }: ConfigProps & Pick<PanelProps,
 }
 
 function LimitsPanel({ s, update }: ConfigProps) {
-  const optOuts = optOutsOf(s)
+  /** Selected accesses whose provider offers a training opt-out. */
+  const optOuts = [
+    ...ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)),
+    ...s.customModels.filter((m) => m.trainsOnData === 'opt-out').map((m) => ({ id: customKey(m.id), label: m.id })),
+  ]
   return (
     <section>
       <p>Sluice never uses a route that breaks a limit.</p>
-      <label>
-        Privacy
-        <select
-          value={s.privacy}
-          onChange={(e) =>
-            update({ privacy: e.target.value as UserSelection['privacy'] }, 'Privacy updated')
-          }
-        >
-          <option value="standard">Standard</option>
-          <option value="no-training">No training</option>
-          <option value="local-only">Local only</option>
-        </select>
-      </label>
-      {s.privacy !== 'local-only' && optOuts.length > 0 && (
-        <div id="opt-outs" tabIndex={-1}>
-          <h4>Confirm training opt-out</h4>
-          {optOuts.map((a) => (
-            <label key={a.id}>
-              <input
-                type="checkbox"
-                checked={s.trainingOptOutIds.includes(a.id)}
-                onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
-              />
-              I opted out of training for {a.label}
-            </label>
-          ))}
-        </div>
-      )}
       <label>
         Budget
         <select
@@ -451,6 +423,25 @@ function LimitsPanel({ s, update }: ConfigProps) {
           ))}
         </select>
       </label>
+      {optOuts.length > 0 && (
+        <div id="opt-outs" tabIndex={-1}>
+          <h4>Sensitive data</h4>
+          <p>
+            Secrets and personal data only go to access that never trains on them. Turn training off in the
+            provider's settings first, then confirm it here.
+          </p>
+          {optOuts.map((a) => (
+            <label key={a.id}>
+              <input
+                type="checkbox"
+                checked={s.trainingOptOutIds.includes(a.id)}
+                onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
+              />
+              I opted out of training for {a.label}
+            </label>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

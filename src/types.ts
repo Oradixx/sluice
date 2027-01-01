@@ -24,8 +24,7 @@ export type AuthorRoleId =
   | 'writing'
   | 'mechanical'
 export type RoleId = AuthorRoleId | 'review'
-export type GoalId = 'all-round' | 'coding' | 'design' | 'research' | 'writing' | 'privacy' | 'budget'
-export type PrivacyMode = 'standard' | 'no-training' | 'local-only'
+export type GoalId = 'all-round' | 'coding' | 'design' | 'research' | 'writing' | 'budget'
 export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 /** How the harness can reach a route. */
 export type Dispatch = 'native' | 'external-cli' | 'manual'
@@ -143,8 +142,8 @@ export interface GoalProfile {
   /** 1–5; 0 disables the role. */
   roleImportance: Record<RoleId, number>
   effortShift: Partial<Record<RoleId, -1 | 0 | 1>>
-  /** Constraints worth offering with this goal. Start applies the privacy one; the engine never does. */
-  suggested?: { privacy?: PrivacyMode; budget?: BudgetMode }
+  /** A constraint worth offering with this goal. The engine never applies it. */
+  suggested?: { budget: BudgetMode }
 }
 
 export interface OrchestrationRole {
@@ -225,7 +224,6 @@ export interface UserSelection {
   trainingOptOutIds: string[]
   customModels: CustomModelSpec[]
   harness: HarnessId
-  privacy: PrivacyMode
   budget: BudgetMode
   /** Route IDs. Review is not pinnable. */
   pinnedRoutes: Partial<Record<AuthorRoleId, string>>
@@ -268,7 +266,6 @@ export type Reason =
   | { kind: 'good-enough'; insteadOfRouteId: string; timesCheaper: number }
 
 export type ExclusionReason =
-  | { kind: 'privacy'; policy: 'yes' | 'opt-out' | 'unknown' | 'cloud' }
   | { kind: 'budget' }
   | { kind: 'context'; have: number; need: number }
   | { kind: 'harness'; harness: HarnessId }
@@ -361,7 +358,6 @@ export type WarningCode =
   | 'PAID_PRIMARY'
   | 'SHARED_SIGN_IN'
   | 'CLOUD_SESSION'
-  | 'PREVIEW_TRAINING'
   | 'MANUAL_DISPATCH'
   | 'PIN_INELIGIBLE'
   | 'PIN_BELOW_FLOOR'

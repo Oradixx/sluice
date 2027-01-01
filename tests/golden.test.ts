@@ -4,9 +4,9 @@ import { explainReason, optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { SAMPLE_TASKS, classifyTask, simulate } from '../src/simulator/index.ts'
 import type { HarnessId, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { custom, flatRatings, select } from './helpers.ts'
+import { EXAMPLES, custom, flatRatings, select } from './helpers.ts'
 
-const preset = (id: string) => PRESETS.find((p) => p.id === id)!.selection
+const preset = (id: string) => EXAMPLES.find((p) => p.id === id)!.selection
 
 /** Compact view: "route @ effort" per role, then the reviewer per author family. */
 function summary(plan: OrchestrationPlan) {
@@ -18,11 +18,9 @@ function summary(plan: OrchestrationPlan) {
 }
 
 describe('presets', () => {
-  it('are the six contracted presets, all ready to use', () => {
-    expect(PRESETS.map((p) => p.id)).toEqual([
-      'balanced-team', 'developer-workstation', 'design-studio', 'research-desk', 'local-only', 'free-first',
-    ])
-    for (const p of PRESETS) {
+  it('are the three contracted presets, all ready to use', () => {
+    expect(PRESETS.map((p) => p.id)).toEqual(['balanced-team', 'free-first', 'local-only'])
+    for (const p of EXAMPLES) {
       expect(optimize(p.selection).diagnostics).toMatchObject({ status: 'ready', rolesCovered: { count: 8, total: 8 } })
     }
   })
@@ -414,7 +412,7 @@ describe('neutral defaults', () => {
   })
 
   it('never need a manual handoff or a multi-provider tool to run', () => {
-    for (const { id, selection } of PRESETS) {
+    for (const { id, selection } of EXAMPLES) {
       expect(optimize(selection).diagnostics.enforceableCount.byDispatch.manual, id).toBe(0)
       expect(selection.harness, id).not.toBe('t3-code')
     }

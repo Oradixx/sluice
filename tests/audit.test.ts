@@ -19,14 +19,10 @@ const LOCAL = PRESETS.find((p) => p.id === 'local-only')!.selection
 
 describe('a preview model that may train on data', () => {
   it.each(['mistral-api', 'mistral-vibe-pro'])('stays available through %s, with a note', (id) => {
-    const s = { harness: 'opencode' as const, accessIds: [id, 'local-qwen4'], trainingOptOutIds: [id] }
-    const strict = plan({ ...s, privacy: 'no-training' })
-    expect(strict.protectedLane.map((r) => r.modelId)).toContain('mistral-5-flash')
-    expect(strict.assignments.some((a) => a.primary.modelId === 'mistral-5-flash')).toBe(true)
-    expect(warning(strict, 'PREVIEW_TRAINING')).toMatchObject({ severity: 'warning', message: expect.stringContaining('even after an opt-out') })
-    // Only a user who asked for "no training" needs the warning.
-    expect(warning(plan(s), 'PREVIEW_TRAINING')).toBeUndefined()
-    const reference = buildExportArtifacts(strict).files.find((f) => f.path.endsWith('harness.md'))!.content
+    const p = plan({ harness: 'opencode', accessIds: [id, 'local-qwen4'], trainingOptOutIds: [id] })
+    expect(p.protectedLane.map((r) => r.modelId)).toContain('mistral-5-flash')
+    expect(p.assignments.some((a) => a.primary.modelId === 'mistral-5-flash')).toBe(true)
+    const reference = buildExportArtifacts(p).files.find((f) => f.path.endsWith('harness.md'))!.content
     expect(reference).toContain('Mistral 5 Flash is a public preview')
   })
 })
@@ -34,12 +30,9 @@ describe('a preview model that may train on data', () => {
 describe('a harness that sends every request through its own servers', () => {
   const accessIds = ['claude-max', 'openai-api']
 
-  it('cannot run a local-only plan, and says why in the draft', () => {
-    const p = optimize({ ...LOCAL, harness: 'cursor' })
-    expect(p.uncovered.map((u) => u.role)).toEqual(['orchestrator'])
-    expect(p.diagnostics.status).toBe('draft')
-    expect(buildExportArtifacts(p).instructions.content).toContain('Cursor sends every request through its own servers. Choose another harness.')
-    expect(optimize(LOCAL).diagnostics.status).toBe('ready')
+  it('says so even when every model is local', () => {
+    expect(warning(optimize({ ...LOCAL, harness: 'cursor' }), 'CLOUD_SESSION')!.message).toContain('Cursor sends every request through its own servers')
+    expect(warning(optimize(LOCAL), 'CLOUD_SESSION')).toBeUndefined()
   })
 
   it('is described, without removing any route from the protected ones', () => {
@@ -52,8 +45,7 @@ describe('a harness that sends every request through its own servers', () => {
   it('runs a model from its own picker', () => {
     const line = (s: Partial<UserSelection>) => exported({ harness: 'cursor', accessIds, ...s }).instructions.content.split('### Before acting')[0]!
     expect(line({})).toContain('In the Cursor model picker, select the closest match to `claude-opus-5-6`')
-    expect(line({})).not.toMatch(/Claude Code CLI|Privacy Mode/)
-    expect(line({ privacy: 'no-training', trainingOptOutIds: [...accessIds, 'cursor'] })).toContain('Keep Privacy Mode on.')
+    expect(line({})).not.toContain('Claude Code CLI')
   })
 
   it('gives each model of the picker its effort', () => {
@@ -71,13 +63,6 @@ describe('a harness that sends every request through its own servers', () => {
     expect(buildExportArtifacts(p).instructions.content).not.toContain('Start with Anthropic API')
     const both = { coding: 'claude-pro/claude-sonnet-5-6', design: 'anthropic-api/claude-opus-5-6' }
     expect(warning(plan({ ...p.selection, pinnedRoutes: both }), 'SHARED_SIGN_IN')!.severity).toBe('critical')
-  })
-
-  it('keeps its own confirmation out of share links, and drops it with the harness', () => {
-    const s = select({ harness: 'cursor', privacy: 'no-training', trainingOptOutIds: ['cursor'] })
-    expect(optimize(s).selection.trainingOptOutIds).toEqual(['cursor'])
-    expect(decodeSelection(encodeSelection(s))!.trainingOptOutIds).toEqual([])
-    expect(optimize({ ...s, harness: 'claude-code' }).selection.trainingOptOutIds).toEqual([])
   })
 })
 
@@ -110,14 +95,10 @@ describe('two accesses behind one sign-in', () => {
     expect(warning(plan({ harness: 't3-code', accessIds: ['claude-max', 'copilot-pro', 'copilot-max'], pinnedRoutes: copilot }), 'SHARED_SIGN_IN')!.severity).toBe('critical')
   })
 
-  it('give the real reason why one of them is ruled out', () => {
-    const training = plan({ harness: 'claude-code', accessIds: ['anthropic-api', 'chatgpt-plus', 'openai-api'], privacy: 'no-training' })
-    expect(warning(training, 'SHARED_SIGN_IN')!.remedy).toBe('Sign in with OpenAI API before you start. ChatGPT Plus may train on your data.')
-    expect(signIns(training)).toEqual(['- Codex CLI holds one sign-in at a time. Start with OpenAI API. Never use it with ChatGPT Plus, which may train on the data.'])
-    for (const privacy of ['standard', 'no-training'] as const) {
-      const billing = plan({ harness: 'opencode', accessIds: ['chatgpt-plus', 'openai-api', 'local-qwen4'], budget: 'free-only', privacy, trainingOptOutIds: ['chatgpt-plus'] })
-      expect(signIns(billing), privacy).toEqual(['- OpenCode holds one sign-in at a time. Start with ChatGPT Plus. Never use it with OpenAI API, which bills per use.'])
-    }
+  it('say which one the budget rules out', () => {
+    const p = plan({ harness: 'opencode', accessIds: ['chatgpt-plus', 'openai-api', 'local-qwen4'], budget: 'free-only' })
+    expect(warning(p, 'SHARED_SIGN_IN')!.remedy).toBe('Sign in with ChatGPT Plus before you start. OpenAI API bills per use.')
+    expect(signIns(p)).toEqual(['- OpenCode holds one sign-in at a time. Start with ChatGPT Plus. Never use it with OpenAI API, which bills per use.'])
   })
 
   it('leaves separate providers alone', () => {

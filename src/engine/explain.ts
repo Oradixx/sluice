@@ -89,13 +89,6 @@ const tokens = (n: number) => `${Math.round(n / 1000)}K`
 
 export function explainExclusion(reason: ExclusionReason): string {
   switch (reason.kind) {
-    case 'privacy':
-      return {
-        cloud: 'Runs in the cloud, and your plan is local only.',
-        yes: 'This route may use your data for training.',
-        'opt-out': 'You have not confirmed that training is turned off for this access.',
-        unknown: 'The training policy for this access is unclear.',
-      }[reason.policy]
     case 'budget':
       return 'Pay-per-use, and your budget is free only.'
     case 'context':

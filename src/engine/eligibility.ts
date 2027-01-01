@@ -11,12 +11,6 @@ export function hardExclusions(route: Route, role: RoleId, ctx: EngineContext): 
   const access = accessOf(route, ctx)
   const reasons: ExclusionReason[] = []
 
-  if (selection.privacy === 'local-only' && access.kind !== 'local') {
-    reasons.push({ kind: 'privacy', policy: 'cloud' })
-  } else if (selection.privacy === 'no-training' && !neverTrains(route, ctx)) {
-    reasons.push({ kind: 'privacy', policy: access.trainsOnData as 'yes' | 'opt-out' | 'unknown' })
-  }
-
   // Owned subscriptions are already paid for, so "free only" removes pay-per-use alone.
   if (selection.budget === 'free-only' && access.kind === 'api') reasons.push({ kind: 'budget' })
 
@@ -26,8 +20,7 @@ export function hardExclusions(route: Route, role: RoleId, ctx: EngineContext): 
 
   // The orchestrator is the harness's own main session, so it must run there natively.
   const harness = HARNESS_BY_ID[selection.harness]
-  const mustRunNatively = harness.requiresNativeOrchestrator && route.dispatch !== 'native'
-  if (role === 'orchestrator' && (mustRunNatively || !sessionAllowed(ctx))) {
+  if (role === 'orchestrator' && harness.requiresNativeOrchestrator && route.dispatch !== 'native') {
     reasons.push({ kind: 'harness', harness: selection.harness })
   }
   return reasons
@@ -37,17 +30,8 @@ export function isEligible(route: Route, role: RoleId, ctx: EngineContext): bool
   return hardExclusions(route, role, ctx).length === 0
 }
 
-/**
- * A harness that sends the main session through its own servers can never be local, and
- * needs its own confirmation for "no training". No choice of model changes that.
- */
-function sessionAllowed({ selection }: EngineContext): boolean {
-  if (!HARNESS_BY_ID[selection.harness].cloudSession || selection.privacy === 'standard') return true
-  return selection.privacy === 'no-training' && selection.trainingOptOutIds.includes(selection.harness)
-}
-
 /** Local, contractually excluded from training, or an opt-out the user confirmed. "unknown" fails. */
-export function neverTrains(route: Route, ctx: EngineContext): boolean {
+function neverTrains(route: Route, ctx: EngineContext): boolean {
   const access = accessOf(route, ctx)
   return (
     access.kind === 'local' ||
@@ -56,13 +40,8 @@ export function neverTrains(route: Route, ctx: EngineContext): boolean {
   )
 }
 
-/** Routes allowed to see sensitive data, whatever the global privacy mode. */
+/** Routes allowed to see sensitive data. */
 export function protectedLane(ctx: EngineContext): Route[] {
-  const { privacy, budget } = ctx.selection
-  return ctx.routes.filter((route) => {
-    const { kind } = accessOf(route, ctx)
-    if (privacy === 'local-only' && kind !== 'local') return false
-    if (budget === 'free-only' && kind === 'api') return false
-    return neverTrains(route, ctx)
-  })
+  const paid = (route: Route) => ctx.selection.budget === 'free-only' && accessOf(route, ctx).kind === 'api'
+  return ctx.routes.filter((route) => !paid(route) && neverTrains(route, ctx))
 }

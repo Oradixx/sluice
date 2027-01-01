@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Hand, Pin, Plug, Terminal, TriangleAlert } from 'lucide-react'
 import { fallbackNode, laneLabel, ORCHESTRATOR_NODE, workNode, type layoutGraph } from './graph'
 import { accessLabel, DISPATCH_LABEL, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
@@ -6,9 +6,9 @@ import { NO_SCENARIO, SAMPLE_TASKS, simulate } from './simulator'
 import { FamilyMark } from './FamilyMark'
 import { ReviewMatrix } from './ReviewMatrix'
 import { TaskBar } from './TaskBar'
-import { primaryOutage, taskFor, type Playback } from './playback'
+import { gateState, takeover, taskFor, type GateState, type Playback } from './playback'
 import { HydraulicCanvas } from './hydraulic/HydraulicCanvas'
-import { basinFamily, layoutTable, pourTable, svgPath, TABLE_ORDER, tableFamilies, viewId, type Basin } from './hydraulic/geometry'
+import { basinFamily, gateReach, layoutTable, pourTable, svgPath, TABLE_ORDER, tableFamilies, viewId, type Basin } from './hydraulic/geometry'
 import { useSize } from './hydraulic/useSize'
 import type { Light } from './hydraulic/lighting'
 import type { AuthorRoleId, Effort, GraphNode, OrchestrationPlan, Route } from './types'
@@ -89,6 +89,8 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
   const [scenario, setScenario] = useState(NO_SCENARIO)
   /** The type of work the user picked. Without it, keywords decide. */
   const [work, setWork] = useState<AuthorRoleId>()
+  /** The gate under the pointer or the focus. It shows what it would do before anyone uses it. */
+  const [aimed, aim] = useState<AuthorRoleId>()
   const viewport = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLDivElement>(null)
   const size = useSize(viewport, { width: 1100, height: 640 })
@@ -98,7 +100,6 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
   const playing = playback?.playing ?? false
   const current = run?.steps[index]
   const last = !!run && index + 1 >= run.steps.length
-  const outage = run ? primaryOutage(run, plan) : null
   const simulated = run?.classification.role
   const flowing = playing && !last && !hidden
 
@@ -223,9 +224,10 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     const blocked = activeId === n.id && current?.kind === 'blocked'
     const pinWarning = !direct && plan.diagnostics.warnings.some((w) => w.roles.includes(n.role) && w.code.startsWith('PIN_'))
     const warn = blocked || pinWarning || !['assigned', 'direct-work'].includes(n.state)
+    const stopped = gateState(n.role, plan, run).reason
     const badge =
-      n.role === simulated && n.kind !== 'orchestrator' && outage ? (
-        <em className="badge out">{outage}</em>
+      n.kind !== 'orchestrator' && stopped ? (
+        <em className="badge out">{stopped}</em>
       ) : blocked ? (
         <em className="badge out">Blocked</em>
       ) : (
@@ -323,36 +325,55 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
       </button>
     )
   }
+  /** What the gate does when used now. Said before the click, on the table and to screen readers. */
+  function effect(role: AuthorRoleId, { kind, reason }: GateState): [action: string, result: string] | undefined {
+    const primary = plan.assignments.find((a) => a.role === role)?.primary
+    if (!primary) return
+    if (kind === 'closed') return ['Reopen', `${modelLabel(primary)} comes back`]
+    if (kind === 'stopped') return [reason!, 'Close to also mark the primary unavailable']
+    if (kind === 'linked') return [reason!, `Same ${reason === 'Quota empty' ? 'quota' : 'route'} as ${roleName(simulated!)}`]
+    const next = taskFor(role, task)
+    return ['Close', takeover(simulate(plan, next.task, { ...scenario, primaryUnavailable: true }, next.work))]
+  }
   function gate(role: AuthorRoleId) {
-    const at = map.gates[role]
-    const covered = plan.assignments.some((a) => a.role === role)
-    // What the user asked of this gate, apart from what the run made of it: an outage can
-    // block the orchestrator before the specialist, and quota can stop water on an open gate.
-    const closed = role === simulated && !!run?.scenario.primaryUnavailable
-    const stopped = role === simulated ? outage : null
-    const shut = closed || !!stopped
-    const label = roleName(role)
+    const { x, y, r, side } = map.gates[role]
+    const state = gateState(role, plan, run)
+    const { kind, reason } = state
+    const hint = effect(role, state)
+    const reach = gateReach(r)
+    // Beside the open plate. Above it where the canal runs across, except under the orchestrator.
+    const left = side === 'right' ? x + reach + 8 : x - 14
+    const tag = {
+      left,
+      top: side === 'right' ? y : side === 'down' ? y + reach + 8 : y - reach - 8,
+      maxWidth: Math.min(250, map.width - left - 8),
+    }
     return (
-      <button
-        key={'gate:' + role}
-        className={classes('gate', (shut || !covered) && 'shut', !at.vertical && 'across')}
-        aria-label={`Close ${label} gate to simulate unavailability` + (stopped && !closed ? ` (already stopped: ${stopped})` : '')}
-        aria-pressed={closed}
-        title={
-          !covered
-            ? 'No route to close'
-            : closed
-              ? `Reopen the ${label} gate`
-              : stopped
-                ? `${stopped}. Close the ${label} gate to also mark its primary unavailable`
-                : `Close the ${label} gate and see who takes over`
-        }
-        disabled={!covered}
-        onClick={() => turnGate(role, closed)}
-        style={{ left: at.x, top: at.y }}
-      >
-        <i className="leaf" />
-      </button>
+      <Fragment key={'gate:' + role}>
+        <button
+          className={classes('gate', side, kind, kind !== 'open' && 'shut')}
+          aria-label={`Close ${roleName(role)} gate to simulate unavailability` + (kind === 'stopped' ? ` (already stopped: ${reason})` : '')}
+          aria-pressed={kind === 'closed'}
+          aria-description={hint?.join('. ')}
+          title={kind === 'dry' ? 'No route to close' : undefined}
+          disabled={kind === 'dry'}
+          onClick={() => turnGate(role, kind === 'closed')}
+          onPointerEnter={() => aim(role)}
+          onPointerLeave={() => aim(undefined)}
+          onFocus={(e) => e.currentTarget.matches(':focus-visible') && aim(role)}
+          onBlur={() => aim(undefined)}
+          style={{ left: x, top: y, '--r': `${r}px` } as CSSProperties}
+        >
+          <i className="plate" />
+          <i className="pier" />
+          <i className="pier guide" />
+        </button>
+        {aimed === role && hint && (
+          <span className={classes('gate-tag', side)} style={tag} aria-hidden="true">
+            <b>{hint[0]}</b> · {hint[1]}
+          </span>
+        )}
+      </Fragment>
     )
   }
 
@@ -396,8 +417,9 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
                     <path
                       key={e.id}
                       data-edge={e.id}
-                      className={classes(e.kind, current?.edgeId === e.id && 'trace', current?.edgeId === e.id && flowing && 'flowing')}
-                      d={svgPath(map.edges[e.id])}
+                      className={classes(e.kind, current?.edgeId === e.id && 'trace', current?.edgeId === e.id && flowing && 'flowing', !run && e.kind === 'fallback' && e.role === aimed && 'detour')}
+                      // Work that finds its gate shut stops against the plate.
+                      d={svgPath(current?.edgeId === e.id && e.kind === 'delegation' && current.kind !== 'execute' ? map.upstream[e.role] : map.edges[e.id])}
                       fill="none"
                     />
                   ))}

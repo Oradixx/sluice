@@ -8,7 +8,7 @@ export const GOALS: GoalProfile[] = [
   {
     id: 'all-round',
     label: 'All-around',
-    description: 'A balanced team for mixed work.',
+    description: 'Balance skills across tasks.',
     dimensionMultiplier: {},
     roleImportance: BASE,
     effortShift: {},
@@ -16,7 +16,7 @@ export const GOALS: GoalProfile[] = [
   {
     id: 'coding',
     label: 'Coding',
-    description: 'Implementation quality and rigorous code review.',
+    description: 'Implementation and code review.',
     dimensionMultiplier: { coding: 1.5, agentic: 1.25 },
     roleImportance: { ...BASE, coding: 5, complex: 5, architecture: 4, review: 5, design: 2, writing: 1 },
     effortShift: { coding: 1 },
@@ -24,7 +24,7 @@ export const GOALS: GoalProfile[] = [
   {
     id: 'design',
     label: 'Design & UI',
-    description: 'Visual quality, UX and frontend execution.',
+    description: 'Interfaces and usability.',
     dimensionMultiplier: { design: 1.5 },
     roleImportance: { ...BASE, design: 5, coding: 4, writing: 3, complex: 2, research: 2, mechanical: 2 },
     effortShift: {},
@@ -32,7 +32,7 @@ export const GOALS: GoalProfile[] = [
   {
     id: 'research',
     label: 'Research & Analysis',
-    description: 'Source coverage, synthesis and verification.',
+    description: 'Comparing and checking sources.',
     dimensionMultiplier: { research: 1.5, reasoning: 1.25 },
     roleImportance: { ...BASE, research: 5, writing: 4, architecture: 3, coding: 2, complex: 2, design: 1, mechanical: 2 },
     effortShift: { research: 1 },
@@ -40,24 +40,15 @@ export const GOALS: GoalProfile[] = [
   {
     id: 'writing',
     label: 'Writing & Content',
-    description: 'Clear prose backed by solid sources.',
+    description: 'Clear prose from solid sources.',
     dimensionMultiplier: { writing: 1.5 },
     roleImportance: { ...BASE, writing: 5, research: 4, design: 2, coding: 2, complex: 1, architecture: 2, mechanical: 2 },
     effortShift: { writing: 1 },
   },
   {
-    id: 'privacy',
-    label: 'Privacy',
-    description: 'Balanced work where data handling comes first.',
-    dimensionMultiplier: {},
-    roleImportance: BASE,
-    effortShift: {},
-    suggested: { privacy: 'no-training' },
-  },
-  {
     id: 'budget',
     label: 'Budget / Free-first',
-    description: 'Favors fast, light models and lower effort.',
+    description: 'Lighter models, lower effort.',
     dimensionMultiplier: { speed: 1.5 },
     roleImportance: BASE,
     effortShift: { orchestrator: -1, research: -1, coding: -1, design: -1, writing: -1 },

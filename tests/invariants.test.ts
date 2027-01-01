@@ -6,10 +6,9 @@ import { clampEffort } from '../src/engine/effort.ts'
 import { poolCapacity } from '../src/engine/assign.ts'
 import { buildContext, entryOf } from '../src/engine/context.ts'
 import { byUtility, fitOf, roleWeights, utilityOf } from '../src/engine/score.ts'
-import type { AuthorRoleId, BudgetMode, OrchestrationPlan, PrivacyMode, Route, UserSelection } from '../src/types.ts'
-import { contextOf, custom, flatRatings, seeded, select, violatesPolicy } from './helpers.ts'
+import type { AuthorRoleId, BudgetMode, OrchestrationPlan, Route, UserSelection } from '../src/types.ts'
+import { contextOf, custom, flatRatings, mayTrain, seeded, select, violatesPolicy } from './helpers.ts'
 
-const PRIVACY: PrivacyMode[] = ['standard', 'no-training', 'local-only']
 const BUDGET: BudgetMode[] = ['free-only', 'balanced', 'performance']
 const ACCESS_IDS = ACCESSES.map((a) => a.id)
 const ALL_ROUTE_IDS = ACCESSES.flatMap((a) => a.models.map((m) => `${a.id}/${m.modelId}`))
@@ -34,8 +33,7 @@ function violations(plan: OrchestrationPlan): string[] {
   const eligible = (r: Route, role: AuthorRoleId | 'review') =>
     !violatesPolicy(r, s) &&
     contextOf(r, s) >= ROLE_BY_ID[role].minContext &&
-    !(role === 'orchestrator' && harness.requiresNativeOrchestrator && r.dispatch !== 'native') &&
-    !(role === 'orchestrator' && harness.cloudSession && (s.privacy === 'local-only' || (s.privacy === 'no-training' && !s.trainingOptOutIds.includes(harness.id))))
+    !(role === 'orchestrator' && harness.requiresNativeOrchestrator && r.dispatch !== 'native')
   const owned = ACCESSES.filter((a) => s.accessIds.includes(a.id)).flatMap((a) => a.models).length
 
   check(plan.assignments.length + plan.uncovered.length === AUTHOR_ROLE_IDS.length, 'every role is assigned or uncovered')
@@ -108,7 +106,7 @@ function violations(plan: OrchestrationPlan): string[] {
   check((codes.has('REVIEW_NOT_INDEPENDENT') || codes.has('REVIEW_BLOCKED_BY_POLICY')) === plan.review.some((r) => !r.independent), 'dependent review is reported')
   for (const x of [d.rolesCovered, d.independentReviewCount, d.fallbackCoverage, d.enforceableCount]) check(x.count + x.missing.length === x.total, 'ratios add up')
   check(Object.values(d.enforceableCount.byDispatch).reduce((a, b) => a + b, 0) === plan.assignments.length, 'dispatch counts add up')
-  check(plan.protectedLane.every((r) => !violatesPolicy(r, { ...s, privacy: s.privacy === 'local-only' ? 'local-only' : 'no-training' })), 'the protected lane never trains')
+  check(plan.protectedLane.every((r) => !violatesPolicy(r, s) && !mayTrain(r, s)), 'the protected lane never trains')
 
   const copy = plan.assignments.flatMap((a) => [
     ...a.reasons.map((r) => explainReason(r, plan)),
@@ -123,7 +121,7 @@ describe('catalog', () => {
   it('holds the contracted entries', () => {
     expect(MODELS).toHaveLength(21)
     expect(ACCESSES).toHaveLength(21)
-    expect(GOALS).toHaveLength(7)
+    expect(GOALS).toHaveLength(6)
     expect(ROLES).toHaveLength(9)
     expect(HARNESSES).toHaveLength(6)
   })
@@ -152,21 +150,20 @@ describe('catalog', () => {
 })
 
 describe('plan invariants', () => {
-  it('hold for every stack of one or two accesses, across privacy, budget, goals and harnesses', () => {
+  it('hold for every stack of one or two accesses, across budgets, goals and harnesses', () => {
     const broken: string[] = []
     let count = 0
     for (let i = 0; i < ACCESS_IDS.length; i++) {
       for (let j = i; j < ACCESS_IDS.length; j++) {
-        for (const privacy of PRIVACY) {
+        for (const harness of HARNESSES) {
           for (const budget of BUDGET) {
             const s = select({
               accessIds: [ACCESS_IDS[i]!, ACCESS_IDS[j]!],
               trainingOptOutIds: count % 2 ? [ACCESS_IDS[i]!] : [],
-              goal: GOALS[count % GOALS.length]!.id,
-              harness: HARNESSES[count % HARNESSES.length]!.id,
-              requireIndependentReview: count % 3 === 0,
-              localContextTokens: count % 5 ? 65536 : 32768,
-              privacy,
+              goal: GOALS[(i + j + count) % GOALS.length]!.id,
+              harness: harness.id,
+              requireIndependentReview: count % 7 === 0,
+              localContextTokens: count % 11 ? 65536 : 32768,
               budget,
             })
             broken.push(...violations(optimize(s)).map((v) => `${v}: ${JSON.stringify(s)}`))
@@ -175,7 +172,7 @@ describe('plan invariants', () => {
         }
       }
     }
-    expect(count).toBe(231 * 9)
+    expect(count).toBe(231 * 18)
     expect(broken.slice(0, 5)).toEqual([])
   }, 20_000)
 
@@ -226,7 +223,6 @@ describe('plan invariants', () => {
         trainingOptOutIds: random.sample(accessIds, random.pick([0, 2])),
         goal: random.pick(GOALS).id,
         harness: random.pick(HARNESSES).id,
-        privacy: random.pick(['standard', 'standard', 'no-training', 'local-only'] as const),
         budget: random.pick(BUDGET),
         allowPaidFallback: random.chance(0.5),
       })
@@ -286,7 +282,7 @@ describe('plan invariants', () => {
     const random = seeded(7)
     for (let n = 0; n < 150; n++) {
       const accessIds = random.sample(ACCESS_IDS, 4)
-      const base = select({ goal: random.pick(GOALS).id, privacy: random.pick(PRIVACY), budget: random.pick(BUDGET) })
+      const base = select({ goal: random.pick(GOALS).id, budget: random.pick(BUDGET) })
       const before = optimize({ ...base, accessIds: accessIds.slice(0, 3) })
       const after = optimize({ ...base, accessIds })
       const best = (p: OrchestrationPlan, role: AuthorRoleId) => {
@@ -315,25 +311,26 @@ describe('constraints', () => {
     expect(plan.assignments).toEqual([])
   })
 
-  it('accepts an opt-out access in no-training mode only once confirmed', () => {
-    const s = select({ accessIds: ['claude-max', 'openai-api'], privacy: 'no-training' })
-    expect(optimize(s).assignments.every((a) => a.primary.accessId === 'openai-api')).toBe(true)
+  it('clears an opt-out access for sensitive data only once confirmed, and never leaves it out of the plan', () => {
+    const s = select({ accessIds: ['claude-max', 'chatgpt-plus'] })
+    expect(optimize(s).protectedLane).toEqual([])
     expect(codes(s)).toContain('TRAINING_OPT_OUT_UNCONFIRMED')
     const confirmed = { ...s, trainingOptOutIds: ['claude-max'] }
-    expect(optimize(confirmed).assignments.some((a) => a.primary.accessId === 'claude-max')).toBe(true)
+    expect(new Set(optimize(confirmed).protectedLane.map((r) => r.accessId))).toEqual(new Set(['claude-max']))
     expect(codes(confirmed)).not.toContain('TRAINING_OPT_OUT_UNCONFIRMED')
+    expect(optimize(confirmed).assignments).toEqual(optimize(s).assignments)
   })
 
-  it('rejects an unknown or training policy even if the user lists it as opted out', () => {
+  it('never clears an unknown or training policy, even if the user lists it as opted out', () => {
     const ids = ['deepseek-api', 'gemini-api-free']
-    expect(optimize(select({ accessIds: ids, trainingOptOutIds: ids, privacy: 'no-training' })).assignments).toEqual([])
+    expect(optimize(select({ accessIds: ids, trainingOptOutIds: ids })).protectedLane).toEqual([])
   })
 
   it('tells a single-family stack apart from a family removed by policy', () => {
     const single = select({ accessIds: ['claude-max'], requireIndependentReview: false })
     expect(review(single, 'anthropic').status).toBe('same-family')
     expect(codes(single)).toContain('REVIEW_NOT_INDEPENDENT')
-    const blocked = select({ accessIds: ['local-qwen4', 'chatgpt-plus'], privacy: 'local-only', requireIndependentReview: false })
+    const blocked = select({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only', requireIndependentReview: false })
     expect(review(blocked, 'qwen').status).toBe('blocked')
     expect(codes(blocked)).toContain('REVIEW_BLOCKED_BY_POLICY')
     expect(codes(blocked)).not.toContain('REVIEW_NOT_INDEPENDENT')

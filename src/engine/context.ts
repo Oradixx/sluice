@@ -3,7 +3,6 @@ import {
   ACCESS_BY_ID,
   AUTHOR_ROLE_IDS,
   GOAL_BY_ID,
-  HARNESS_BY_ID,
   MAX_CUSTOM_MODELS,
   MODELS,
   customAccess,
@@ -41,8 +40,6 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
     .filter((c) => isSafeModelId(c.id) && !seen.has(c.id) && seen.add(c.id))
     .slice(0, MAX_CUSTOM_MODELS)
   const customAccessIds = new Set(customModels.map((c) => customKey(c.id)))
-  const confirmable = (id: string) =>
-    owned.has(id) || customAccessIds.has(id) || (id === selection.harness && !!HARNESS_BY_ID[selection.harness].cloudSession)
   const pinnedRoutes: UserSelection['pinnedRoutes'] = {}
   for (const role of AUTHOR_ROLE_IDS) {
     const pin = selection.pinnedRoutes[role]
@@ -53,7 +50,7 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
     accessIds,
     customModels,
     pinnedRoutes,
-    trainingOptOutIds: unique(selection.trainingOptOutIds).filter(confirmable),
+    trainingOptOutIds: unique(selection.trainingOptOutIds).filter((id) => owned.has(id) || customAccessIds.has(id)),
     maxConcurrentAgents: Math.min(20, Math.max(1, Math.trunc(selection.maxConcurrentAgents) || 1)),
   }
 }

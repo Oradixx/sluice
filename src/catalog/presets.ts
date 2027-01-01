@@ -9,7 +9,6 @@ function selection(overrides: Partial<UserSelection>): UserSelection {
     trainingOptOutIds: [],
     customModels: [],
     harness: 'claude-code',
-    privacy: 'standard',
     budget: 'balanced',
     pinnedRoutes: {},
     localContextTokens: 65536,
@@ -28,36 +27,6 @@ export const PRESETS: PresetSpec[] = [
     selection: selection({ accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro'] }),
   },
   {
-    id: 'developer-workstation',
-    label: 'Developer workstation',
-    description: 'Deep implementation with independent code review.',
-    selection: selection({ goal: 'coding', accessIds: ['claude-max', 'chatgpt-plus', 'copilot-pro'] }),
-  },
-  {
-    id: 'design-studio',
-    label: 'Design studio',
-    description: 'Visual reasoning, UX and frontend execution.',
-    selection: selection({ goal: 'design', accessIds: ['claude-max', 'chatgpt-plus', 'google-ai-pro'] }),
-  },
-  {
-    id: 'research-desk',
-    label: 'Research desk',
-    description: 'Large context, synthesis and verification.',
-    selection: selection({ goal: 'research', accessIds: ['google-ai-ultra', 'claude-pro', 'openai-api'] }),
-  },
-  {
-    id: 'local-only',
-    label: 'Local only',
-    description: 'Nothing leaves your machine.',
-    selection: selection({
-      goal: 'privacy',
-      accessIds: ['local-muse-glimmer', 'local-qwen4'],
-      harness: 'opencode',
-      privacy: 'local-only',
-      maxConcurrentAgents: 1,
-    }),
-  },
-  {
     id: 'free-first',
     label: 'Free first',
     description: 'Free tiers and a local model, with no pay-per-use.',
@@ -66,6 +35,16 @@ export const PRESETS: PresetSpec[] = [
       accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer'],
       harness: 'antigravity',
       budget: 'free-only',
+    }),
+  },
+  {
+    id: 'local-only',
+    label: 'Local only',
+    description: 'Nothing leaves your machine.',
+    selection: selection({
+      accessIds: ['local-muse-glimmer', 'local-qwen4'],
+      harness: 'opencode',
+      maxConcurrentAgents: 1,
     }),
   },
 ]

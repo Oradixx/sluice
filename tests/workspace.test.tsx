@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from '../src/App'
 import { modelLabel, optimize } from '../src/engine'
 import { encodeSelection, saveSelection, loadSelection } from '../src/state'
-import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
+import { DEFAULT_SELECTION } from '../src/catalog'
+import { EXAMPLES } from './helpers'
 
 afterEach(() => {
   cleanup()
@@ -16,7 +17,7 @@ afterEach(() => {
 
 function renderExample() {
   const view = render(<App />)
-  fireEvent.click(screen.getByText(/Explore the balanced team preset/))
+  fireEvent.click(screen.getByText('Schematic'))
   return view
 }
 /** Opens a settings panel from its chip. */
@@ -33,21 +34,31 @@ test('first visit builds one undoable setup from the goal, harness and filtered 
   const build = start.getByRole('button', { name: 'Build orchestration' }) as HTMLButtonElement
   expect(build.disabled).toBe(true)
   const goals = within(start.getByRole('radiogroup', { name: 'What matters most?' }))
-  expect(goals.getAllByRole('radio')).toHaveLength(7)
+  expect(goals.getAllByRole('radio')).toHaveLength(6)
+  expect(goals.getByRole('radio', { name: 'Writing & Content', description: /Clear prose/ })).toBeTruthy()
   fireEvent.click(goals.getByRole('radio', { name: /^Coding/ }))
-  const harnesses = within(start.getByRole('radiogroup', { name: 'Which harness?' }))
-  expect(harnesses.getByRole('radio', { name: 'Generic', checked: true })).toBeTruthy()
+  const harnesses = within(start.getByRole('radiogroup', { name: 'Where will it run?' }))
+  expect(harnesses.getByRole('radio', { name: 'Another tool', checked: true })).toBeTruthy()
   fireEvent.click(harnesses.getByRole('radio', { name: 'Claude Code' }))
   const filter = start.getByRole('searchbox')
   fireEvent.change(filter, { target: { value: 'opus 5.5' } })
-  expect(start.queryByText('ChatGPT Plus')).toBeNull()
-  fireEvent.click(start.getByRole('checkbox', { name: 'Claude Pro', description: /Opus 5.5/ }))
-  expect(start.getByText('5 models · 1 family')).toBeTruthy()
-  expect(start.getByText(/Native tools/)).toBeTruthy()
+  expect(start.queryByRole('checkbox', { name: 'ChatGPT Plus' })).toBeNull()
+  const claude = start.getByRole('checkbox', { name: 'Claude Pro' })
+  expect(claude.getAttribute('aria-description')).toContain('Claude Haiku 5.5')
+  fireEvent.click(claude)
+  const status = start.getByRole('status')
+  expect(status.textContent).toMatch(/^8\/8 roles covered.*Add an access from another model family/)
   fireEvent.change(filter, { target: { value: 'OpenAI' } })
   fireEvent.click(start.getByRole('checkbox', { name: /^ChatGPT Plus/ }))
-  expect(start.getByText('9 models · 2 families')).toBeTruthy()
-  expect(start.getByText('Cross-family review available')).toBeTruthy()
+  expect(status.textContent).toMatch(/with a backup quota$/)
+  const team = within(start.getByRole('list', { name: 'Your team' })).getAllByRole('listitem')
+  const planned = optimize({ ...DEFAULT_SELECTION, goal: 'coding', accessIds: ['claude-pro', 'chatgpt-plus'] })
+  expect(team.map((el) => el.textContent)).toEqual([
+    `Leads ${modelLabel(planned.assignments.find((a) => a.role === 'orchestrator')!.primary)}`,
+    `Codes ${modelLabel(planned.assignments.find((a) => a.role === 'coding')!.primary)}`,
+    `Researches ${modelLabel(planned.assignments.find((a) => a.role === 'research')!.primary)}`,
+    expect.stringMatching(/^Reviews the code (Claude|GPT)/),
+  ])
   expect(loadSelection()).toBeNull()
   fireEvent.click(build)
   expect(screen.getByRole('button', { name: 'Schematic', pressed: true })).toBe(document.activeElement)
@@ -63,11 +74,11 @@ test('first visit builds one undoable setup from the goal, harness and filtered 
   view.unmount()
   render(<App />)
   expect(screen.getByRole('button', { name: 'Start', pressed: true })).toBeTruthy()
-  expect(screen.getByText('0 models · 0 families')).toBeTruthy()
+  expect(screen.getByText('Your team appears here')).toBeTruthy()
 })
 
 test('returning users start in Schematic and can revise access without losing constraints', () => {
-  const saved = { ...DEFAULT_SELECTION, accessIds: ['claude-pro'], privacy: 'local-only' as const }
+  const saved = { ...DEFAULT_SELECTION, accessIds: ['claude-pro'], budget: 'free-only' as const }
   saveSelection(saved)
   render(<App />)
   expect(screen.getByRole('button', { name: 'Schematic', pressed: true })).toBeTruthy()
@@ -75,10 +86,9 @@ test('returning users start in Schematic and can revise access without losing co
   const start = within(screen.getByRole('main'))
   expect(start.getByRole('checkbox', { name: /^Claude Pro/, checked: true })).toBeTruthy()
   fireEvent.click(start.getByRole('checkbox', { name: /^Anthropic API/ }))
-  expect(start.getByText('6 models · 1 family')).toBeTruthy()
-  expect(start.getByText(/No model meets your review constraints/)).toBeTruthy()
+  expect(start.getByText(/can only be reviewed by another Anthropic model/)).toBeTruthy()
   fireEvent.click(start.getByRole('checkbox', { name: /^Local Qwen4/ }))
-  expect(start.getByText(/constraints limit cross-family review/)).toBeTruthy()
+  expect(start.queryByText(/can only be reviewed/)).toBeNull()
   expect(loadSelection()).toEqual(saved)
   fireEvent.click(start.getByText('Build orchestration'))
   expect(loadSelection()).toEqual({ ...saved, accessIds: ['claude-pro', 'anthropic-api', 'local-qwen4'] })
@@ -110,29 +120,51 @@ test('a shared link opens Schematic on mobile without saving the shared selectio
   expect(loadSelection()).toBeNull()
 })
 
-test('exploring the example keeps the Start draft separate from saved work', () => {
+test.each(['Schematic', 'Export'])('the %s tab shows the plan described in Start, and Undo takes it back', (tab) => {
   render(<App />)
   fireEvent.click(screen.getByRole('checkbox', { name: 'GitHub Copilot Pro' }))
-  expect(screen.getByText('7 models · 3 families')).toBeTruthy()
-  fireEvent.click(screen.getByText(/Explore the balanced team preset/))
+  fireEvent.click(screen.getByText(tab))
+  expect(loadSelection()).toMatchObject({ accessIds: ['copilot-pro'], harness: 'generic' })
+  expect(screen.queryByText('Example setup')).toBeNull()
+  fireEvent.click(screen.getByLabelText('Undo'))
   expect(screen.getByText('Example setup')).toBeTruthy()
-  expect(screen.getByText(/Start changes are pending/)).toBeTruthy()
-  fireEvent.click(screen.getByText('Start'))
-  expect(screen.getByText('7 models · 3 families')).toBeTruthy()
   expect(loadSelection()).toBeNull()
 })
 
-test('suggested constraints change the export status and undo restores the prior policy', () => {
+test('a tab leaves the plan alone while Start has no access', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
+  fireEvent.click(screen.getByText('Schematic'))
+  expect(screen.getByText('Example setup')).toBeTruthy()
+  expect(screen.getByText(/need at least one access/)).toBeTruthy()
+  expect(loadSelection()).toBeNull()
+  fireEvent.click(screen.getByText('Start'))
+  expect(screen.getByRole('radio', { name: 'Coding', checked: true })).toBeTruthy()
+})
+
+test('a typical setup fills in Start, which the user can then adjust', () => {
+  render(<App />)
+  const typical = within(screen.getByRole('group', { name: 'Typical setups' }))
+  expect(typical.getAllByRole('button').map((b) => b.textContent)).toEqual(['Balanced team', 'Free first', 'Local only'])
+  fireEvent.click(typical.getByText('Free first'))
+  expect(typical.getByRole('button', { name: 'Free first', pressed: true })).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'Antigravity Free', checked: true })).toBeTruthy()
+  expect(screen.getByRole('radio', { name: 'Antigravity', checked: true })).toBeTruthy()
+  expect(loadSelection()).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
+  fireEvent.click(screen.getByText('Build orchestration'))
+  expect(loadSelection()).toMatchObject({ budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer', 'claude-pro'] })
+})
+
+test('the budget goal offers its budget, and undo restores the previous one', () => {
   renderExample()
   openPanel('goal')
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
-  fireEvent.click(screen.getByText(/Apply suggested constraints/))
-  expect(loadSelection()?.privacy).toBe('no-training')
-  fireEvent.click(screen.getByText('Export'))
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Draft orchestration')
+  fireEvent.click(screen.getByRole('radio', { name: 'Budget / Free-first' }))
+  fireEvent.click(screen.getByText('Also set the budget to Free only'))
+  expect(loadSelection()?.budget).toBe('free-only')
+  expect(screen.queryByText(/Also set the budget/)).toBeNull()
   fireEvent.click(screen.getByLabelText('Undo'))
-  expect(loadSelection()?.privacy).toBe(DEFAULT_SELECTION.privacy)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('ready')
+  expect(loadSelection()?.budget).toBe(DEFAULT_SELECTION.budget)
 })
 
 test('pinning a research alternative survives reload and can be undone in the inspector', () => {
@@ -147,63 +179,31 @@ test('pinning a research alternative survives reload and can be undone in the in
   expect(loadSelection()?.pinnedRoutes.research).toBeUndefined()
 })
 
-test('standard privacy accepts training confirmations for sensitive tasks', () => {
+test('Limits accepts training confirmations for sensitive tasks', () => {
   renderExample()
   openPanel('limits')
   const confirmations = screen.getAllByLabelText(/I opted out of training/)
   fireEvent.click(confirmations[0])
-  expect(loadSelection()?.privacy).toBe('standard')
   expect(loadSelection()?.trainingOptOutIds).toHaveLength(1)
   fireEvent.click(confirmations[0])
   expect(loadSelection()?.trainingOptOutIds).toEqual([])
 })
 
-test('the privacy goal applies its constraint from Start, and another goal gives the old one back', () => {
-  render(<App />)
-  fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
-  fireEvent.click(screen.getByText('Build orchestration'))
-  expect(loadSelection()).toMatchObject({ goal: 'privacy', privacy: 'no-training' })
-  // Nothing is cleared until the user confirms the opt-out, so the plan must not look ready.
-  fireEvent.click(screen.getByText('Export'))
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Draft')
-  cleanup()
-  localStorage.clear()
-  render(<App />)
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
-  fireEvent.click(screen.getByText('Build orchestration'))
-  expect(loadSelection()).toMatchObject({ goal: 'coding', privacy: 'standard' })
-})
-
-test('the privacy level that the Privacy goal replaced survives a visit to another view', () => {
-  render(<App />)
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Claude Pro' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
-  fireEvent.click(screen.getByText('Schematic'))
-  fireEvent.click(screen.getByText('Start'))
-  fireEvent.click(screen.getByRole('radio', { name: 'Coding' }))
-  fireEvent.click(screen.getByText('Build orchestration'))
-  expect(loadSelection()).toMatchObject({ goal: 'coding', privacy: 'standard' })
-})
-
 test('Reset restores the example instead of saving it as a personal setup', () => {
-  saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'], privacy: 'local-only' })
+  saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'] })
   const view = render(<App />)
   fireEvent.click(screen.getByLabelText('Reset'))
   expect(screen.getByText('Example setup')).toBeTruthy()
   expect(loadSelection()).toBeNull()
   fireEvent.click(screen.getByLabelText('Undo'))
-  expect(loadSelection()?.privacy).toBe('local-only')
+  expect(loadSelection()?.accessIds).toEqual(['claude-pro'])
   view.unmount()
 })
 
 test('Reset closes the inspector when a repeated basin disappears', () => {
   vi.stubGlobal('innerWidth', 1440)
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1440)
-  saveSelection(PRESETS.find((p) => p.id === 'research-desk')!.selection)
+  saveSelection(EXAMPLES.find((p) => p.id === 'research-desk')!.selection)
   render(<App />)
   const repeat = document.getElementById('rev:anthropic:2')!
   fireEvent.click(repeat)
@@ -282,27 +282,6 @@ test('the simulator sends any task to the chosen type of work', () => {
   expect(work.value).toBe('')
 })
 
-test('Cursor needs a Privacy Mode confirmation before a no-training plan is ready', () => {
-  const accessIds = ['claude-pro', 'chatgpt-plus']
-  saveSelection({ ...DEFAULT_SELECTION, harness: 'cursor', privacy: 'no-training', accessIds, trainingOptOutIds: accessIds })
-  render(<App />)
-  fireEvent.click(screen.getByText('Export'))
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Draft')
-  fireEvent.click(screen.getByText('I already disabled training for Cursor (Privacy Mode)'))
-  expect(loadSelection()?.trainingOptOutIds).toEqual([...accessIds, 'cursor'])
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('ready')
-})
-
-test('the privacy goal keeps a stricter local-only policy', () => {
-  renderExample()
-  openPanel('limits')
-  fireEvent.change(screen.getByLabelText('Privacy'), { target: { value: 'local-only' } })
-  openPanel('goal')
-  fireEvent.click(screen.getByRole('radio', { name: 'Privacy' }))
-  expect(screen.queryByText(/Apply suggested constraints/)).toBeNull()
-  expect(loadSelection()?.privacy).toBe('local-only')
-})
-
 test('model label search finds matching access and survives exporting', () => {
   renderExample()
   openPanel('stack')
@@ -376,18 +355,18 @@ test('sensitive input identifies the blocked step on the active node', () => {
 })
 
 test('hash changes preview a sanitized setup and Undo restores saved work', () => {
-  saveSelection({ ...DEFAULT_SELECTION, privacy: 'local-only' })
+  saveSelection({ ...DEFAULT_SELECTION, budget: 'performance' })
   render(<App />)
   history.replaceState(null, '', encodeSelection({ ...DEFAULT_SELECTION, trainingOptOutIds: ['claude-pro'] }))
   fireEvent(window, new Event('hashchange'))
   expect(screen.getByText(/Shared setup/)).toBeTruthy()
   openPanel('limits')
-  expect((screen.getByLabelText('Privacy') as HTMLSelectElement).value).toBe('standard')
+  expect((screen.getByLabelText('Budget') as HTMLSelectElement).value).toBe('balanced')
   expect(screen.getAllByLabelText(/I opted out/).every((el) => !(el as HTMLInputElement).checked)).toBe(true)
-  expect(loadSelection()?.privacy).toBe('local-only')
+  expect(loadSelection()?.budget).toBe('performance')
   fireEvent.click(screen.getByLabelText('Undo'))
   openPanel('limits')
-  expect((screen.getByLabelText('Privacy') as HTMLSelectElement).value).toBe('local-only')
+  expect((screen.getByLabelText('Budget') as HTMLSelectElement).value).toBe('performance')
   history.replaceState(null, '', '#bad')
   fireEvent(window, new Event('hashchange'))
   expect(screen.getByText(/Unable to open this link/)).toBeTruthy()

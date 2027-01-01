@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../src/App'
-import { DEFAULT_SELECTION, PRESETS } from '../src/catalog'
+import { DEFAULT_SELECTION } from '../src/catalog'
 import { modelLabel, optimize, routeLabel } from '../src/engine'
 import { layoutGraph, workNode } from '../src/graph'
 import { DYES } from '../src/hydraulic/dyes'
@@ -21,10 +21,11 @@ import {
   type TableInput,
 } from '../src/hydraulic/geometry'
 import { createRelief } from '../src/hydraulic/relief'
+import { gateState } from '../src/playback'
 import { SAMPLE_TASKS, simulate } from '../src/simulator'
 import { loadSelection, saveSelection } from '../src/state'
 import type { AuthorRoleId, OrchestrationPlan, SimulationResult, UserSelection } from '../src/types'
-import { custom } from './helpers'
+import { EXAMPLES } from './helpers'
 
 afterEach(() => {
   cleanup()
@@ -49,11 +50,12 @@ function renderSingleModel() {
 
 function renderExample() {
   const view = render(<App />)
-  fireEvent.click(screen.getByText(/Explore the balanced team preset/))
+  fireEvent.click(screen.getByText('Schematic'))
   return view
 }
 const lamp = () => screen.getByRole('button', { name: 'UV light' })
 const gate = (role: string) => screen.getByLabelText(`Close ${role} gate to simulate unavailability`)
+const described = (el: Element) => el.getAttribute('aria-description')
 const task = () => screen.getByLabelText('Task') as HTMLInputElement
 const openPanel = (id: string) => fireEvent.click(document.getElementById('chip-' + id)!)
 const trace = () => within(screen.getByLabelText('Simulation trace'))
@@ -150,7 +152,7 @@ describe('sluice gates', () => {
       fireEvent.click(gate('Complex coding'))
       expect(checked('Primary unavailable')).toBe(true)
       expect(gate('Complex coding').getAttribute('aria-pressed')).toBe('true')
-      expect(gate('Complex coding').title).toBe('Reopen the Complex coding gate')
+      expect(described(gate('Complex coding'))).toMatch(/^Reopen\. Claude Opus 5\.6 comes back/)
       fireEvent.click(gate('Complex coding'))
       expect(checked('Primary unavailable')).toBe(false)
       expect(gate('Complex coding').getAttribute('aria-pressed')).toBe('false')
@@ -164,7 +166,44 @@ describe('sluice gates', () => {
     fireEvent.click(screen.getByText('Simulate'))
     const stopped = screen.getByRole('button', { name: /^Close Complex coding gate .*already stopped: Quota empty/ })
     expect(stopped.getAttribute('aria-pressed')).toBe('false')
-    expect(stopped.title).toContain('also mark its primary unavailable')
+    expect(described(stopped)).toContain('also mark the primary unavailable')
+  })
+
+  test('a gate says who would take over, and shows the way around, before it shuts', () => {
+    renderExample()
+    const run = simulate(optimize(DEFAULT_SELECTION), SAMPLE_TASKS.find((t) => t.id === 'summarize-document')!.text, { primaryUnavailable: true })
+    const result = `${modelLabel(run.author!)} takes over`
+    expect(described(gate('Research'))).toBe('Close. ' + result)
+    expect(document.querySelector('.gate-tag')).toBeNull()
+    fireEvent.pointerEnter(gate('Research'))
+    expect(document.querySelector('.gate-tag')!.textContent).toBe('Close · ' + result)
+    expect([...document.querySelectorAll('path.detour')].map((p) => p.getAttribute('data-edge'))).toEqual(['fallback:research'])
+    // Looking changes nothing.
+    expect(screen.queryByLabelText('Task simulator')).toBeNull()
+    fireEvent.pointerLeave(gate('Research'))
+    expect(document.querySelector('.gate-tag, path.detour')).toBeNull()
+  })
+
+  test('a gate without a backup says so', () => {
+    renderSingleModel()
+    expect(described(gate('Writing'))).toBe('Close. Nobody can take over')
+  })
+
+  test.each([
+    ['quotaExhausted', 'pool', 'Quota empty'],
+    ['primaryUnavailable', 'id', 'Unavailable'],
+  ] as const)('an outage (%s) shuts every gate that shares the same %s', (scenario, key, reason) => {
+    const plan = optimize(DEFAULT_SELECTION)
+    const run = simulate(plan, SAMPLE_TASKS[0].text, { [scenario]: true })
+    const down = plan.assignments.find((a) => a.role === 'complex')!.primary
+    const hit = plan.assignments.filter((a) => a.primary[key] === down[key]).map((a) => a.role)
+    expect(hit.length).toBeGreaterThan(1)
+    for (const { role } of plan.assignments) {
+      const state = gateState(role, plan, run)
+      expect(state.reason, role).toBe(hit.includes(role) ? reason : undefined)
+      if (role !== 'complex') expect(state.kind, role).toBe(hit.includes(role) ? 'linked' : 'open')
+      expect(gateState(role, plan).kind).toBe('open')
+    }
   })
 
   test('no view, panel or simulation step makes React complain', () => {
@@ -381,7 +420,7 @@ describe('review basins', () => {
   })
 
   test.each([true, false])('an independent review blocked by limits keeps the policy visible (required %s)', (required) => {
-    const matrix = reviews({ accessIds: ['local-qwen4', 'chatgpt-plus'], privacy: 'local-only', requireIndependentReview: required })
+    const matrix = reviews({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only', requireIndependentReview: required })
     expect(within(matrix).getByText(/Independent review blocked/)).toBeTruthy()
     expect(!!within(matrix).queryByText(/Ineligible/)).toBe(required)
     expect(matrix.querySelector('.preferred .ring')?.hasAttribute('data-family')).toBe(!required)
@@ -443,33 +482,16 @@ describe('views and remedies', () => {
     expect(document.querySelectorAll('path.delegation')).toHaveLength(8)
   })
 
-  test('a draft opens its gate once the blocking opt-outs are confirmed', () => {
-    saveSelection({ ...DEFAULT_SELECTION, privacy: 'no-training' })
+  test('a draft opens its gate once the blocking stack is fixed', () => {
+    saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'] })
     render(<App />)
     fireEvent.click(screen.getByText('Export'))
     expect(screen.getByRole('img', { name: /Export gate closed/ })).toBeTruthy()
-    const prerequisite = screen.getAllByText(/Turn training off in the provider's account settings first/)[0]
-    const confirm = screen.getAllByRole('button', { name: /^I already disabled training for / })[0]
-    expect(prerequisite.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    for (const label of ['Claude Pro', 'ChatGPT Plus', 'Google AI Pro']) {
-      const remedy = screen.queryAllByText('I already disabled training for ' + label)[0]
-      if (remedy) fireEvent.click(remedy)
-    }
-    expect(loadSelection()?.trainingOptOutIds.length).toBeGreaterThan(1)
-    expect(screen.getByRole('img', { name: /Export gate open/ })).toBeTruthy()
-  })
-
-  test('custom models are named as declared by the user', () => {
-    const id = 'acme/private-model'
-    saveSelection({
-      ...DEFAULT_SELECTION,
-      privacy: 'no-training',
-      accessIds: [],
-      customModels: [{ ...custom(), id, trainsOnData: 'opt-out' }],
-    })
-    render(<App />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open Stack' })[0])
+    fireEvent.change(screen.getByLabelText('Search stack'), { target: { value: 'ChatGPT Plus' } })
+    fireEvent.click(screen.getByLabelText(/^ChatGPT Plus/))
     fireEvent.click(screen.getByText('Export'))
-    expect(screen.getAllByRole('button', { name: `I already disabled training for ${id} (custom model)` }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('img', { name: /Export gate open/ })).toBeTruthy()
   })
 
   test('the automatic gauge counts assigned routes only', () => {
@@ -493,7 +515,7 @@ describe('views and remedies', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Filter access' }), { target: { value: 'local' } })
     expect(screen.getByRole('group', { name: 'Local models' })).toBeTruthy()
     expect(screen.queryByRole('checkbox', { name: 'Claude Pro' })).toBeNull()
-    expect(screen.getByText('5 models · 1 family')).toBeTruthy()
+    expect(screen.getByText('8/8 roles covered')).toBeTruthy()
     expect(document.querySelector<HTMLElement>('.wordmark')?.dataset.families).toBe('anthropic')
   })
 })
@@ -557,9 +579,9 @@ describe('table geometry', () => {
     }
   })
 
-  test('every preset lays the specialists out in the same order and at the same place', () => {
+  test('every example lays the specialists out in the same order and at the same place', () => {
     expect(TABLE_ORDER).toEqual(['design', 'coding', 'complex', 'architecture', 'writing', 'research', 'mechanical'])
-    const places = PRESETS.map(({ selection }) => {
+    const places = EXAMPLES.map(({ selection }) => {
       const { map } = lay(optimize({ ...DEFAULT_SELECTION, ...selection }))
       return TABLE_ORDER.map((role) => map.gates[role].x)
     })
@@ -567,7 +589,7 @@ describe('table geometry', () => {
       expect(xs).toEqual(places[0])
       expect(xs).toEqual([...xs].sort((a, b) => a - b))
     }
-    for (const { selection } of PRESETS) {
+    for (const { selection } of EXAMPLES) {
       const { map } = lay(optimize({ ...DEFAULT_SELECTION, ...selection }), { width: 390 })
       const ys = TABLE_ORDER.map((role) => map.gates[role].y)
       expect(ys).toEqual([...ys].sort((a, b) => a - b))
@@ -598,8 +620,23 @@ describe('table geometry', () => {
     }
   })
 
+  test('held water stops against the plate, downstream of the way around', () => {
+    for (const width of WIDTHS) {
+      const { map } = lay(optimize(failover), { width })
+      for (const role of ['orchestrator', ...TABLE_ORDER] as AuthorRoleId[]) {
+        const { x, y, r, side } = map.gates[role]
+        const [endX, endY] = map.upstream[role].at(-1)!
+        // The poured dye ends in a round cap, a little wider than the canal.
+        const gap = (side === 'right' ? y - endY : Math.abs(x - endX)) - (r + 2.5)
+        expect(gap, `${role} ${width}`).toBeGreaterThan(-3)
+        expect(gap, `${role} ${width}`).toBeLessThan(3)
+        expect(map.shapes.some((s) => s.id === 'slot:' + role)).toBe(true)
+      }
+    }
+  })
+
   test('captions keep clear of the water at every width and measured height', () => {
-    for (const { id, selection } of PRESETS) {
+    for (const { id, selection } of EXAMPLES) {
       const plan = optimize({ ...DEFAULT_SELECTION, ...selection })
       for (const width of WIDTHS) {
         for (const tall of [60, 100, 190]) expect(collisions(lay(plan, { width, tall })), `${id} ${width} ${tall}`).toEqual([])
@@ -697,6 +734,18 @@ describe('renderers', () => {
     expect(run(1000)).toBe(1000)
     relief.destroy()
     expect(document.querySelector('canvas')).toBeNull()
+  })
+
+  test('a drifting current rests when nobody moves, and starts again with the pointer', () => {
+    const run = fakeCanvas(false)
+    const relief = createRelief(document.body, () => {})
+    relief.set(scene, { live: false, uv: false, paused: false, drift: true })
+    const frames = run(3000)
+    expect(frames).toBeGreaterThan(1000)
+    expect(frames).toBeLessThan(2000)
+    fireEvent.pointerMove(window)
+    expect(run(200)).toBe(200)
+    relief.destroy()
   })
 
   /** A WebGL2 context that records what it allocates and frees. */

@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react'
-import { X, Pin, ShieldCheck } from 'lucide-react'
+import { X, Pin } from 'lucide-react'
 import { ROLE_BY_ID, MODEL_BY_ID, dispatchRule, customModel } from './catalog'
 import {
   routeLabel,
@@ -18,7 +18,6 @@ import { FamilyMark } from './FamilyMark'
 import { ORCHESTRATOR_NODE } from './graph'
 import { DYES } from './hydraulic/dyes'
 import { reviewBasin } from './hydraulic/geometry'
-import { pendingOptOuts } from './optOuts'
 import { primaryOutage } from './playback'
 import { useFocusTrap } from './useFocusTrap'
 import type { ConfigProps } from './Configure'
@@ -264,7 +263,6 @@ export function Inspector({
   run,
   close,
   update,
-  confirmOptOut,
   openCatalog,
 }: {
   modal: boolean
@@ -273,7 +271,6 @@ export function Inspector({
   run?: SimulationResult
   close: () => void
   update: ConfigProps['update']
-  confirmOptOut: (id: string) => void
   openCatalog: () => void
 }) {
   const s = plan.selection,
@@ -288,11 +285,6 @@ export function Inspector({
   const replanned = !!simulated?.reviewNeeded && (simulated.usedFallback || simulated.reviewer?.id !== planned?.reviewers[0]?.id)
   const forBackup = n.kind === 'fallback' && !!route && !replanned
   const review = forBackup ? reviewOf(route) : planned
-  const optOuts = pendingOptOuts(s).filter(
-    (o) =>
-      route?.accessId === o.id ||
-      excluded?.some((x) => x.route.accessId === o.id && x.reasons.some((r) => r.kind === 'privacy' && r.policy === 'opt-out')),
-  )
   function pin(id?: string) {
     const pinnedRoutes = { ...s.pinnedRoutes }
     if (id) pinnedRoutes[n.role] = id
@@ -325,20 +317,6 @@ export function Inspector({
               {w.message} {w.remedy}
             </p>
           ))}
-        {optOuts.length > 0 && (
-          <div className="remedy">
-            <p>
-              May train on your data. Turn training off in the provider's settings first, then confirm it here to
-              clear this access for protected work.
-            </p>
-            {optOuts.map((o) => (
-              <button key={o.id} className="soft" onClick={() => confirmOptOut(o.id)}>
-                <ShieldCheck />
-                Confirm opt-out · {o.label}
-              </button>
-            ))}
-          </div>
-        )}
         {s.pinnedRoutes[n.role] && (
           <button className="soft" onClick={() => pin()}>
             Restore automatic routing

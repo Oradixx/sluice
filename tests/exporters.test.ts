@@ -1,15 +1,15 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SELECTION, HARNESSES, PRESETS } from '../src/catalog/index.ts'
+import { DEFAULT_SELECTION, HARNESSES } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts, buildZip, getSetupPrompt } from '../src/exporters/index.ts'
 import type { HarnessId, UserSelection } from '../src/types.ts'
-import { custom, select } from './helpers.ts'
+import { EXAMPLES, custom, select } from './helpers.ts'
 
 const artifacts = (s: Partial<UserSelection> = {}) => buildExportArtifacts(optimize(select(s)))
 const stack = ['claude-max', 'chatgpt-plus', 'google-ai-pro']
 const everyExport = [
-  ...PRESETS.map((p) => p.selection),
+  ...EXAMPLES.map((p) => p.selection),
   ...HARNESSES.map((h) => select({ harness: h.id, accessIds: [...stack, 'copilot-pro', 'deepseek-api', 'local-qwen4'], customModels: [custom()] })),
   select({ accessIds: [] }),
 ].map((s) => buildExportArtifacts(optimize(s)))
