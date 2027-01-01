@@ -31,10 +31,16 @@ npm run build
 npm run preview
 ```
 
-After a build, this script opens every view from 360 to 1440 pixels wide in headless Chrome. It fails on overlapping text, text over a canal, horizontal overflow, console errors and external requests. It needs a local Chrome, whose path you can set in `CHROME`, and saves screenshots if you name a directory.
+After a build, this script opens every view from 320 to 1440 pixels wide in headless Chrome, with the longest lists. It fails on overlapping text, text over a canal, horizontal overflow, console errors and external requests. It needs a local Chrome, whose path you can set in `CHROME`, and saves screenshots if you name a directory.
 
 ```sh
 node scripts/check-overlaps.mjs [directory]
+```
+
+[CATALOG.md](CATALOG.md) explains what gets into the catalog, how to add a plan or a model, and what was left out. Before a new catalog date, this script compares model IDs, prices and limits with [models.dev](https://models.dev).
+
+```sh
+node scripts/check-catalog.ts
 ```
 
 The build produces a static site in `dist/`. Local builds use the origin root. GitHub Actions builds use the `/sluice/` base path.
