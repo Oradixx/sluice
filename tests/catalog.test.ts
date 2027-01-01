@@ -71,6 +71,8 @@ describe('a catalog entry', () => {
       if (o.kind === 'api') expect(o.price, o.id).toBe('pay per use')
       for (const rate of Object.values(o.rates ?? {})) expect(rate, o.id).toBeGreaterThan(0)
     }
+    // A generous limit is still a limit: only a local model is free of any quota.
+    expect(ACCESSES.filter((a) => a.kind !== 'local' && a.models.some((m) => m.drain === 0)).map((a) => a.id)).toEqual([])
     // A bigger size of one plan never holds less.
     const amount = (price: string) => Number(/[\d.]+/.exec(price)?.[0])
     const plans = ACCESSES.filter((a) => a.kind === 'subscription' && !a.price.includes('seat'))

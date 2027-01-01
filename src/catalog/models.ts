@@ -42,6 +42,7 @@ const SOURCES = {
   stepfun: ['https://platform.stepfun.ai/docs/en/guides/pricing/details'],
   subq: ['https://docs.subq.ai/'],
   zen: ['https://opencode.ai/docs/console/models/'],
+  llmgateway: ['https://devpass.llmgateway.io/models', 'https://api.llmgateway.io/v1/models'],
   gateway: ['https://vercel.com/ai-gateway/models'],
   copilot: ['https://docs.github.com/en/copilot/reference/ai-models/supported-models'],
   qwen4: ['https://ollama.com/library/qwen4', 'https://docs.ollama.com/context-length'],
@@ -418,6 +419,9 @@ export const MODELS: ModelSpec[] = [
   }),
   model('microsoft', 'mai-code-2', 'MAI Code 2', [1, 5], 1_050_000, ALL_EFFORTS, scores(2, 3, 3, 2, 2, 2, 3), 'low', SOURCES.copilot, {
     cost: { max: 0.57 }, estimated: ['max'],
+  }),
+  model('inclusionai', 'ling-3.3-flash', 'Ling 3.3 Flash', [0.3, 0.9], 262_144, UP_TO_HIGH, scores(3, 3, 4, 2, 3, 3, 4), 'low', SOURCES.llmgateway, {
+    cost: { high: 4.58 }, fact: 'Released on December 26, 2026. Gateways serve it with a shorter context than the 1M it was built for.',
   }),
   {
     id: 'muse-glimmer-1.5:30b',

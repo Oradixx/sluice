@@ -31,7 +31,7 @@ export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 export type Dispatch = 'native' | 'external-cli' | 'manual'
 export type HarnessId = 'generic' | 't3-code' | 'claude-code' | 'opencode' | 'cursor' | 'antigravity'
 /** Command-line agents that come with an offer. */
-export type ToolId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'vibe' | 'grok' | 'kiro' | 'droid' | 'amp'
+export type ToolId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'vibe' | 'grok' | 'kiro' | 'commandcode' | 'droid' | 'amp'
 export type AccessKind = 'subscription' | 'api' | 'free' | 'local'
 export type TrainingPolicy = 'no' | 'opt-out' | 'yes' | 'unknown'
 export type Confidence = 'high' | 'medium' | 'low'

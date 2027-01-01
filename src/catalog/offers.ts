@@ -214,6 +214,10 @@ const GO: Omit<Offer, 'id' | 'label' | 'kind' | 'price' | 'capacity'> = {
   ],
 }
 
+/** Turns published monthly limits per model, in USD at API prices, into rates of the limit most models get. */
+const perModel = (usual: number, limits: Record<string, string[]>) =>
+  Object.fromEntries(Object.entries(limits).flatMap(([usd, ids]) => ids.map((id) => [id, usual / Number(usd)])))
+
 const same = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, id]))
 /** Current models only: on a gateway, an older one costs the same. */
 const ZEN_IDS: Record<string, string> = {
@@ -286,6 +290,47 @@ const AMP_IDS: Record<string, string> = {
   ...prefixed('zhipuai', ...GLM),
   ...prefixed('amazon', 'ergo-1.0'),
 }
+/** Anything that costs at least $5 per 1M input tokens or $15 per 1M output tokens. */
+const DEVPASS_PREMIUM = ['claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.3-astra', 'gemini-4-carbon', 'gemini-4-neon', 'muse-wonder-1.0']
+/** Mistral Large 4 is missing: this gateway lists no effort for it. */
+const DEVPASS = [
+  'claude-sonnet-5-6', 'claude-haiku-5-5', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gemini-helium', 'gemini-4-hydrogen', ...DEVPASS_PREMIUM,
+  'mistral-5-flash', 'mistral-5-nano', 'deepseek-flash', ...GLM, ...KIMI, ...MINIMAX, 'qwen4-max', 'grok-4.7', 'muse-ember-1.1', ...MIMO, 'step-5',
+  'hy4', 'hy4.1-flash', 'ergo-1.0', 'ling-3.3-flash',
+]
+const devpassRates = (premium: number) => Object.fromEntries(DEVPASS_PREMIUM.map((id) => [id, premium]))
+
+/** Mistral Large 4 is missing: it has one effort level there, half its context, and twice its price. */
+const COMMAND_IDS: Record<string, string> = {
+  ...same('claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', ...GPT_ALL),
+  ...prefixed('google', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-helium'),
+  ...prefixed('mistral', 'mistral-5-flash', 'mistral-5-nano'),
+  'deepseek-flash': 'deepseek/deepseek-v4.1-flash',
+  'glm-5.4': 'zai-org/GLM-5.4', 'glm-5.3': 'zai-org/GLM-5.3', 'glm-5.3-flash': 'z-ai/glm-5.3-flash',
+  'kimi-k3.1-pro': 'moonshotai/Kimi-K3.1-Pro', 'kimi-k3.2-flash': 'moonshotai/Kimi-K3.2-Flash',
+  ...prefixed('minimax', ...MINIMAX),
+  'qwen4-max': 'Qwen/Qwen4-Max',
+  ...prefixed('xai', 'grok-4.7'),
+  ...prefixed('meta', 'muse-wonder-1.0', 'muse-ember-1.1'),
+  ...prefixed('xiaomi', ...MIMO),
+  'step-5': 'stepfun/Step-5',
+  ...prefixed('tencent', 'hy4', 'hy4.1-flash'),
+  ...prefixed('subquadratic', 'subq-savant-1.5'),
+  ...prefixed('amazon', 'ergo-1.0'),
+}
+const COMMAND_GO = [
+  'deepseek-flash', 'glm-5.3', 'glm-5.3-flash', ...KIMI, ...MINIMAX, 'qwen4-max', 'gpt-6-luna', 'mistral-5-flash', 'mistral-5-nano',
+  'muse-ember-1.1', ...MIMO, 'hy4', 'hy4.1-flash', 'subq-savant-1.5', 'ergo-1.0',
+]
+const COMMAND_GOAT = [...COMMAND_GO, 'glm-5.4', 'grok-4.7', 'step-5', 'gemini-helium', 'claude-sonnet-5-6', 'claude-haiku-5-5']
+const COMMAND_PRO = [...COMMAND_GOAT, 'gpt-6.2-sol', 'gpt-6.1-terra', 'gemini-4-carbon', 'gemini-4-neon']
+const COMMAND_MAX = [...COMMAND_PRO, 'claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.3-astra', 'muse-wonder-1.0']
+/** The models that launched with a smaller limit on GOAT and Pro. */
+const COMMAND_NEW = ['glm-5.4', 'kimi-k3.2-flash', 'qwen4-max', 'hy4.1-flash', 'mistral-5-flash', 'mistral-5-nano', 'gemini-helium']
+const COMMAND_MAX_RATES = perModel(150, {
+  100: ['claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gemini-4-neon', 'muse-wonder-1.0'],
+})
+const COMMAND_DOCS = 'https://commandcode.ai/docs'
 
 /** Offers grouped by who sells them, in the order of the picker. */
 export const OFFERS: OfferGroup[] = [
@@ -734,6 +779,47 @@ export const OFFERS: OfferGroup[] = [
     ],
   },
   {
+    id: 'llmgateway',
+    label: 'LLM Gateway',
+    checked: '2027-01-02',
+    gateway: true,
+    accesses: sizes('DevPass', {
+      reach: openCode('llmgateway'), training: 'opt-out', trainingNote: 'Some hosts may train on your data. Turn on "No AI training" in the DevPass settings.',
+      // It does not list every effort level that Sluice may ask of these three.
+      models: DEVPASS, fixedEffort: ['step-5', 'gemini-4-carbon', 'muse-wonder-1.0'],
+      nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-1214', 'grok-4.7': 'grok-4-7' },
+      sources: ['https://devpass.llmgateway.io/', 'https://docs.llmgateway.io/devpass', 'https://docs.llmgateway.io/learn/model-categories', 'https://docs.llmgateway.io/guides/opencode', 'https://llmgateway.io/legal/privacy'],
+    }, [
+      ['devpass-lite', 'Lite', '$29/month', 1160, { rates: devpassRates(2.3), notes: ['Includes $58 of usage at list prices. At most 8% of it in a day, and 10% in a week on models that cost $15 or more per million output tokens.'] }],
+      ['devpass-pro', 'Pro', '$79/month', 3160, { rates: devpassRates(1.9), notes: ['Includes $158 of usage at list prices. At most 9% of it in a day, and 12% in a week on models that cost $15 or more per million output tokens.'] }],
+      ['devpass-max', 'Max', '$179/month', 7160, { rates: devpassRates(1.6), notes: ['Includes $358 of usage at list prices. At most 10% of it in a day, and 15% in a week on models that cost $15 or more per million output tokens.'] }],
+    ]),
+  },
+  {
+    id: 'fireworks',
+    label: 'Fireworks',
+    checked: '2027-01-02',
+    gateway: true,
+    accesses: sizes('Fireworks Nexus', {
+      reach: { opencode: { provider: 'fireworks-ai', connect: 'Fireworks connected in OpenCode with a Nexus key (`/connect`).' } },
+      training: 'no', trainingNote: 'Nexus keeps no data on any plan, and never trains on it.',
+      models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', ...MINIMAX, 'deepseek-flash'],
+      nativeIds: {
+        'glm-5.3': 'accounts/fireworks/models/glm-5p3', 'glm-5.3-flash': 'accounts/fireworks/models/glm-5p3-flash',
+        'kimi-k3.1-pro': 'accounts/fireworks/models/kimi-k3p1-pro', 'minimax-m4': 'accounts/fireworks/models/minimax-m4',
+        'minimax-m3.1-flash': 'accounts/fireworks/models/minimax-m3p1-flash', 'deepseek-flash': 'accounts/fireworks/models/deepseek-v4p1-flash-1214',
+      },
+      confidence: 'medium',
+      sources: ['https://docs.fireworks.ai/nexus/plans.md', 'https://docs.fireworks.ai/nexus/open-models.md', 'https://docs.fireworks.ai/nexus/harnesses/opencode.md', 'https://docs.fireworks.ai/nexus/data-security.md'],
+      notes: ['Fireworks publishes how the sizes compare (1, 3, 10 and 25), not how much usage Pro includes. A Fireworks platform key does not carry the plan.'],
+    }, [
+      ['nexus-pro', 'Pro', '$8/month', 240],
+      ['nexus-max', 'Max', '$24/month', 720],
+      ['nexus-ultra', 'Ultra 10x', '$80/month', 2400],
+      ['nexus-ultra-25x', 'Ultra 25x', '$200/month', 6000],
+    ]),
+  },
+  {
     id: 'ollama-cloud',
     label: 'Ollama Cloud',
     checked: '2027-01-01',
@@ -787,6 +873,35 @@ export const OFFERS: OfferGroup[] = [
     ]),
   },
   {
+    id: 'neuralwatt',
+    label: 'Neuralwatt',
+    checked: '2027-01-02',
+    gateway: true,
+    accesses: sizes('Neuralwatt', {
+      reach: openCode('neuralwatt'), training: 'no', trainingNote: 'Neuralwatt deletes prompts within 24 hours and never trains on them.',
+      models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'mimo-v2.6-pro', 'deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash' }, fixedEffort: MIMO,
+      confidence: 'medium', sources: ['https://portal.neuralwatt.com/pricing', 'https://portal.neuralwatt.com/privacy', 'https://docs.neuralwatt.com/integrations/opencode'],
+      notes: ['Billed by energy, not by token. The usage counted here is what Neuralwatt says a typical month is worth at list prices.'],
+    }, [
+      ['neuralwatt-basic', 'Basic', '$20/month', 1140],
+      ['neuralwatt-standard', 'Standard', '$50/month', 3000],
+      ['neuralwatt-pro', 'Pro', '$100/month', 6400],
+      ['neuralwatt-max', 'Max', '$200/month', 13_740],
+    ]),
+  },
+  {
+    id: 'kimchi',
+    label: 'Kimchi',
+    checked: '2027-01-02',
+    gateway: true,
+    accesses: sizes('Kimchi', {
+      reach: openCode('kimchi'), training: 'unknown', trainingNote: UNKNOWN,
+      models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'ergo-1.0', 'deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-1214' },
+      sources: ['https://kimchi.dev/pricing', 'https://docs.kimchi.dev/docs/model-apis-pricing', 'https://docs.kimchi.dev/docs/opencode.md'],
+      notes: ['Includes $25 of usage at list prices. More is billed per use.'],
+    }, [['kimchi-coder', 'Coder', '$20/month', 500]]),
+  },
+  {
     id: 'hyper',
     label: 'Charm Hyper',
     checked: '2027-01-01',
@@ -832,6 +947,34 @@ export const OFFERS: OfferGroup[] = [
       ['kiro-pro-plus', 'Pro+', '$40/month', 1200],
       ['kiro-pro-max', 'Pro Max', '$100/month', 3000],
       ['kiro-power', 'Power', '$200/month', 6000],
+    ]),
+  },
+  {
+    id: 'commandcode',
+    label: 'Command Code',
+    checked: '2027-01-02',
+    gateway: true,
+    accesses: sizes('Command Code', {
+      reach: { tool: 'commandcode' }, training: 'opt-out', trainingNote: 'Some hosts may keep or train on your data. Set `CMD_ZDR=1` to refuse them: some models then cost more.',
+      models: COMMAND_MAX, nativeIds: COMMAND_IDS, fixedEffort: MIMO,
+      sources: [`${COMMAND_DOCS}/resources/pricing-limits`, `${COMMAND_DOCS}/reference/cli/models`, `${COMMAND_DOCS}/headless`, `${COMMAND_DOCS}/resources/zdr`, 'https://commandcode.ai/privacy'],
+    }, [
+      ['command-go', 'Go', '$1/month', 120, {
+        models: COMMAND_GO, rates: perModel(6, { 10: ['deepseek-flash', 'glm-5.3', 'glm-5.3-flash'] }),
+        notes: ['Each model has its own monthly limit, $6 of usage for most. Works only in Command Code, which shows one sponsored line and keeps telemetry on.'],
+      }],
+      ['command-goat', 'GOAT', '$10/month', 400, {
+        models: COMMAND_GOAT,
+        rates: perModel(20, { 100: ['deepseek-flash', 'glm-5.3-flash'], 60: ['glm-5.3', 'kimi-k3.1-pro'], 30: ['subq-savant-1.5'], 15: COMMAND_NEW, 10: ['claude-sonnet-5-6'] }),
+        notes: ['Each model has its own monthly limit, $20 of usage for most. A fifth of the plan can be used in 5 hours, and half in a week.'],
+      }],
+      ['command-pro', 'Pro', '$20/month', 600, {
+        models: COMMAND_PRO,
+        rates: perModel(30, { 110: ['deepseek-flash', 'glm-5.3-flash'], 70: ['glm-5.3', 'kimi-k3.1-pro'], 40: ['subq-savant-1.5'], 25: COMMAND_NEW, 20: ['claude-sonnet-5-6', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gemini-4-neon'] }),
+        notes: ['Each model has its own monthly limit, $30 of usage for most. A fifth of the plan can be used in 5 hours, and half in a week.'],
+      }],
+      ['command-max-10x', 'Max 10x', '$100/month', 3000, { rates: COMMAND_MAX_RATES, notes: ['Includes $150 of usage, and at most $100 of it on premium models.'] }],
+      ['command-max-20x', 'Max 20x', '$200/month', 6000, { rates: COMMAND_MAX_RATES, notes: ['Includes $300 of usage, and at most $200 of it on premium models.'] }],
     ]),
   },
   {

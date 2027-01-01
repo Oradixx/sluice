@@ -33,6 +33,7 @@ export const FAMILIES = {
   subq: { label: 'SubQ', line: 'Savant', mark: 'SQ', dye: '#C03FD0', fill: '#8E249C' },
   amazon: { label: 'Amazon', line: 'Ergo', mark: 'AM', dye: '#A8683A', fill: '#7A4620' },
   microsoft: { label: 'Microsoft', line: 'MAI', mark: 'MS', dye: '#5D8AA8', fill: '#3A6179' },
+  inclusionai: { label: 'InclusionAI', line: 'Ling', mark: 'IN', dye: '#8BD04A', fill: '#3F7A12' },
   other: { label: 'Other', line: 'Other', mark: 'OT', dye: '#93A01C', fill: '#5C660A' },
 } satisfies Record<string, FamilyRecord>
 

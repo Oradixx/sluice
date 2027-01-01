@@ -115,6 +115,12 @@ const TOOLS: Record<ToolId, Tool> = {
     unattended: '--trust-all-tools',
     ready: { plan: 'Kiro CLI installed and signed in with this plan (`kiro-cli chat --no-interactive`).' },
   },
+  commandcode: {
+    via: 'Command Code CLI',
+    command: 'cmd -p "<brief>" -m <model> --effort <effort>',
+    unattended: '--yolo',
+    ready: { plan: 'Command Code CLI installed and signed in with this plan (`cmd -p`, or `cmdc -p` on Windows).' },
+  },
   droid: {
     via: 'Droid CLI',
     command: 'droid exec -m <model> -r <effort> "<brief>"',

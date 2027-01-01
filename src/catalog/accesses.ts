@@ -53,7 +53,8 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
       const note = o.modelNotes?.[id]
       return {
         ...entry,
-        drain: Math.round((o.drains?.[id] ?? entry.drain) * factor * (rate ?? 1)),
+        // A generous limit is still a limit: only a local model drains nothing.
+        drain: Math.max(Math.min(entry.drain, 1), Math.round((o.drains?.[id] ?? entry.drain) * factor * (rate ?? 1))),
         ...(rate ? { quotaRate: rate } : {}),
         ...(o.kind === 'local' || o.fixedEffort?.includes(id) ? { fixedEffort: true } : {}),
         ...(note ? { trainingNote: note } : {}),
