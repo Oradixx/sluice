@@ -4,8 +4,8 @@ import { assignRoles, reasonsFor } from './assign.ts'
 import { buildContext } from './context.ts'
 import { diagnose } from './diagnostics.ts'
 import { effortFor } from './effort.ts'
-import { protectedLane } from './eligibility.ts'
 import { fallbacksFor } from './fallbacks.ts'
+import { protectedLane } from './protected.ts'
 import { buildReviewMatrix, reviewCandidates } from './review.ts'
 
 export interface OptimizeOptions {
@@ -34,9 +34,9 @@ export function optimize(selection: UserSelection, options: OptimizeOptions = {}
     }
   })
   const uncovered = result.uncovered.map(({ role, excluded }) => ({ role, excluded }))
-  const reviewers = reviewCandidates(ctx)
-  const review = buildReviewMatrix(assignments, reviewers, ctx)
-  const lane = protectedLane(ctx)
+  const candidates = reviewCandidates(ctx)
+  const review = buildReviewMatrix(assignments, candidates, ctx)
+  const lane = protectedLane({ assignments, review, reviewCandidates: candidates }, ctx)
 
   return {
     schemaVersion: 1,
@@ -45,7 +45,7 @@ export function optimize(selection: UserSelection, options: OptimizeOptions = {}
     assignments,
     uncovered,
     review,
-    reviewCandidates: reviewers,
+    reviewCandidates: candidates,
     protectedLane: lane,
     diagnostics: diagnose({ assignments, uncovered, review, protectedLane: lane, pins: result, today: options.today }, ctx),
   }

@@ -12,6 +12,7 @@ import {
   DISPATCH_LABEL,
   modelLabel,
   accessLabel,
+  effortLabel,
   familyLabel,
 } from './engine'
 import { FamilyMark } from './FamilyMark'
@@ -77,7 +78,7 @@ function Panel({
             <strong className="headline">{modelLabel(route)}</strong>
             <p>
               {familyLabel(route.family)} · {accessLabel(route)}
-              {effort && ` · ${effort} effort`}
+              {effort && ` · ${effortLabel(route, effort)} effort`}
             </p>
             <code>{route.nativeId}</code>
           </>

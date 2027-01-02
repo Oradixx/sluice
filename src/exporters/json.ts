@@ -1,5 +1,5 @@
 import { CRITICAL_WORK, HARNESS_BY_ID } from '../catalog/index.ts'
-import { asksFirst } from '../engine/index.ts'
+import { asksFirst, effortLabel } from '../engine/index.ts'
 import type { Effort, OrchestrationPlan, Route } from '../types.ts'
 import { ruleOf, targetModel } from './common.ts'
 
@@ -9,15 +9,18 @@ export function buildJson(plan: OrchestrationPlan): string {
   const harness = HARNESS_BY_ID[selection.harness]
   const target = (route: Route, effort?: Effort) => {
     const rule = ruleOf(route, plan)
+    const level = effort && effortLabel(route, effort)
     return {
       model: targetModel(route, plan),
       family: route.family,
       access: route.accessId,
       quotaPool: route.pool,
+      ...(route.gateway ? { gateway: route.gateway } : {}),
       dispatch: route.dispatch,
       via: rule.via,
       ...(rule.instance ? { instance: rule.instance } : {}),
-      ...(effort ? { effort, ...(rule.effortOption ? { effortOption: rule.effortOption } : {}) } : {}),
+      ...(level ? { effort: level } : {}),
+      ...(level && level !== 'default' && rule.effortOption ? { effortOption: rule.effortOption } : {}),
     }
   }
   const document = {
@@ -49,6 +52,7 @@ export function buildJson(plan: OrchestrationPlan): string {
       otherModels: 'ask-user',
       review: { when: ['on request', ...CRITICAL_WORK], passes: 1, otherwise: 'passing-test' },
       onQuotaError: 'skip-quota-pool-until-reset',
+      onGatewayDown: 'skip-every-route-of-that-gateway',
     },
     uncoveredRoles: plan.uncovered.map((u) => u.role),
     review: plan.review.map((r) => ({

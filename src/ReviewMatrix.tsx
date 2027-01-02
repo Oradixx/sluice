@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { ROLE_BY_ID } from './catalog'
-import { accessLabel, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
+import { accessLabel, effortLabel, effortOn, familyLabel, modelLabel, routeLabel } from './engine'
 import { FamilyMark } from './FamilyMark'
 import { reviewBasin } from './hydraulic/geometry'
 import { useReviewScene } from './hydraulic/useReviewScene'
@@ -73,7 +73,7 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
               <span>
                 {!ineligible && <span className="role">{i ? 'Next in line' : entry.independent ? 'Preferred reviewer' : 'Same-family reviewer'}</span>}
                 <strong>{modelLabel(route)}</strong>
-                <FamilyMark family={route.family} /> {accessLabel(route)} · {effortOn(plan, route, 'review')} effort
+                <FamilyMark family={route.family} /> {accessLabel(route)} · {effortLabel(route, effortOn(plan, route, 'review'))} effort
                 {ineligible && <span className="alert">Ineligible: same family</span>}
                 {!i && entry.weak && <span className="alert">This reviewer is much weaker than your best one.</span>}
               </span>

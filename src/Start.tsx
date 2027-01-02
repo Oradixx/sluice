@@ -1,11 +1,11 @@
 import { useMemo, useState, type CSSProperties } from 'react'
-import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
-import { ACCESSES, GOALS, HARNESSES, MODEL_BY_ID, PRESETS, presetOf } from './catalog'
+import { ArrowRight, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
+import { ACCESSES, FAMILIES, GOALS, HARNESSES, MODEL_BY_ID, PRESETS, PROVIDERS, accessFilter, presetOf } from './catalog'
 import { modelLabel, optimize } from './engine'
 import { dyeOf, sortFamilies, wellDye } from './hydraulic/dyes'
 import type { Light } from './hydraulic/lighting'
 import { StartWordmark } from './hydraulic/StartWordmark'
-import type { AccessKind, Family, OrchestrationPlan, Route, UserSelection } from './types'
+import type { AccessKind, OrchestrationPlan, Route, UserSelection } from './types'
 import './start.css'
 
 const writes = (h: (typeof HARNESSES)[number]) =>
@@ -20,32 +20,31 @@ const columns: [AccessKind, string, string][][] = [
     ['local', 'Local models', 'Nothing leaves your machine'],
   ],
 ]
-/** What people call the models of each family. */
-const LINE: Record<Family, string> = {
-  anthropic: 'Claude', openai: 'GPT', google: 'Gemini', mistral: 'Mistral',
-  deepseek: 'DeepSeek', meta: 'Muse', qwen: 'Qwen', other: 'Other',
-}
 const list = (items: string[]) => (items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
+/** A gateway has too many names to read. Search finds the others. */
+const cut = (items: string[], max: number, rest: string) =>
+  items.length > max ? `${items.slice(0, max - 1).join(', ')} and ${items.length - max + 1} more${rest}` : ''
+
+/** Waiting behind a button, so that the usual plans stay easy to scan. */
+const OTHERS = PROVIDERS.filter((p) => !p.accesses.some((a) => a.common)).map((p) => p.label)
 
 const options = ACCESSES.map((access) => {
   const names = access.models.map(({ modelId }) => MODEL_BY_ID.get(modelId)!.label)
   const families = sortFamilies(access.models.map((m) => MODEL_BY_ID.get(m.modelId)!.family))
   // The provider's own models come first, whatever the order of the dyes.
-  const lines = [...families].sort((a, b) => +(b === access.providerId) - +(a === access.providerId)).map((f) => LINE[f])
-  const tier = access.label.lastIndexOf(' ')
+  const lines = [...families].sort((a, b) => +(b === access.providerId) - +(a === access.providerId)).map((f) => FAMILIES[f].line)
   return {
     id: access.id,
     kind: access.kind,
     label: access.label,
-    /** "GitHub Copilot" and "Pro+": the tiers of one plan share a row. */
-    plan: access.label.slice(0, tier),
-    tier: access.label.slice(tier + 1),
+    common: access.common,
+    plan: access.plan,
+    tier: access.tier,
     price: access.price.replace(/^from (.*)\/month$/, '$1+').replace('/month', ''),
     names,
     families,
     summary:
-      access.kind === 'local' ? `${names[0].match(/\d+B/)?.[0] ?? names[0]}, via Ollama` : names.length > 1 ? `${list(lines)} models` : names[0],
-    search: [access.label, access.providerId, access.kind, ...names, ...access.models.map((m) => m.modelId)].join(' ').toLowerCase(),
+      access.kind === 'local' ? `${names[0].match(/\d+B/)?.[0] ?? names[0]}, via Ollama` : names.length > 1 ? cut(lines, 5, ' families') || `${list(lines)} models` : names[0],
   }
 })
 type Option = (typeof options)[number]
@@ -76,10 +75,15 @@ type Props = {
 
 export function Start({ light, selection, onChange, example, shared, explore, build }: Props) {
   const [query, setQuery] = useState('')
+  const [more, setMore] = useState(false)
+  /** Unticked here, so the row stays under the pointer. */
+  const [dropped, setDropped] = useState<string[]>([])
   const { accessIds, customModels, goal, harness } = selection
   const change = (patch: Partial<UserSelection>) => onChange({ ...selection, ...patch })
   const term = query.trim().toLowerCase()
-  const matches = options.filter((a) => a.search.includes(term))
+  const named = (a: Option) => a.label.toLowerCase().includes(term)
+  const matches = term ? options.filter(accessFilter(term)).sort((a, b) => +named(b) - +named(a)) : options.filter((a) => a.common)
+  const others = options.filter((a) => !a.common && (more || accessIds.includes(a.id) || dropped.includes(a.id)))
   const plan = useMemo(() => optimize(selection), [selection])
   const { rolesCovered, fallbackCoverage, warnings } = plan.diagnostics
   const blocker = warnings.find((w) => w.severity === 'critical')
@@ -95,14 +99,74 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
       aria-label={label}
       aria-description={names.join(', ')}
       checked={accessIds.includes(id)}
-      onChange={(e) => change({ accessIds: e.target.checked ? [...accessIds, id] : accessIds.filter((a) => a !== id) })}
+      onChange={(e) => {
+        if (!e.target.checked) setDropped([...dropped, id])
+        change({ accessIds: e.target.checked ? [...accessIds, id] : accessIds.filter((a) => a !== id) })
+      }}
     />
   )
   /** A search by model shows the models it found. */
-  const summary = (a: Option) => a.names.filter((n) => term && n.toLowerCase().includes(term)).join(', ') || a.summary
+  const summary = (a: Option) => {
+    const hits = a.names.filter((n) => term && n.toLowerCase().includes(term))
+    return cut(hits, 4, '') || hits.join(', ') || a.summary
+  }
   /** Touch screens have no tooltip, so they list the models of a checked access. */
-  const models = (a: Option) => accessIds.includes(a.id) && <small className="models">{a.names.join(', ')}</small>
+  const models = (a: Option) => accessIds.includes(a.id) && <small className="models">{cut(a.names, 12, '') || a.names.join(', ')}</small>
   const dye = (a: Option) => ({ '--dye': wellDye(a.families) }) as CSSProperties
+
+  const table = (offers: Option[], name = (title: string) => title) => (
+    <div className="access-columns">
+      {columns.map((groups) => {
+        const shown = groups.filter(([kind]) => offers.some((a) => a.kind === kind))
+        if (!shown.length) return null
+        return (
+          <div key={groups[0][0]} className={groups[0][0]}>
+            {shown.map(([kind, title, detail]) => {
+              const found = offers.filter((a) => a.kind === kind)
+              return (
+                <div className="access-group" key={kind} role="group" aria-label={name(title)}>
+                  <h3>{name(title)}</h3>
+                  <small>{detail}</small>
+                  {kind === 'subscription'
+                    ? [...new Set(found.map((a) => a.plan))].map((name) => {
+                        const tiers = found.filter((a) => a.plan === name)
+                        return (
+                          <div className="plan" key={name}>
+                            <span>
+                              <b>{name}</b>
+                              <small>{summary(tiers.at(-1)!)}</small>
+                            </span>
+                            <div>
+                              {tiers.map((a) => (
+                                <label key={a.id} title={a.names.join(', ')} style={dye(a)}>
+                                  {well(a)}
+                                  <b>{a.tier}</b>
+                                  <small>{a.price}</small>
+                                </label>
+                              ))}
+                            </div>
+                            {models(tiers.findLast((a) => accessIds.includes(a.id)) ?? tiers[0])}
+                          </div>
+                        )
+                      })
+                    : found.map((a) => (
+                        <label key={a.id} title={a.names.join(', ')} style={dye(a)}>
+                          {well(a)}
+                          <span>
+                            <b>{a.label.replace(/^Local | \(Ollama\)$| free tier$/g, '')}</b>
+                            <small>{summary(a)}</small>
+                            {a.names.length > 1 && models(a)}
+                          </span>
+                        </label>
+                      ))}
+                </div>
+              )
+            })}
+          </div>
+        )
+      })}
+    </div>
+  )
 
   return (
     <main className="start">
@@ -170,57 +234,17 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
                   </button>
                 </p>
               )}
-              <div className="access-columns">
-                {columns.map((groups) => {
-                  const shown = groups.filter(([kind]) => matches.some((a) => a.kind === kind))
-                  if (!shown.length) return null
-                  return (
-                    <div key={groups[0][0]} className={groups[0][0]}>
-                      {shown.map(([kind, title, detail]) => {
-                        const found = matches.filter((a) => a.kind === kind)
-                        return (
-                          <div className="access-group" key={kind} role="group" aria-label={title}>
-                            <h3>{title}</h3>
-                            <small>{detail}</small>
-                            {kind === 'subscription'
-                              ? [...new Set(found.map((a) => a.plan))].map((name) => {
-                                  const tiers = found.filter((a) => a.plan === name)
-                                  return (
-                                    <div className="plan" key={name}>
-                                      <span>
-                                        <b>{name}</b>
-                                        <small>{summary(tiers.at(-1)!)}</small>
-                                      </span>
-                                      <div>
-                                        {tiers.map((a) => (
-                                          <label key={a.id} title={a.names.join(', ')} style={dye(a)}>
-                                            {well(a)}
-                                            <b>{a.tier}</b>
-                                            <small>{a.price}</small>
-                                          </label>
-                                        ))}
-                                      </div>
-                                      {models(tiers.findLast((a) => accessIds.includes(a.id)) ?? tiers[0])}
-                                    </div>
-                                  )
-                                })
-                              : found.map((a) => (
-                                  <label key={a.id} title={a.names.join(', ')} style={dye(a)}>
-                                    {well(a)}
-                                    <span>
-                                      <b>{a.label.replace(/^Local | \(Ollama\)$| free tier$/g, '')}</b>
-                                      <small>{summary(a)}</small>
-                                      {a.names.length > 1 && models(a)}
-                                    </span>
-                                  </label>
-                                ))}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )
-                })}
-              </div>
+              {table(matches)}
+              {!term && (
+                <>
+                  <button className="more" aria-expanded={more} onClick={() => setMore(!more)}>
+                    <ChevronDown />
+                    <b>{more ? 'Fewer providers' : 'More providers'}</b>
+                    <small>{OTHERS.join(', ')}</small>
+                  </button>
+                  {others.length > 0 && table(others, (title) => `More ${title[0].toLowerCase()}${title.slice(1)}`)}
+                </>
+              )}
             </div>
             <div>
               <h2 id="goal-step">What matters most?</h2>

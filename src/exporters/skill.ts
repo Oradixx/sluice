@@ -1,5 +1,5 @@
 import { ACCESS_BY_ID } from '../catalog/index.ts'
-import { DISPATCH_LABEL, accessLabel } from '../engine/index.ts'
+import { DISPATCH_LABEL, accessLabel, routeLabel } from '../engine/index.ts'
 import type { ExportFile, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, SKILL_NAME, agentFile, agentName, agentTargets, harnessOf, keepAgentsRules, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
@@ -49,7 +49,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 1. List the models in \`assets/orchestration.json\` under \`roles\`, \`review\` and \`protectedLane\`.
 2. For each one, check that the harness or CLI in \`references/harness.md\` can reach it. Use model lists, version commands and status commands only.
 3. If a check would show a credential, skip it and ask the user to confirm access instead.
-4. Report each model as available, missing or not checked.
+4. Report each model as available, missing or not checked.${accountChecks(plan).length > 0 ? `\n5. Show the user each line under "${ACCOUNT_CHECKS}" in \`references/harness.md\`, and ask them to check it. Never change those settings yourself.` : ''}
 
 ## 3. Substitute
 
@@ -70,7 +70,9 @@ ${
     agentDir
       ? `   For an update, also list each \`sluice-*.md\` file in \`${agentDir}/\` that is not in \`assets/agents/\`. It comes from an older plan and still sends work to its old model, so propose to remove it.\n`
       : ''
-  }3. Point out every existing rule that conflicts with the new block. Let the user decide. Do not resolve conflicts yourself.
+  }3. Point out every existing rule that conflicts with the new block. Let the user decide. Do not resolve conflicts yourself.${
+    routesInUse(plan).some((r) => ruleOf(r, plan).unattended) ? ' Also point out the flags under Commands: they let other agents edit files without asking.' : ''
+  }
 4. Wait for explicit approval.
 
 ## 5. Back up and write
@@ -145,22 +147,43 @@ export function buildHarnessReference(plan: OrchestrationPlan): string {
     }),
     '',
     'Model IDs come from the Sluice catalog. If a tool lists the same model under another ID, use the ID from the tool.',
+    ...section(ACCOUNT_CHECKS, accountChecks(plan)),
+    ...accessNotes([...byAccess.keys()]),
     ...trainingNotes([...routes.values()]),
     ...(harness.sources.length > 0 ? ['', '## Documentation', '', ...harness.sources.map((s) => `- ${s}`)] : []),
     '',
   ].join('\n')
 }
 
+const section = (title: string, lines: string[]): string[] => (lines.length > 0 ? ['', `## ${title}`, '', ...lines] : [])
+
+const ACCOUNT_CHECKS = 'Check in your accounts'
+
+/** Settings that only the user can read, and that decide whether a plan can bill more or a model can answer. */
+function accountChecks(plan: OrchestrationPlan): string[] {
+  return [...new Set(routesInUse(plan).flatMap((r) => {
+    const access = ACCESS_BY_ID.get(r.accessId)
+    const condition = access?.models.find((m) => m.modelId === r.modelId)?.condition
+    return [
+      ...(access?.overflow ? [`- ${access.label}: ${access.overflow}`] : []),
+      ...(condition ? [`- ${routeLabel(r)}: ${condition}`] : []),
+    ]
+  }))]
+}
+
+function accessNotes(accessIds: string[]): string[] {
+  return section('Limits to know', accessIds.flatMap((id) => (ACCESS_BY_ID.get(id)?.notes ?? []).map((note) => `- ${ACCESS_BY_ID.get(id)!.label}: ${note}`)))
+}
+
 function trainingNotes(routes: Route[]): string[] {
-  const notes = [...new Set(routes.flatMap((r) => {
+  return section('Training settings to check', [...new Set(routes.flatMap((r) => {
     const access = ACCESS_BY_ID.get(r.accessId)
     const note = access?.models.find((m) => m.modelId === r.modelId)?.trainingNote
     return [
       ...(access && access.trainsOnData !== 'no' ? [`- ${access.label}: ${access.trainingNote}`] : []),
       ...(note ? [`- ${accessLabel(r)}: ${note}`] : []),
     ]
-  }))]
-  return notes.length > 0 ? ['', '## Training settings to check', '', ...notes] : []
+  }))])
 }
 
 export function buildAgentFiles(plan: OrchestrationPlan): ExportFile[] {

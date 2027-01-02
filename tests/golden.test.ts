@@ -480,8 +480,10 @@ describe('common stacks', () => {
     expect(accesses(plan('antigravity-free', 'opencode-free')).size).toBe(2)
   })
 
-  it('Mistral alone: prefers Mistral 5 Flash to the older and pricier models', () => {
-    expect(new Set(plan('mistral-api').assignments.map((a) => a.primary.modelId))).toEqual(new Set(['mistral-5-flash']))
+  it('Mistral alone: prefers Mistral 5 to the older and pricier models, and Nano for light work only', () => {
+    const light = plan('mistral-api').assignments.filter((a) => a.primary.modelId === 'mistral-5-nano').map((a) => a.role)
+    expect(new Set(plan('mistral-api').assignments.map((a) => a.primary.modelId))).toEqual(new Set(['mistral-5-flash', 'mistral-5-nano']))
+    expect(light).toEqual(['mechanical'])
   })
 })
 

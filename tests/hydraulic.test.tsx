@@ -44,7 +44,7 @@ function renderFailover() {
 
 /** One model in the whole stack, so no fallback of any kind. */
 function renderSingleModel() {
-  saveSelection({ ...DEFAULT_SELECTION, harness: 'opencode', accessIds: ['opencode-free'], requireIndependentReview: false })
+  saveSelection({ ...DEFAULT_SELECTION, harness: 'opencode', accessIds: ['deepseek-api'], requireIndependentReview: false })
   render(<App />)
 }
 

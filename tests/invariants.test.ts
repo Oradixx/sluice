@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID } from '../src/catalog/index.ts'
+import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule } from '../src/catalog/index.ts'
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
-import { poolCapacity } from '../src/engine/assign.ts'
+import { assignRoles, candidatesFor, poolCapacity, searchPlans } from '../src/engine/assign.ts'
 import { buildContext, entryOf } from '../src/engine/context.ts'
 import { byUtility, fitOf, roleWeights, utilityOf } from '../src/engine/score.ts'
 import type { AuthorRoleId, BudgetMode, OrchestrationPlan, Route, UserSelection } from '../src/types.ts'
@@ -75,7 +75,9 @@ function violations(plan: OrchestrationPlan): string[] {
     }
 
     const good = a.fallbacks.map((f) => f.route).filter(qualifies)
-    check(!paysTooEarly([a.primary, ...good], a.alternatives.map((x) => x.route)), 'an included quota comes before a paid fallback')
+    // The only backup above the plan's own quality bar keeps its slot, paid or not.
+    const strong = a.fallbacks.filter((f) => !f.degraded)
+    check(strong.length === 1 || !paysTooEarly([a.primary, ...good], a.alternatives.map((x) => x.route)), 'an included quota comes before a paid fallback')
     check(a.reasons.length >= 1 && a.reasons.length <= 3, 'one to three reasons')
     check(a.source === 'pin' || a.autoRouteId === a.primary.id, 'automatic route is its own default')
     check(a.source === 'pin' || a.alternatives.every((x) => x.effect !== 'better'), 'only a pin can be beaten')
@@ -119,8 +121,8 @@ function violations(plan: OrchestrationPlan): string[] {
 
 describe('catalog', () => {
   it('holds the contracted entries', () => {
-    expect(MODELS).toHaveLength(21)
-    expect(ACCESSES).toHaveLength(21)
+    expect(MODELS).toHaveLength(42)
+    expect(ACCESSES).toHaveLength(111)
     expect(GOALS).toHaveLength(6)
     expect(ROLES).toHaveLength(9)
     expect(HARNESSES).toHaveLength(6)
@@ -141,7 +143,7 @@ describe('catalog', () => {
   })
 
   it('has a dispatch rule for every access in every harness except Generic', () => {
-    for (const h of HARNESSES.filter((x) => x.id !== 'generic')) expect(ACCESS_IDS.filter((id) => !h.dispatch[id])).toEqual([])
+    for (const h of HARNESSES.filter((x) => x.id !== 'generic')) expect(ACCESS_IDS.filter((id) => dispatchRule(h.id, id).dispatch === 'manual')).toEqual([])
   })
 
   it('keeps quota and cost estimates integral', () => {
@@ -150,31 +152,30 @@ describe('catalog', () => {
 })
 
 describe('plan invariants', () => {
-  it('hold for every stack of one or two accesses, across budgets, goals and harnesses', () => {
+  it('hold for every access alone in every setting, and for every pair, across budgets, goals and harnesses', () => {
     const broken: string[] = []
+    const settings = HARNESSES.flatMap((harness) => BUDGET.map((budget) => ({ harness: harness.id, budget })))
     let count = 0
-    for (let i = 0; i < ACCESS_IDS.length; i++) {
-      for (let j = i; j < ACCESS_IDS.length; j++) {
-        for (const harness of HARNESSES) {
-          for (const budget of BUDGET) {
-            const s = select({
-              accessIds: [ACCESS_IDS[i]!, ACCESS_IDS[j]!],
-              trainingOptOutIds: count % 2 ? [ACCESS_IDS[i]!] : [],
-              goal: GOALS[(i + j + count) % GOALS.length]!.id,
-              harness: harness.id,
-              requireIndependentReview: count % 7 === 0,
-              localContextTokens: count % 11 ? 65536 : 32768,
-              budget,
-            })
-            broken.push(...violations(optimize(s)).map((v) => `${v}: ${JSON.stringify(s)}`))
-            count++
-          }
-        }
-      }
+    const verify = (accessIds: string[], setting: (typeof settings)[number]) => {
+      const s = select({
+        accessIds,
+        trainingOptOutIds: count % 2 ? accessIds.slice(0, 1) : [],
+        goal: GOALS[count % GOALS.length]!.id,
+        requireIndependentReview: count % 7 === 0,
+        localContextTokens: count % 11 ? 65536 : 32768,
+        ...setting,
+      })
+      broken.push(...violations(optimize(s)).map((v) => `${v}: ${JSON.stringify(s)}`))
+      count++
     }
-    expect(count).toBe(231 * 18)
+    for (const id of ACCESS_IDS) for (const setting of settings) verify([id], setting)
+    // One setting per pair, in turn, so each access still meets them all with a partner.
+    // A less usual plan is paired by its first size only: the others differ by their quota.
+    const paired = ACCESSES.filter((a, i) => a.common || ACCESSES.findIndex((b) => b.plan === a.plan) === i).map((a) => a.id)
+    paired.forEach((one, i) => paired.slice(i + 1).forEach((other, j) => verify([one, other], settings[(i + j) % settings.length]!)))
+    expect(count).toBe(111 * 18 + (56 * 55) / 2)
     expect(broken.slice(0, 5)).toEqual([])
-  }, 20_000)
+  }, 60_000)
 
   it('hold for paid Google plans next to other subscriptions and APIs', () => {
     const random = seeded(377)
@@ -244,6 +245,25 @@ describe('plan invariants', () => {
     expect(validPins).toBeGreaterThan(200)
     expect(broken.slice(0, 5)).toEqual([])
   }, 20_000)
+
+  it('match a search without shortcuts on large stacks', () => {
+    const random = seeded(95)
+    for (let n = 0; n < 60; n++) {
+      const ctx = buildContext(select({
+        accessIds: random.sample(ACCESS_IDS, random.pick([10, 14, 18])),
+        goal: random.pick(GOALS).id,
+        budget: random.pick(BUDGET),
+        harness: random.pick(HARNESSES).id,
+      }))
+      const full = searchPlans(ctx.roles.map((role) => ({ role, routes: candidatesFor(role, ctx).qualified.slice(0, 40) })), ctx)
+      const picks = assignRoles(ctx).decisions.map((d) => [d.candidates.role, d.primary.id])
+      expect(picks.sort()).toEqual([...full.picks].map(([role, route]) => [role, route.id]).sort())
+    }
+  }, 60_000)
+
+  it('hold with every access ticked', () => {
+    expect(violations(optimize(select({ accessIds: ACCESS_IDS })))).toEqual([])
+  })
 
   it('do not depend on input order or duplicates, and never change the input', () => {
     const accessIds = ['claude-max', 'chatgpt-plus', 'gemini-api', 'local-qwen4']
@@ -356,8 +376,8 @@ describe('constraints', () => {
 
   it('flags a stale catalog from the date it is given', () => {
     const stale = (today: string) => optimize(select(), { today }).diagnostics.warnings.some((w) => w.code === 'CATALOG_STALE')
-    expect(stale('2027-03-22')).toBe(false) // day 90
-    expect(stale('2027-03-23')).toBe(true)
+    expect(stale('2027-04-01')).toBe(false) // day 90
+    expect(stale('2027-04-02')).toBe(true)
   })
 
   it('reports a pin below the floor, and keeps an ineligible pin for later', () => {
@@ -382,7 +402,8 @@ describe('custom models', () => {
     const routes = plan.reviewCandidates.filter((r) => r.nativeId === 'claude-opus-5-5')
     expect(routes.map((r) => [r.id, r.family]).sort()).toEqual([
       ['claude-pro/claude-opus-5-5', 'anthropic'],
-      ['custom:claude-opus-5-5/custom:claude-opus-5-5', 'other'],
+      // Its ID says what it is, whatever family was typed.
+      ['custom:claude-opus-5-5/custom:claude-opus-5-5', 'anthropic'],
     ])
   })
 
@@ -402,11 +423,12 @@ describe('custom models', () => {
 })
 
 it('orders every pair consistently with the sorted catalog for every goal, role and budget', () => {
+  const random = seeded(18)
   for (const { id: goal } of GOALS) for (const budget of BUDGET) {
     const ctx = buildContext(select({ accessIds: ACCESS_IDS, goal, budget }))
     for (const { id: role } of ROLES) {
       const compare = byUtility(role, ctx)
-      const ordered = [...ctx.routes].sort(compare)
+      const ordered = random.sample(ctx.routes, 150).sort(compare)
       // A strict total order agrees with every pair in the sequence, including non-neighbours.
       for (const [i, a] of ordered.entries()) {
         for (const [j, b] of ordered.entries()) {

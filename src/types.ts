@@ -6,10 +6,11 @@
  * quotas, costs and privacy policies.
  */
 
+import type { Family } from './catalog/families.ts'
+export type { Family }
+
 // ---------------------------------------------------------------- primitives
 
-/** Lab that trained the base weights, never the reseller. */
-export type Family = 'anthropic' | 'openai' | 'google' | 'mistral' | 'deepseek' | 'qwen' | 'meta' | 'other'
 /** Coarse on purpose: no fake precision. */
 export type Rating = 1 | 2 | 3 | 4 | 5
 export type Effort = 'low' | 'medium' | 'high' | 'max'
@@ -29,6 +30,8 @@ export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 /** How the harness can reach a route. */
 export type Dispatch = 'native' | 'external-cli' | 'manual'
 export type HarnessId = 'generic' | 't3-code' | 'claude-code' | 'opencode' | 'cursor' | 'antigravity'
+/** Command-line agents that come with an offer. */
+export type ToolId = 'claude' | 'codex' | 'antigravity' | 'copilot' | 'vibe' | 'grok' | 'kiro' | 'commandcode' | 'droid' | 'amp'
 export type AccessKind = 'subscription' | 'api' | 'free' | 'local'
 export type TrainingPolicy = 'no' | 'opt-out' | 'yes' | 'unknown'
 export type Confidence = 'high' | 'medium' | 'low'
@@ -74,6 +77,8 @@ export interface ModelSpec {
   pricing: ModelPricing | null
   /** Measured USD per benchmark task at API prices. Missing efforts are estimated. */
   taskCost?: Partial<Record<Effort, number>>
+  /** Efforts of `taskCost` derived from another board or interpolated. They rank models and are never quoted. */
+  estimatedCost?: Effort[]
   /** Approximate download size for local models. */
   sizeGb?: number
   supersededBy?: string
@@ -85,12 +90,21 @@ export interface AccessModelEntry {
   modelId: string
   /** Identifier this access expects, when it differs from the catalog ID. */
   nativeId: string
-  /** Estimated quota units consumed per unit of role volume. */
+  /** Estimated quota units consumed per unit of role volume. Includes `quotaRate`. */
   drain: number
+  /**
+   * How fast this model uses up this plan, compared with what its API price suggests.
+   * Set when the provider publishes it: 0.25 means that the plan includes four times more of it.
+   */
+  quotaRate?: number
+  /** No effort can be set for the model here, as with local ones. Exports say "default" and pass none. */
+  fixedEffort?: true
   /** Utility points (0–2,000) charged to pay-per-use routes before the budget factor. */
   costPenalty: number
   /** A data policy of its own that the user should know about. It never excludes the route. */
   trainingNote?: string
+  /** What the account must allow before this model answers, when it is off by default. */
+  condition?: string
 }
 
 /** Limits that an access applies to some of its models only. The capacity stays that of the plan. */
@@ -106,11 +120,38 @@ export interface SeparateQuota {
   modelIds: string[]
 }
 
+/**
+ * Every way to run an offer from another tool. The rule of each harness derives from it.
+ * An offer with neither can only be used by hand, in its own app.
+ */
+export interface Reach {
+  /** The agent this offer signs in to. */
+  tool?: ToolId
+  opencode?: {
+    /** Provider ID in OpenCode, the part before the slash. */
+    provider: string
+    /** Names that differ from the native ID of the access, by catalog model ID. */
+    aliases?: Record<string, string>
+    /** What to connect, when any key of the provider will not do. Every harness that goes through OpenCode says it. */
+    connect?: string
+    /** Mechanism label, when it is not OpenCode alone. */
+    via?: string
+  }
+}
+
 export interface AccessSpec {
   id: string
   providerId: string
   label: string
+  /** The plan and its size, such as "Google AI" and "Ultra 20x". Sizes of one plan share a row. */
+  plan: string
+  tier: string
+  /** Shown in the pickers before any search. */
+  common?: true
+  /** The provider that resells models from several labs through its own servers, which can all fail at once. */
+  gateway?: string
   kind: AccessKind
+  reach: Reach
   /** Human-readable price, e.g. "$20/month". */
   price: string
   /** Estimated quota units; null = not limited by a quota. */
@@ -123,6 +164,8 @@ export interface AccessSpec {
   separateQuotas?: SeparateQuota[]
   trainsOnData: TrainingPolicy
   trainingNote: string
+  /** How work can go on at the user's expense once the plan runs out, and where to check it. */
+  overflow?: string
   models: AccessModelEntry[]
   notes?: string[]
   evidence: EvidenceRecord
@@ -178,6 +221,10 @@ export interface DispatchRule {
   modelAliases?: Record<string, string>
   /** What the user must have in place for this to work. */
   requirement: string
+  /** How a shell calls it. Absent when the harness dispatches the route itself, or cannot. */
+  command?: string
+  /** What its documentation adds to that command so that it can edit files without asking. */
+  unattended?: string
 }
 
 export interface HarnessSpec {
@@ -193,9 +240,9 @@ export interface HarnessSpec {
   cloudSession?: true
   /** Several instances of one tool can each hold their own sign-in. */
   multipleSignIns?: true
-  /** Keyed by access ID: Claude through Copilot is not native in Claude Code. */
-  dispatch: Record<string, DispatchRule>
-  /** Applies to accesses missing from `dispatch`, custom models included. */
+  /** It can start other agents. Without a shell, every route is a manual handoff. */
+  hasShell: boolean
+  /** Applies to what it cannot reach on its own: custom models, or an offer without a way in. */
   fallbackDispatch: DispatchRule
   setupNotes: string[]
   sources: string[]
@@ -251,6 +298,8 @@ export interface Route {
   nativeId: string
   family: Family
   pool: string
+  /** The reseller behind the route, when it can fail for all its models at once. */
+  gateway?: string
   dispatch: Dispatch
 }
 
@@ -356,6 +405,7 @@ export type WarningCode =
   | 'NO_FALLBACK'
   | 'POOL_OVERCOMMITTED'
   | 'PAID_PRIMARY'
+  | 'MODEL_CONDITION'
   | 'SHARED_SIGN_IN'
   | 'CLOUD_SESSION'
   | 'MANUAL_DISPATCH'

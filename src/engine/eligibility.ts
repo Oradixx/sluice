@@ -29,19 +29,3 @@ export function hardExclusions(route: Route, role: RoleId, ctx: EngineContext): 
 export function isEligible(route: Route, role: RoleId, ctx: EngineContext): boolean {
   return hardExclusions(route, role, ctx).length === 0
 }
-
-/** Local, contractually excluded from training, or an opt-out the user confirmed. "unknown" fails. */
-function neverTrains(route: Route, ctx: EngineContext): boolean {
-  const access = accessOf(route, ctx)
-  return (
-    access.kind === 'local' ||
-    access.trainsOnData === 'no' ||
-    (access.trainsOnData === 'opt-out' && ctx.selection.trainingOptOutIds.includes(access.id))
-  )
-}
-
-/** Routes allowed to see sensitive data. */
-export function protectedLane(ctx: EngineContext): Route[] {
-  const paid = (route: Route) => ctx.selection.budget === 'free-only' && accessOf(route, ctx).kind === 'api'
-  return ctx.routes.filter((route) => !paid(route) && neverTrains(route, ctx))
-}

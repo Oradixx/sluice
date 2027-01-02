@@ -1,22 +1,11 @@
+import { FAMILIES, FAMILY_IDS } from '../catalog'
 import type { Family } from '../types'
 
-/**
- * One tracer dye per model family. `dye` colors water and is never a text background.
- * `fill` is the darker cut of the same dye: white text on it stays above 4.5:1.
- */
-export const DYES: Record<Family, { dye: string; fill: string; mark: string }> = {
-  anthropic: { dye: '#F0287D', fill: '#C4125A', mark: 'AN' },
-  openai: { dye: '#16BF5C', fill: '#0A743A', mark: 'OA' },
-  google: { dye: '#2463F2', fill: '#1A4BC9', mark: 'GO' },
-  mistral: { dye: '#FF8A1F', fill: '#A84B00', mark: 'MI' },
-  deepseek: { dye: '#7B3CEB', fill: '#5F27BE', mark: 'DS' },
-  meta: { dye: '#E5402C', fill: '#B02716', mark: 'ME' },
-  qwen: { dye: '#0BB0C4', fill: '#04707D', mark: 'QW' },
-  other: { dye: '#93A01C', fill: '#5C660A', mark: 'OT' },
-}
+/** One tracer dye per model family, with its darker fill and its letters. */
+export const DYES: Record<Family, { dye: string; fill: string; mark: string }> = FAMILIES
 
 /** Fixed order, so the same set of families always paints the same stream. */
-export const FAMILY_ORDER = Object.keys(DYES) as Family[]
+export const FAMILY_ORDER: Family[] = FAMILY_IDS
 
 /** Undyed water. */
 export const CLEAR = '#CFE6E8'

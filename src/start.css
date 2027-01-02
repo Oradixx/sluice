@@ -114,10 +114,17 @@
   gap: 20px 26px;
   margin-top: 10px;
 }
+/* No free or local column here, so the gateways get its room. */
+.more ~ .access-columns {
+  grid-template-columns: minmax(0, 1fr) 366px;
+}
 /* Three tiers and a name need some 430px. */
 @container (max-width: 820px) {
   .access-columns {
     grid-template-columns: 1fr 1fr;
+  }
+  .more ~ .access-columns {
+    grid-template-columns: 1fr;
   }
   .access-columns > .subscription {
     grid-column: 1 / -1;
@@ -164,6 +171,7 @@
 }
 .plan > div {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .plan label {
@@ -183,6 +191,24 @@
 }
 .access-group .models {
   display: none;
+}
+/* The names say whether a provider is worth opening for. */
+.access .more {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 7px;
+  width: calc(100% + 16px);
+  margin: 12px -8px 0;
+  padding: 8px;
+  border-top: 1px solid var(--line2);
+  border-radius: 10px;
+  text-align: left;
+  white-space: normal;
+}
+.more small {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  font-weight: 420;
 }
 /* The well fills with the dye of every family that the access brings. */
 .access input[type='checkbox'] {

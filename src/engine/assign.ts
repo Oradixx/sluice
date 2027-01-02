@@ -2,12 +2,10 @@ import { ROLE_BY_ID } from '../catalog/index.ts'
 import type { Alternative, AuthorRoleId, ExcludedRoute, Reason, Route, TradeOff } from '../types.ts'
 import { type EngineContext, accessOf, contextTokensOf, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { hardExclusions } from './eligibility.ts'
-import { byUtility, costOf, hasKnownCost, leadingDimension, modelTaskCost, modelValue, routeFit, utilityOf, wasteOf } from './score.ts'
+import { CLOSE_CALL_POINTS, byUtility, costOf, hasKnownCost, leadingDimension, modelTaskCost, modelValue, routeFit, utilityOf, wasteOf } from './score.ts'
 
 /** Best-utility routes that always enter the search, whatever their pool. */
 const TOP_CANDIDATES = 4
-/** Plan-wide margin, out of 10,000, under which two choices are a close call. */
-export const CLOSE_CALL_POINTS = 250
 /** Drain and capacity are stored ×10, so dividing by 25 equals 4 × overload². */
 const OVERLOAD_DIVISOR = 25
 
@@ -52,7 +50,7 @@ export function candidatesFor(role: AuthorRoleId, ctx: EngineContext): RoleCandi
   }
   qualified.sort(byUtility(role, ctx))
 
-  const searched = searchCandidates(qualified, ctx)
+  const searched = reachable(role, searchCandidates(qualified, ctx), qualified, ctx)
   return { role, eligible, qualified, searched, excluded, floor }
 }
 
@@ -72,6 +70,29 @@ function searchCandidates(qualified: Route[], ctx: EngineContext): Route[] {
     minimum.set(route.pool, drain)
     return true
   })
+}
+
+/**
+ * Keeps the search short with a very large stack, without changing its result. Once a route
+ * has as many better quotas above it as the plan has roles, the other roles leave one of them
+ * unused. The route above it keeps its full value there, so this one can never win.
+ */
+function reachable(role: AuthorRoleId, routes: Route[], qualified: Route[], ctx: EngineContext): Route[] {
+  const alone = new Map(routes.map((r) => [r, valueAlone(r, role, ctx)]))
+  const above = new Set<string>()
+  const kept = new Set(qualified.slice(0, TOP_CANDIDATES))
+  for (const route of [...routes].sort((a, b) => alone.get(b)! - alone.get(a)!)) {
+    if (above.size >= ctx.roles.length) break
+    above.add(route.pool)
+    kept.add(route)
+  }
+  return routes.filter((r) => kept.has(r))
+}
+
+/** Plan points that a route brings to a role when no other role uses its quota. */
+function valueAlone(route: Route, role: AuthorRoleId, ctx: EngineContext): number {
+  const units = ROLE_BY_ID[role].volume * entryOf(route, ctx).drain
+  return ctx.goal.roleImportance[role] * utilityOf(route, role, ctx) - overloadOf(units, poolCapacity(route.pool, ctx))
 }
 
 interface SearchSlot {
@@ -189,12 +210,7 @@ export function searchPlans(slots: SearchSlot[], ctx: EngineContext): SearchResu
   }
 }
 
-export function poolCapacity(pool: string, ctx: EngineContext): number {
-  for (const access of ctx.accesses.values()) {
-    if (access.pool === pool || access.separateQuotas?.some((q) => q.pool === pool)) return access.capacity ?? Infinity
-  }
-  return Infinity
-}
+export const poolCapacity = (pool: string, ctx: EngineContext): number => ctx.capacity.get(pool) ?? Infinity
 
 export interface RoleDecision {
   candidates: RoleCandidates

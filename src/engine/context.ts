@@ -24,6 +24,10 @@ export interface EngineContext {
   routes: Route[]
   /** Author roles the goal keeps enabled. */
   roles: AuthorRoleId[]
+  /** By route ID. */
+  entries: ReadonlyMap<string, AccessModelEntry>
+  /** Quota units that each pool holds. */
+  capacity: ReadonlyMap<string, number>
 }
 
 const unique = <T>(items: T[]): T[] => [...new Set(items)]
@@ -58,7 +62,7 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
 export function buildContext(input: UserSelection): EngineContext {
   const selection = normalizeSelection(input)
   const owned = new Set(selection.accessIds)
-  const accesses = [...ACCESSES.filter((a) => owned.has(a.id)), ...selection.customModels.map(customAccess)]
+  const accesses = [...ACCESSES.filter((a) => owned.has(a.id)), ...selection.customModels.map((c) => customAccess(c, owned, selection.harness))]
   const models = new Map([...MODELS, ...selection.customModels.map(customModel)].map((m) => [m.id, m]))
   const routes = accesses
     .flatMap((access) =>
@@ -69,11 +73,16 @@ export function buildContext(input: UserSelection): EngineContext {
         nativeId: entry.nativeId,
         family: models.get(entry.modelId)!.family,
         pool: poolOf(access, entry.modelId),
+        ...(access.gateway ? { gateway: access.gateway } : {}),
         dispatch: dispatchRule(selection.harness, access.id).dispatch,
       })),
     )
     .sort((a, b) => compareIds(a.id, b.id))
   const goal = GOAL_BY_ID[selection.goal]
+  const capacity = new Map<string, number>()
+  for (const a of accesses) {
+    for (const pool of [a.pool, ...(a.separateQuotas ?? []).map((q) => q.pool)]) if (!capacity.has(pool)) capacity.set(pool, a.capacity ?? Infinity)
+  }
   return {
     selection,
     goal,
@@ -81,6 +90,8 @@ export function buildContext(input: UserSelection): EngineContext {
     accesses: new Map(accesses.map((a) => [a.id, a])),
     routes,
     roles: AUTHOR_ROLE_IDS.filter((role) => goal.roleImportance[role] > 0),
+    entries: new Map(accesses.flatMap((a) => a.models.map((m) => [`${a.id}/${m.modelId}`, m] as const))),
+    capacity,
   }
 }
 
@@ -91,8 +102,7 @@ export function compareIds(a: string, b: string): number {
 
 export const modelOf = (route: Route, ctx: EngineContext): ModelSpec => ctx.models.get(route.modelId)!
 export const accessOf = (route: Route, ctx: EngineContext): AccessSpec => ctx.accesses.get(route.accessId)!
-export const entryOf = (route: Route, ctx: EngineContext): AccessModelEntry =>
-  accessOf(route, ctx).models.find((m) => m.modelId === route.modelId)!
+export const entryOf = (route: Route, ctx: EngineContext): AccessModelEntry => ctx.entries.get(route.id)!
 
 export const contextTokensOf = (route: Route, ctx: EngineContext): number =>
   modelOf(route, ctx).contextTokens ?? ctx.selection.localContextTokens

@@ -69,7 +69,7 @@ test('backup-only families can wrap without crowding the seven specialist groups
   for (const family of FAMILY_ORDER.slice(2)) {
     const map = layout(960, authors, { heights, families: FAMILY_ORDER, trace: { role: 'coding', family, fallback: true } })
     const basins = Object.values(map.basins).filter((b) => basinFamily(b.id))
-    expect(basins).toHaveLength(13)
+    expect(basins).toHaveLength(TABLE_ORDER.length + FAMILY_ORDER.length - 2)
     for (const b of basins) {
       expect(map.captions[b.id].y + 160).toBeLessThanOrEqual(map.height)
       for (const other of basins) {

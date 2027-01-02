@@ -1,6 +1,6 @@
-import { ACCESS_BY_ID, CRITICAL_WORK, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
-import { accessLabel, asksFirst, effortOn, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
-import type { Assignment, OrchestrationPlan, Route } from '../types.ts'
+import { ACCESS_BY_ID, CRITICAL_WORK, PROVIDERS, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
+import { accessLabel, asksFirst, effortLabel, effortOn, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
+import type { Assignment, Effort, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
 /**
@@ -20,11 +20,14 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     const { instance, effortOption } = ruleOf(r, plan)
     return instance && effortOption ? [`\`${effortOption}\` for \`${instance}\``] : []
   }))]
+  const noEffort = plan.assignments.some((a) => [a.primary, ...a.fallbacks.map((f) => f.route)].some((r) => effortLabel(r, a.effort) === 'default')) ||
+    plan.review.some((r) => r.reviewers.some((route) => effortLabel(route, r.effort) === 'default'))
+  const at = (route: Route, effort: Effort) => (effortLabel(route, effort) === 'default' ? 'its default effort' : `\`${effort}\` effort`)
   const fallbacks = (a: Assignment): string =>
     a.fallbacks
       .map((f) => {
         const notes = [
-          ...(f.effort === a.effort ? [] : [describeEffort(f.route, f.effort, plan)]),
+          ...(effortLabel(f.route, f.effort) === effortLabel(a.primary, a.effort) ? [] : [describeEffort(f.route, f.effort, plan)]),
           ...(f.askFirst ? ['ask first'] : []),
           ...(f.degraded ? ['weaker'] : []),
           ...(f.sameQuota ? ['same quota: only if the model itself is down'] : []),
@@ -34,7 +37,10 @@ export function buildInstructions(plan: OrchestrationPlan): string {
       .join(', then ') || 'Stop and ask the user'
 
   /** A reviewer that replaces the usual one. */
-  const backupReviewer = (route: Route): string => `${nameTarget(route, 'review')}${asksFirst(route, selection) ? ' (ask first)' : ''}`
+  const backupReviewer = (route: Route, ...more: string[]): string => {
+    const notes = [...more, ...(asksFirst(route, selection) ? ['ask first'] : [])]
+    return `${nameTarget(route, 'review')}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
+  }
 
   const orchestrator = plan.assignments.find((a) => a.role === 'orchestrator')
   const specialists = plan.assignments.filter((a) => a.role !== 'orchestrator')
@@ -49,15 +55,17 @@ export function buildInstructions(plan: OrchestrationPlan): string {
   if (orchestrator && harnessOf(plan).cloudSession) {
     // The main session runs a model from the harness's own picker, never one of these routes.
     const [first, ...others] = [
-      `\`${targetModel(orchestrator.primary, plan)}\` at \`${orchestrator.effort}\` effort`,
-      ...orchestrator.fallbacks.map((f) => `\`${targetModel(f.route, plan)}\` at \`${f.effort}\``),
+      `\`${targetModel(orchestrator.primary, plan)}\` at ${at(orchestrator.primary, orchestrator.effort)}`,
+      ...orchestrator.fallbacks.map((f) => `\`${targetModel(f.route, plan)}\` at ${at(f.route, f.effort).replace('` effort', '`')}`),
     ]
     lines.push(
       `You are the orchestrator. In the ${harnessOf(plan).label} model picker, select the closest match to ${[first, ...others].join(', or else ')}.`,
     )
   } else if (orchestrator) {
     lines.push(
-      `You are the orchestrator. Run this session on ${describeTarget(orchestrator.primary, plan)} with effort set to \`${orchestrator.effort}\`.`,
+      `You are the orchestrator. Run this session on ${describeTarget(orchestrator.primary, plan)} ${
+        effortLabel(orchestrator.primary, orchestrator.effort) === 'default' ? 'at its default effort' : `with effort set to \`${orchestrator.effort}\``
+      }.`,
       ...(orchestrator.fallbacks.length > 0 ? [`If it is unavailable: ${fallbacks(orchestrator)}.`] : []),
     )
   } else lines.push('You are the orchestrator.')
@@ -72,7 +80,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '',
     '### Routing',
     '',
-    `The user requests this delegation, with these models, efforts and fallbacks. Always pass the effort${effortOptions.length > 1 ? ` (${effortOptions.join(', ')})` : ''}. Never use another model unasked: if none is left, stop and ask.`,
+    `The user requests this delegation, with these models, efforts and fallbacks. Always pass the effort${effortOptions.length > 1 ? ` (${effortOptions.join(', ')})` : ''}${noEffort ? ', except where it says default' : ''}. Never use another model unasked: if none is left, stop and ask.`,
     '',
     '| When the task is… | Use | Effort | If unavailable |',
     '|---|---|---|---|',
@@ -89,8 +97,9 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     ...plan.review.map(({ authorFamily, reviewers, effort, independent, weak }) => {
       const [first, backup] = reviewers
       const note = independent ? (weak ? ' (weaker)' : '') : ' (same family: use a fresh context)'
+      const backupEffort = first && backup && effortLabel(backup, effort) !== effortLabel(first, effort) ? [describeEffort(backup, effort, plan)] : []
       return first
-        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup) : 'Ask the user to review'} |`
+        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup, ...backupEffort) : 'Ask the user to review'} |`
         : `| ${familyLabel(authorFamily)} | Ask the user to review | – | – |`
     }),
     '',
@@ -99,10 +108,12 @@ export function buildInstructions(plan: OrchestrationPlan): string {
       : 'If no listed reviewer is available, stop and ask the user to review.',
     '',
     ...sensitiveReview(plan),
+    ...commands(plan),
     '### On quota errors',
     '',
     '- Skip every model on the same line below, through that access, until the announced reset, or for the session. Tell the user.',
     ...quotaLines(plan),
+    ...gatewayLines(plan),
     ...signInLines(plan),
     ...paidWork(plan),
     paidRule(plan),
@@ -132,17 +143,46 @@ export function buildInstructions(plan: OrchestrationPlan): string {
       cleared: protectedReviewers(p, family),
     }))
     if (rows.every(({ listed, cleared }) => listed.map((r) => r.id).join() === cleared.map((r) => r.id).join())) return []
+    const byReviewers = new Map<string, string[]>()
+    for (const { family, listed, cleared } of rows) {
+      const reviewers = cleared.map(
+        (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? ' (same family: use a fresh context)' : ''}`,
+      )
+      const text = [...reviewers, 'ask the user to review'].join(', then ')
+      byReviewers.set(text, [...(byReviewers.get(text) ?? []), familyLabel(family)])
+    }
     return [
       'For sensitive data, use these reviewers instead of the table:',
       '',
-      ...rows.map(({ family, listed, cleared }) => {
-        const reviewers = cleared.map(
-          (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? ' (same family: use a fresh context)' : ''}`,
-        )
-        return `- ${familyLabel(family)} work: ${[...reviewers, 'ask the user to review'].join(', then ')}`
-      }),
+      ...[...byReviewers].map(([reviewers, authors]) => `- ${authors.join(', ')} work: ${reviewers}`),
       '',
     ]
+  }
+
+  /** One line per command-line agent, so that no session has to guess its flags. */
+  function commands(p: OrchestrationPlan): string[] {
+    const rules = new Map(routesInUse(p).map((r) => ruleOf(r, p)).filter((rule) => rule.command).map((rule) => [rule.via, rule]))
+    if (rules.size === 0) return []
+    return [
+      '### Commands',
+      '',
+      `Run these from a shell${noEffort ? ', without the effort where it says default' : ''}. \`<brief>\` is a temporary file: inline, its \`$(…)\` and backticks would run. For work that edits files, add the flag in brackets.`,
+      '',
+      ...[...rules].map(([via, { command, unattended }]) => `- ${via}: \`${command}\`${unattended ? ` [\`${unattended}\`]` : ''}`),
+      '',
+    ]
+  }
+
+  /** Two quotas at one reseller still fail together when it goes down. */
+  function gatewayLines(p: OrchestrationPlan): string[] {
+    const pools = new Map<string, Set<string>>()
+    for (const route of routesInUse(p)) {
+      const { gateway } = route
+      if (gateway) pools.set(gateway, (pools.get(gateway) ?? new Set()).add(poolMarkdown(route.pool)))
+    }
+    return [...pools].filter(([, quotas]) => quotas.size > 1).map(
+      ([gateway, quotas]) => `- ${[...quotas].join(' and ')} depend on ${PROVIDERS.find((x) => x.id === gateway)!.label}. If it is down, skip them all.`,
+    )
   }
 
   function quotaLines(p: OrchestrationPlan): string[] {

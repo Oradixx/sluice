@@ -643,6 +643,8 @@ aside {
   z-index: 25;
   top: 4px;
   max-height: calc(100% - 10px);
+  /* The title covers what scrolls under it, and a long stack has a lot to tab back through. */
+  scroll-padding-top: 64px;
 }
 .popover.docked {
   position: static;
@@ -778,6 +780,18 @@ summary small {
 details[open] > summary .lucide-chevron-right {
   transform: rotate(90deg);
 }
+aside .more {
+  justify-content: start;
+  width: 100%;
+  padding: 0;
+  border-radius: 8px;
+}
+.more .lucide {
+  transition: transform 0.2s;
+}
+.more[aria-expanded='true'] .lucide {
+  transform: rotate(180deg);
+}
 .custom-model {
   margin: 4px 4px 4px 0;
   box-shadow: 0 0 0 1px var(--edge);
@@ -787,6 +801,10 @@ details[open] > summary .lucide-chevron-right {
 }
 #opt-outs h4 {
   font-size: 13px;
+}
+#opt-outs small {
+  display: block;
+  margin: -2px 0 8px 30px;
 }
 .alert {
   padding: 9px 11px;
@@ -1933,8 +1951,12 @@ dialog::backdrop {
   background: var(--scrim);
 }
 dialog > p,
+dialog > details,
 dialog > .issue {
   margin: 8px 18px;
+}
+dialog > details {
+  margin-block: 0;
 }
 dialog > .issue {
   display: block;

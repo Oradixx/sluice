@@ -33,7 +33,20 @@ Two lamps light the same table. **Daylight** is the default. **UV light** turns 
 | DeepSeek | DS | #7B3CEB | #5F27BE |
 | Meta | ME | #E5402C | #B02716 |
 | Qwen | QW | #0BB0C4 | #04707D |
+| Z.ai | ZA | #4F5FE0 | #3A48B8 |
+| Moonshot | MO | #3A4A86 | #27345F |
+| MiniMax | MM | #B8325A | #8C1F41 |
+| xAI | XA | #6E7886 | #4A525D |
+| Xiaomi | XI | #E8B50C | #7D5E00 |
+| StepFun | SF | #12A08C | #0A6B5D |
+| Tencent | TE | #2AA3F0 | #0B69A8 |
+| SubQ | SQ | #C03FD0 | #8E249C |
+| Amazon | AM | #A8683A | #7A4620 |
+| Microsoft | MS | #5D8AA8 | #3A6179 |
+| InclusionAI | IN | #8BD04A | #3F7A12 |
 | Other | OT | #93A01C | #5C660A |
+
+The first seven read as separate colors side by side. With more families, some come close, and the mark tells them apart.
 
 `dye` colors water only. `fill` is the darker cut that carries white text, at 4.5:1 or more. Every dye on a control comes with its two-letter mark, so review independence never depends on color vision. Dyes mean family and nothing else: use ink, alert and ask for actions and status.
 
@@ -82,7 +95,7 @@ The buttons wrap naturally. `useReviewScene.ts` measures their focus rings and p
 
 ## Start and Export
 
-Start asks for access first, the only question without a default answer. The tiers of one plan share a row, and the well of each tier fills with the dyes it brings. The full list of models is in a tooltip, or under the checked tier on touch screens. Every goal explains itself before the click. The bar at the bottom names who leads, codes, researches and reviews, or gives the first blocking reason. Leaving Start by any tab applies the choices, with Undo.
+Start asks for access first, the only question without a default answer. The tiers of one plan share a row, and the well of each tier fills with the dyes it brings. The full list of models is in a tooltip, or under the checked tier on touch screens. The usual plans stay in sight. One button names and opens the other providers, and the search covers every provider, plan, tool and model. Stack follows the same rule. Every goal explains itself before the click. The bar at the bottom names who leads, codes, researches and reviews, or gives the first blocking reason. Leaving Start by any tab applies the choices, with Undo.
 
 Start writes the product name as one canal. Each owned family adds its dye to the stream and sends a surge through it. The current then drifts while the name is in sight, and rests 20 seconds after the last pointer move. Export ends in one outlet with a gate of two plates: open when the bundle is deployable, shut with water held back while a critical warning remains. A draft stays downloadable, with each remedy one click away above the files. The instruction to turn training off in the provider's settings always comes before the boxes that confirm it, in Limits.
 

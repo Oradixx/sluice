@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react'
 import {
+  FAMILIES,
+  FAMILY_IDS,
   GOALS,
   GOAL_BY_ID,
   HARNESSES,
@@ -9,17 +11,18 @@ import {
   PRESETS,
   presetOf,
   ACCESSES,
-  MODEL_BY_ID,
+  accessFilter,
   customKey,
   dispatchRule,
   isSafeModelId,
   MAX_CUSTOM_MODELS,
+  OPT_OUT,
   DIMS,
 } from './catalog'
 import { DISPATCH_LABEL } from './engine'
 import { directEdge } from './hydraulic/geometry'
 import { useFocusTrap } from './useFocusTrap'
-import type { UserSelection, CustomModelSpec } from './types'
+import type { CustomModelSpec, Provider, UserSelection } from './types'
 
 export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelection>, label: string) => void }
 export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
@@ -247,8 +250,10 @@ function Custom({ s, update }: ConfigProps) {
         <label>
           Family
           <select name="family">
-            {['other', 'anthropic', 'openai', 'google', 'mistral', 'deepseek', 'qwen', 'meta'].map((k) => (
-              <option key={k}>{k}</option>
+            {(['other', ...FAMILY_IDS.filter((f) => f !== 'other')] as const).map((f) => (
+              <option key={f} value={f}>
+                {FAMILIES[f].label}
+              </option>
             ))}
           </select>
         </label>
@@ -278,15 +283,53 @@ function Custom({ s, update }: ConfigProps) {
 }
 
 function StackPanel({ s, update, query, search }: ConfigProps & Pick<PanelProps, 'query' | 'search'>) {
-  const providers = PROVIDERS.map((p) => ({
-    ...p,
-    accesses: p.accesses.filter((a) =>
-      [p.label, a.label, a.kind, ...a.models.flatMap((m) => [m.modelId, MODEL_BY_ID.get(m.modelId)?.label])]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-    ),
-  })).filter((p) => p.accesses.length)
+  const [more, setMore] = useState(false)
+  /** Owned when the panel opened, or unticked since: it stays in place. */
+  const [seen, setSeen] = useState(s.accessIds)
+  const found = PROVIDERS.map((p) => ({ ...p, accesses: p.accesses.filter(accessFilter(query)) })).filter((p) => p.accesses.length)
+  const usual = (p: Provider) => !!query || p.accesses.some((a) => a.common)
+  const rest = found.filter((p) => !usual(p))
+  const providers = found.filter(usual)
+  const others = rest.filter((p) => more || p.accesses.some((a) => s.accessIds.includes(a.id) || seen.includes(a.id)))
+  const provider = (p: Provider) => {
+    const selected = p.accesses.filter((a) => s.accessIds.includes(a.id))
+    return (
+      <details key={p.id + Boolean(query)} open={!!query}>
+        <summary>
+          <ChevronRight />
+          {p.label}
+          <small>{selected.map((a) => a.label).join(', ')}</small>
+        </summary>
+        {p.accesses.map((a) => (
+          <label key={a.id}>
+            <input
+              type="checkbox"
+              checked={s.accessIds.includes(a.id)}
+              onChange={() => {
+                setSeen([...seen, a.id])
+                toggleId({ s, update }, 'accessIds', a.id, a.label)
+              }}
+            />
+            <span>
+              {a.label}
+              <small>
+                {
+                  {
+                    subscription: 'Subscription',
+                    api: 'I have API access',
+                    free: 'Free tier',
+                    local: 'Local model',
+                  }[a.kind]
+                }{' '}
+                · {a.price} · {DISPATCH_LABEL[dispatchRule(s.harness, a.id).dispatch]}
+              </small>
+              {s.accessIds.includes(a.id) && a.notes?.map((note) => <small key={note}>{note}</small>)}
+            </span>
+          </label>
+        ))}
+      </details>
+    )
+  }
   return (
     <section>
       <p>Tick what you own. No API keys needed, and nothing here connects to your accounts.</p>
@@ -301,41 +344,14 @@ function StackPanel({ s, update, query, search }: ConfigProps & Pick<PanelProps,
         />
       </div>
       {providers.length === 0 && <p>No matching access.</p>}
-      {providers.map((p) => {
-        const selected = p.accesses.filter((a) => s.accessIds.includes(a.id))
-        return (
-          <details key={p.id + Boolean(query)} open={!!query}>
-            <summary>
-              <ChevronRight />
-              {p.label}
-              <small>{selected.map((a) => a.label).join(', ')}</small>
-            </summary>
-            {p.accesses.map((a) => (
-              <label key={a.id}>
-                <input
-                  type="checkbox"
-                  checked={s.accessIds.includes(a.id)}
-                  onChange={() => toggleId({ s, update }, 'accessIds', a.id, a.label)}
-                />
-                <span>
-                  {a.label}
-                  <small>
-                    {
-                      {
-                        subscription: 'Subscription',
-                        api: 'I have API access',
-                        free: 'Free tier',
-                        local: 'Local model',
-                      }[a.kind]
-                    }{' '}
-                    · {a.price} · {DISPATCH_LABEL[dispatchRule(s.harness, a.id).dispatch]}
-                  </small>
-                </span>
-              </label>
-            ))}
-          </details>
-        )
-      })}
+      {providers.map(provider)}
+      {rest.length > 0 && (
+        <button className="more" aria-expanded={more} onClick={() => setMore(!more)}>
+          <ChevronDown />
+          {more ? 'Fewer providers' : `More providers (${rest.length})`}
+        </button>
+      )}
+      {others.map(provider)}
       {s.customModels.map((m) => (
         <button
           className="custom-model"
@@ -364,7 +380,7 @@ function LimitsPanel({ s, update }: ConfigProps) {
   /** Selected accesses whose provider offers a training opt-out. */
   const optOuts = [
     ...ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)),
-    ...s.customModels.filter((m) => m.trainsOnData === 'opt-out').map((m) => ({ id: customKey(m.id), label: m.id })),
+    ...s.customModels.filter((m) => m.trainsOnData === 'opt-out').map((m) => ({ id: customKey(m.id), label: m.id, trainingNote: OPT_OUT })),
   ]
   return (
     <section>
@@ -427,14 +443,18 @@ function LimitsPanel({ s, update }: ConfigProps) {
             provider's settings first, then confirm it here.
           </p>
           {optOuts.map((a) => (
-            <label key={a.id}>
-              <input
-                type="checkbox"
-                checked={s.trainingOptOutIds.includes(a.id)}
-                onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
-              />
-              I opted out of training for {a.label}
-            </label>
+            <Fragment key={a.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  aria-describedby={a.trainingNote !== OPT_OUT ? `note-${a.id}` : undefined}
+                  checked={s.trainingOptOutIds.includes(a.id)}
+                  onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
+                />
+                I opted out of training for {a.label}
+              </label>
+              {a.trainingNote !== OPT_OUT && <small id={`note-${a.id}`}>{a.trainingNote}</small>}
+            </Fragment>
           ))}
         </div>
       )}

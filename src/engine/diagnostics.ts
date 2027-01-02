@@ -1,4 +1,4 @@
-import { ACCESS_BY_ID, CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
+import { ACCESS_BY_ID, CATALOG_DATE, CATALOG_STALE_AFTER_DAYS, FAMILIES, HARNESS_BY_ID, ROLE_BY_ID } from '../catalog/index.ts'
 import type {
   Assignment,
   DiagnosticWarning,
@@ -18,11 +18,7 @@ import { hardExclusions } from './eligibility.ts'
 import { modelLabel, poolLabel, routeLabel } from './explain.ts'
 import { onOwnAccounts, sharedSignIns } from './signIn.ts'
 
-const FAMILY_LABEL: Record<Family, string> = {
-  anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', mistral: 'Mistral',
-  deepseek: 'DeepSeek', qwen: 'Qwen', meta: 'Meta', other: 'Other',
-}
-export const familyLabel = (family: Family): string => FAMILY_LABEL[family]
+export const familyLabel = (family: Family): string => FAMILIES[family].label
 
 const FILTER_LABEL: Record<ExclusionReason['kind'], string> = {
   budget: 'budget', context: 'context requirement', harness: 'harness', 'quality-floor': 'quality bar',
@@ -187,7 +183,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
   const planned = [...own.map((a) => a.primary), ...firstReviewers]
   const alreadyIncluded = [...ctx.accesses.values()].some((a) => a.kind !== 'api')
   const paid = planned.filter((r) => isPaidPerUse(r, ctx))
-  if (selection.budget === 'balanced' && alreadyIncluded && paid.length > 0) {
+  if (alreadyIncluded && paid.length > 0) {
     const roles: RoleId[] = [
       ...own.filter((a) => isPaidPerUse(a.primary, ctx)).map((a) => a.role),
       ...(firstReviewers.some((r) => isPaidPerUse(r, ctx)) ? ['review' as const] : []),
@@ -199,6 +195,22 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       routeIds: unique(paid.map((r) => r.id)),
       message: `${roleNames(roles)} ${roles.length === 1 ? 'uses' : 'use'} pay-per-use access from the start, not only as a fallback.`,
       remedy: 'Pin another route to avoid this cost, or set the budget to Free only.',
+    })
+  }
+  const inPlan = [...own.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]), ...review.flatMap((r) => r.reviewers)]
+  for (const id of unique(inPlan.filter((r) => entryOf(r, ctx).condition).map((r) => r.id))) {
+    const route = inPlan.find((r) => r.id === id)!
+    const uses = (r: Route) => r.id === id
+    add({
+      code: 'MODEL_CONDITION',
+      severity: 'warning',
+      roles: [
+        ...own.filter((a) => uses(a.primary) || a.fallbacks.some((f) => uses(f.route))).map((a) => a.role),
+        ...(review.some((r) => r.reviewers.some(uses)) ? ['review' as const] : []),
+      ],
+      routeIds: [id],
+      message: `${routeLabel(route)} may not answer. ${entryOf(route, ctx).condition}`,
+      remedy: 'Check that setting before you deploy. If you would rather not change it, pin another model.',
     })
   }
   for (const { tool, accessIds, excluded, separable } of sharedSignIns({ assignments, review, protectedLane, selection })) {
