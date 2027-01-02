@@ -151,6 +151,66 @@ describe('presets', () => {
   })
 })
 
+describe('Free only keeps the strength of a plan that the user pays for', () => {
+  const FREE = ['antigravity-free', 'opencode-free', 'local-muse-glimmer']
+  const team = (s: Partial<UserSelection>) => optimize(select({ budget: 'free-only', ...s }))
+  const efforts = (s: Partial<UserSelection>) => Object.fromEntries(team(s).assignments.map((a) => [a.role, a.effort]))
+  /** "route @ effort, then the backups" per role, and the reviewers of each family. */
+  const everything = (p: OrchestrationPlan) => ({
+    ...Object.fromEntries(p.assignments.map((a) => [a.role, [`${a.primary.id} @ ${a.effort}`, ...a.fallbacks.map((f) => `${f.route.id} @ ${f.effort}`)].join(', ')])),
+    review: p.review.map((r) => `${r.authorFamily}: ${r.reviewers.map((x) => x.id).join(', ')}`),
+  })
+
+  it('gives three subscriptions their full models and efforts', () => {
+    // What this team gave before Free only picked lighter models.
+    expect(everything(team({ accessIds: ['claude-max', 'chatgpt-plus', 'google-ai-ultra'] }))).toEqual({
+      orchestrator: 'chatgpt-plus/gpt-6.3-astra @ medium, claude-max/claude-opus-5-6 @ medium, google-ai-ultra/gemini-4-neon @ medium',
+      research: 'google-ai-ultra/gemini-helium @ medium, chatgpt-plus/gpt-6.2-sol @ medium, claude-max/claude-sonnet-5-6 @ medium',
+      coding: 'chatgpt-plus/gpt-6.2-sol @ medium, google-ai-ultra/gemini-helium @ medium, claude-max/claude-sonnet-5-6 @ medium',
+      complex: 'claude-max/claude-opus-5-6 @ high, chatgpt-plus/gpt-6.3-astra @ high, google-ai-ultra/gemini-4-neon @ high',
+      design: 'chatgpt-plus/gpt-6.3-astra @ high, claude-max/claude-opus-5-6 @ high, google-ai-ultra/claude-opus-5-5 @ high',
+      architecture: 'chatgpt-plus/gpt-6.3-astra @ high, claude-max/claude-opus-5-6 @ high, google-ai-ultra/gemini-4-neon @ high',
+      writing: 'google-ai-ultra/gemini-helium @ medium, claude-max/claude-sonnet-5-6 @ medium, chatgpt-plus/gpt-6.3-astra @ medium',
+      mechanical: 'google-ai-ultra/gemini-helium @ low, claude-max/claude-haiku-5-5 @ low, chatgpt-plus/gpt-6.2-sol @ low',
+      review: [
+        'anthropic: chatgpt-plus/gpt-6.3-astra, google-ai-ultra/gemini-4-neon',
+        'google: chatgpt-plus/gpt-6.3-astra, claude-max/claude-opus-5-6',
+        'openai: claude-max/claude-opus-5-6, google-ai-ultra/gemini-4-neon',
+      ],
+    })
+  })
+
+  it('gives the Free first preset the plan of the former Budget goal', () => {
+    expect(everything(optimize(preset('free-first')))).toEqual({
+      orchestrator: 'antigravity-free/gemini-helium @ low, antigravity-free/gemini-4-hydrogen @ low',
+      research: 'antigravity-free/gemini-helium @ low, opencode-free/deepseek-flash @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      coding: 'antigravity-free/gemini-helium @ low, opencode-free/deepseek-flash @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      complex: 'antigravity-free/gemini-helium @ high, antigravity-free/gemini-4-hydrogen @ high, opencode-free/deepseek-flash @ high, local-muse-glimmer/muse-glimmer-1.5:30b @ high',
+      design: 'antigravity-free/gemini-helium @ medium, opencode-free/deepseek-flash @ high, local-muse-glimmer/muse-glimmer-1.5:30b @ medium',
+      architecture: 'antigravity-free/gemini-helium @ high, antigravity-free/gemini-4-hydrogen @ high, opencode-free/deepseek-flash @ high, local-muse-glimmer/muse-glimmer-1.5:30b @ high',
+      writing: 'antigravity-free/gemini-helium @ low, opencode-free/deepseek-flash @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      mechanical: 'opencode-free/deepseek-flash @ low, antigravity-free/gemini-helium @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      review: [
+        'deepseek: antigravity-free/gemini-helium, local-muse-glimmer/muse-glimmer-1.5:30b',
+        'google: opencode-free/deepseek-flash, local-muse-glimmer/muse-glimmer-1.5:30b',
+        'meta: antigravity-free/gemini-helium, opencode-free/deepseek-flash',
+      ],
+    })
+  })
+
+  it('lowers the effort of a team without a subscription, until the user adds one', () => {
+    const lighter = { orchestrator: 'low', research: 'low', coding: 'low', writing: 'low' }
+    const full = { orchestrator: 'medium', research: 'medium', coding: 'medium', writing: 'medium' }
+    expect(efforts({ accessIds: FREE })).toMatchObject(lighter)
+    expect(efforts({ accessIds: FREE, budget: 'balanced' })).toMatchObject(full)
+    expect(efforts({ accessIds: [...FREE, 'claude-pro'] })).toMatchObject(full)
+    // An API stays unused here, so it changes nothing. A custom model counts for what it is.
+    expect(efforts({ accessIds: [...FREE, 'openai-api'] })).toMatchObject(lighter)
+    for (const kind of ['free', 'local', 'api'] as const) expect(efforts({ accessIds: FREE, customModels: [custom({ kind })] }), kind).toMatchObject(lighter)
+    expect(efforts({ accessIds: FREE, customModels: [custom({ kind: 'subscription' })] })).toMatchObject(full)
+  })
+})
+
 describe('light work goes to a cheaper model that is good enough', () => {
   const plan = (accessIds: string[], s: Partial<UserSelection> = {}) => optimize(select({ harness: 'generic', accessIds, ...s }))
   const models = (p: OrchestrationPlan) => Object.fromEntries(p.assignments.map((a) => [a.role, a.primary.modelId]))

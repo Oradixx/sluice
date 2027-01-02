@@ -1,4 +1,4 @@
-import type { BudgetMode, GoalId, GoalProfile, RoleId } from '../types.ts'
+import type { GoalId, GoalProfile, RoleId } from '../types.ts'
 
 const BASE: Record<RoleId, number> = {
   orchestrator: 3, research: 3, coding: 3, complex: 3, design: 3, architecture: 3, writing: 3, mechanical: 3, review: 3,
@@ -43,12 +43,12 @@ export const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g])) as Rec
 
 const LOWER_EFFORT: RoleId[] = ['orchestrator', 'research', 'coding', 'design', 'writing']
 
-/** Nothing tops up an empty quota here, so lighter models at a lower effort make it last, whatever the goal. */
-const FREE_ONLY = Object.fromEntries(GOALS.map((g) => [g.id, {
+/** Lighter models at a lower effort, whatever the goal. */
+const LIGHT = Object.fromEntries(GOALS.map((g) => [g.id, {
   ...g,
   dimensionMultiplier: { ...g.dimensionMultiplier, speed: 1.5 },
   effortShift: { ...g.effortShift, ...Object.fromEntries(LOWER_EFFORT.map((role) => [role, (g.effortShift[role] ?? 0) - 1])) },
 }])) as Record<GoalId, GoalProfile>
 
-/** The goal as the engine applies it under a budget. */
-export const goalProfile = (goal: GoalId, budget: BudgetMode): GoalProfile => (budget === 'free-only' ? FREE_ONLY : GOAL_BY_ID)[goal]
+/** The goal as the engine applies it. `light` is for a team whose small quotas must last. */
+export const goalProfile = (goal: GoalId, light: boolean): GoalProfile => (light ? LIGHT : GOAL_BY_ID)[goal]

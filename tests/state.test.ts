@@ -184,6 +184,7 @@ describe('the other settings of older versions', () => {
       orchestrator: 'gemini-helium @ low', research: 'gemini-helium @ low', coding: 'gemini-helium @ low', complex: 'gemini-helium @ high',
       design: 'gemini-helium @ medium', architecture: 'gemini-helium @ high', writing: 'gemini-helium @ low', mechanical: 'deepseek-flash @ low',
     })
+    expect(plan).toEqual(optimize(PRESETS.find((p) => p.id === 'free-first')!.selection))
   })
 
   it('custom models keep every value, and a shared local one takes the context length of its owner along', () => {

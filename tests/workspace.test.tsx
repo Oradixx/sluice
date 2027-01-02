@@ -237,7 +237,7 @@ test('each budget says what it does, and undo restores the previous one', () => 
   expect(screen.getByText(/Light work goes to cheaper models/)).toBeTruthy()
   fireEvent.change(budget(), { target: { value: 'free-only' } })
   expect(loadSelection()?.budget).toBe('free-only')
-  expect(screen.getByText(/Never pays per use\. Lighter models and a lower effort/)).toBeTruthy()
+  expect(screen.getByText(/Never pays per use, and picks lighter models at a lower effort if you have no subscription\./)).toBeTruthy()
   fireEvent.click(screen.getByLabelText('Undo'))
   openPanel('limits')
   expect((budget() as HTMLSelectElement).value).toBe(DEFAULT_SELECTION.budget)

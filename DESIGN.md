@@ -59,7 +59,7 @@ Self-hosted Mona Sans (variable weight and width) for everything, and Spline San
 The header holds identity, views, global actions and the lamp. One strip of controls sits below it and the table takes everything else.
 
 - **Setting chips**: Preset, Goal, Runs in, Stack and Limits. Each states its current value and opens one panel under itself. The panel stops before Direct work, so the orchestrator stays in sight. Stack docks and moves the table aside when at least 960px remain for it. Below 1240px, chips show names only.
-- **Settings** stay few. Show one only when it can change the plan: the local context length needs a local model. Say what a choice does right under it, as the budget does. The custom model form asks for a name, an access and a family. The rest waits in a closed section, with cautious defaults.
+- **Settings** stay few. Show one only when it can change the plan: the local context length needs a local model. Say what a choice does right under it, as the budget does. No budget weakens a plan that the user already pays for: Free only picks lighter models only for a team without any subscription. The custom model form asks for a name, an access and a family. The rest waits in a closed section, with cautious defaults.
 - **Mode controls**: Routes or Reviews, Backups, and Simulate a task.
 - **Gauges**: five counts with their denominators, engraved in the free corners beside the orchestrator. Each opens the decision behind it. Never aggregate them into a score. On phones the five 44px buttons share one row when they fit. Keep fractions, the word Blocks and full accessible names. Wrap in groups of three and two for narrow screens, large text or long counts.
 - **Inspector**: docks beside the table from 1400px and slides over it below.

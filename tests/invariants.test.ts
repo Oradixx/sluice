@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule, goalProfile } from '../src/catalog/index.ts'
+import { ACCESSES, ACCESS_BY_ID, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule, goalProfile } from '../src/catalog/index.ts'
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
 import { assignRoles, candidatesFor, poolCapacity, searchPlans } from '../src/engine/assign.ts'
-import { buildContext, entryOf } from '../src/engine/context.ts'
+import { type EngineContext, buildContext, entryOf } from '../src/engine/context.ts'
 import { byUtility, fitOf, roleWeights, utilityOf } from '../src/engine/score.ts'
 import type { AuthorRoleId, BudgetMode, OrchestrationPlan, Route, UserSelection } from '../src/types.ts'
 import { contextOf, custom, flatRatings, mayTrain, seeded, select, violatesPolicy } from './helpers.ts'
@@ -12,7 +12,9 @@ import { contextOf, custom, flatRatings, mayTrain, seeded, select, violatesPolic
 const BUDGET: BudgetMode[] = ['free-only', 'balanced', 'performance']
 const ACCESS_IDS = ACCESSES.map((a) => a.id)
 const ALL_ROUTE_IDS = ACCESSES.flatMap((a) => a.models.map((m) => `${a.id}/${m.modelId}`))
-const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, goalProfile(s.goal, s.budget))
+/** Free only picks lighter models for a team without any subscription. */
+const light = (s: UserSelection) => s.budget === 'free-only' && !s.accessIds.some((id) => ACCESS_BY_ID.get(id)!.kind === 'subscription')
+const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, goalProfile(s.goal, light(s)))
 const unique = <T>(items: T[]) => [...new Set(items)]
 
 /** A pay-per-use backup is only right when no plan already in use still has another quota to offer. */
@@ -138,7 +140,7 @@ describe('catalog', () => {
     for (const role of ROLES) {
       expect(role.minContext).toBeLessThanOrEqual(64_000)
       expect(Object.values(role.weights).reduce((a, b) => a + b, 0)).toBe(100)
-      for (const goal of GOALS) for (const budget of BUDGET) expect(Object.values(roleWeights(role.id, goalProfile(goal.id, budget))).reduce((a, b) => a + b, 0)).toBe(100)
+      for (const goal of GOALS) for (const light of [true, false]) expect(Object.values(roleWeights(role.id, goalProfile(goal.id, light))).reduce((a, b) => a + b, 0)).toBe(100)
     }
   })
 
@@ -273,8 +275,7 @@ describe('plan invariants', () => {
   it('never lower the value of the plan when an access is added', () => {
     const random = seeded(41)
     const worse: string[] = []
-    const valueOf = (plan: OrchestrationPlan) => {
-      const ctx = buildContext(plan.selection)
+    const valueOf = (plan: OrchestrationPlan, ctx: EngineContext) => {
       const load = new Map<string, number>()
       let value = 0
       for (const { role, primary } of plan.assignments) {
@@ -289,7 +290,9 @@ describe('plan invariants', () => {
       const s = select({ goal: random.pick(GOALS).id, harness: random.pick(HARNESSES).id, budget: random.pick(['free-only', 'balanced'] as const) })
       const before = optimize({ ...s, accessIds: accessIds.slice(1) })
       const after = optimize({ ...s, accessIds })
-      if (before.assignments.length === after.assignments.length && valueOf(after) < valueOf(before)) worse.push(`${accessIds[0]} added: ${JSON.stringify(before.selection)}`)
+      // One scale for both: a first subscription changes what Free only favors.
+      const ctx = buildContext(after.selection)
+      if (before.assignments.length === after.assignments.length && valueOf(after, ctx) < valueOf(before, ctx)) worse.push(`${accessIds[0]} added: ${JSON.stringify(before.selection)}`)
     }
     expect(worse.slice(0, 3)).toEqual([])
   }, 20_000)

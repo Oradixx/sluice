@@ -218,17 +218,13 @@ describe('10. the effort levels that Droid accepts', () => {
 describe('11. two models that only their price tells apart', () => {
   it('go to the better proven one, except for mechanical work', () => {
     for (const id of ['mistral-vibe-pro', 'mistral-vibe-max', 'mistral-api']) {
-      for (const s of [{ goal: 'coding' }, { budget: 'performance' }] satisfies Partial<UserSelection>[]) {
+      for (const s of [{ goal: 'coding' }, { budget: 'performance' }, { goal: 'coding', budget: 'free-only' }] satisfies Partial<UserSelection>[]) {
+        if (id === 'mistral-api' && 'budget' in s && s.budget === 'free-only') continue
         const p = plan({ harness: 'opencode', accessIds: [id], ...s })
         expect(primary(p, 'coding').modelId, `${id} ${JSON.stringify(s)}`).toBe('mistral-5-flash')
         expect(primary(p, 'mechanical').modelId).toBe('mistral-5-nano')
       }
     }
-  })
-
-  it('leave the lighter one in Free only, which favours it for its speed', () => {
-    const p = plan({ harness: 'opencode', accessIds: ['mistral-vibe-pro'], goal: 'coding', budget: 'free-only' })
-    expect(primary(p, 'coding').modelId).toBe('mistral-5-nano')
   })
 
   it('never add a bill for that', () => {

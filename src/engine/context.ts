@@ -77,7 +77,10 @@ export function buildContext(input: UserSelection): EngineContext {
       })),
     )
     .sort((a, b) => compareIds(a.id, b.id))
-  const goal = goalProfile(selection.goal, selection.budget)
+  // Free only keeps the user away from pay-per-use APIs. It must not weaken a plan they already pay for,
+  // so only a team without any subscription gets lighter models: its quotas are small and nothing tops them up.
+  const light = selection.budget === 'free-only' && !accesses.some((a) => a.kind === 'subscription')
+  const goal = goalProfile(selection.goal, light)
   const capacity = new Map<string, number>()
   for (const a of accesses) {
     for (const pool of [a.pool, ...(a.separateQuotas ?? []).map((q) => q.pool)]) if (!capacity.has(pool)) capacity.set(pool, a.capacity ?? Infinity)

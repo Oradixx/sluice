@@ -28,7 +28,7 @@ export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelect
 export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
 
 const BUDGET: Record<BudgetMode, [label: string, effect: string]> = {
-  'free-only': ['Free only', 'Never pays per use. Lighter models and a lower effort make your quotas last.'],
+  'free-only': ['Free only', 'Never pays per use, and picks lighter models at a lower effort if you have no subscription.'],
   balanced: ['Balanced', 'Light work goes to cheaper models. Any pay-per-use backup asks you first.'],
   performance: ['Performance', 'The strongest models, even for light work. Any pay-per-use backup asks you first.'],
 }
