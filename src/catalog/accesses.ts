@@ -46,11 +46,13 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
     ...(o.separateQuotas ? { separateQuotas: o.separateQuotas } : {}),
     trainsOnData: o.training,
     trainingNote: o.trainingNote,
+    ...(o.overflow ? { overflow: o.overflow } : {}),
     models: o.models.map((id) => {
       const entry = accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, o.kind, o.nativeIds?.[id])
       const factor = o.separateQuotas?.find((q) => q.modelIds.includes(id))?.drainFactor ?? 1
       const rate = o.rates?.[id]
       const note = o.modelNotes?.[id]
+      const condition = o.modelConditions?.[id]
       return {
         ...entry,
         // A generous limit is still a limit: only a local model drains nothing.
@@ -58,6 +60,7 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
         ...(rate ? { quotaRate: rate } : {}),
         ...(o.kind === 'local' || o.fixedEffort?.includes(id) ? { fixedEffort: true } : {}),
         ...(note ? { trainingNote: note } : {}),
+        ...(condition ? { condition } : {}),
       }
     }),
     ...(o.notes ? { notes: o.notes } : {}),
@@ -79,6 +82,13 @@ export const ACCESS_BY_ID: ReadonlyMap<string, AccessSpec> = new Map(ACCESSES.ma
 /** The quota pool that a model draws from through an access. */
 export const poolOf = (access: AccessSpec, modelId: string): string =>
   access.separateQuotas?.find((q) => q.modelIds.includes(modelId))?.pool ?? access.pool
+
+/** Every ID that an export can write for a model: bare, and with the provider that OpenCode puts first. */
+export function exportedIds({ reach: { opencode } }: AccessSpec, { modelId, nativeId }: AccessModelEntry): string[] {
+  if (!opencode) return [nativeId]
+  const id = opencode.aliases?.[modelId] ?? nativeId
+  return [nativeId, id, `${opencode.provider}/${id}`]
+}
 
 /** Catalog names for quota pools. Custom pools are absent, because their IDs are not trusted prose. */
 export const POOL_LABELS: ReadonlyMap<string, string> = new Map([

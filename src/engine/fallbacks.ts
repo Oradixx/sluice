@@ -1,5 +1,5 @@
 import { ACCESS_BY_ID, ROLE_BY_ID, customKey } from '../catalog/index.ts'
-import type { AccessKind, AuthorRoleId, Fallback, Route, UserSelection } from '../types.ts'
+import type { AccessKind, Assignment, AuthorRoleId, Fallback, Route, UserSelection } from '../types.ts'
 import { type RoleCandidates, overloadOf, poolCapacity } from './assign.ts'
 import { type EngineContext, entryOf, gatewayOf, isPaidPerUse } from './context.ts'
 import { effortFor } from './effort.ts'
@@ -91,6 +91,26 @@ export function includedQuotaFirst(
   }
   return used.slice(1)
 }
+
+/**
+ * The route that replaces a primary that cannot run. The exported rules only allow the listed
+ * fallbacks. Sensitive work is the exception: any usable route that passes the hard filters of
+ * the role may step in, and the caller only calls a cleared route usable.
+ */
+export function standInFor(a: Assignment, selection: UserSelection, usable: (r: Route) => boolean, sensitive: boolean): Route | undefined {
+  const qualified = new Set(a.alternatives.map((x) => x.route.id))
+  const qualifies = (r: Route) => qualified.has(r.id)
+  const listed = a.fallbacks.map((f) => f.route)
+  const belowFloor = a.excluded.filter((x) => x.reasons.every((r) => r.kind === 'quality-floor')).map((x) => x.route)
+  // `degraded` compares with paid routes too, so it would push an included fallback behind them.
+  const ranked = sensitive
+    ? unique([...listed.filter(qualifies), ...a.alternatives.map((x) => x.route), ...listed, ...belowFloor])
+    : listed
+  return includedQuotaFirst(ranked.filter(usable), a.primary, selection, qualifies)[0]
+}
+
+/** The first route of each ID. */
+const unique = (routes: Route[]): Route[] => [...new Map(routes.map((r) => [r.id, r])).values()]
 
 function accessKind(route: Route, selection: UserSelection): AccessKind {
   const custom = selection.customModels.find((c) => customKey(c.id) === route.accessId)

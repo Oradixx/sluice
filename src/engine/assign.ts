@@ -2,12 +2,10 @@ import { ROLE_BY_ID } from '../catalog/index.ts'
 import type { Alternative, AuthorRoleId, ExcludedRoute, Reason, Route, TradeOff } from '../types.ts'
 import { type EngineContext, accessOf, contextTokensOf, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { hardExclusions } from './eligibility.ts'
-import { byUtility, costOf, hasKnownCost, leadingDimension, modelTaskCost, modelValue, routeFit, utilityOf, wasteOf } from './score.ts'
+import { CLOSE_CALL_POINTS, byUtility, costOf, hasKnownCost, leadingDimension, modelTaskCost, modelValue, routeFit, utilityOf, wasteOf } from './score.ts'
 
 /** Best-utility routes that always enter the search, whatever their pool. */
 const TOP_CANDIDATES = 4
-/** Plan-wide margin, out of 10,000, under which two choices are a close call. */
-export const CLOSE_CALL_POINTS = 250
 /** Drain and capacity are stored ×10, so dividing by 25 equals 4 × overload². */
 const OVERLOAD_DIVISOR = 25
 

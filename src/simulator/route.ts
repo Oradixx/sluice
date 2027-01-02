@@ -1,5 +1,5 @@
 import { ROLE_BY_ID } from '../catalog/index.ts'
-import { asksFirst, familyLabel, includedQuotaFirst, modelLabel, poolLabel, protectedReviewers, routeLabel } from '../engine/index.ts'
+import { asksFirst, familyLabel, modelLabel, poolLabel, protectedReviewers, routeLabel, standInFor } from '../engine/index.ts'
 import {
   ORCHESTRATOR_NODE,
   delegationEdge,
@@ -65,9 +65,8 @@ export function simulate(
 
   const pick = (a: Assignment | undefined): Route | undefined => {
     if (!a) return undefined
-    if (usable(a.primary)) return a.primary
-    const qualified = new Set(a.alternatives.map((x) => x.route.id))
-    return includedQuotaFirst(candidateRoutes(a, scenario).filter(usable), a.primary, plan.selection, (r) => qualified.has(r.id))[0]
+    // usable() removes only the failed route on an outage, or its entire pool on exhaustion.
+    return usable(a.primary) ? a.primary : standInFor(a, plan.selection, usable, scenario.sensitiveInput)
   }
 
   // 1. The orchestrator classifies the request.
@@ -166,23 +165,6 @@ export function simulate(
     detail: 'It handles the review remarks, runs the validation again, then reports to the user.',
   })
   return result({ status: 'completed', orchestrator, author, reviewer, usedFallback, independentReview: Boolean(independent) })
-}
-
-/**
- * The exported rules only allow the listed fallbacks. Sensitive input is the
- * exception: any protected route that passes the role's hard filters may step in.
- */
-function candidateRoutes(a: Assignment, { sensitiveInput }: SimulationScenario): Route[] {
-  const listed = a.fallbacks.map((f) => f.route)
-  if (!sensitiveInput) return listed
-  // usable() removes only the failed route on an outage, or its entire pool on exhaustion.
-  // `degraded` compares with paid routes too, so it would push an included fallback behind them.
-  const qualifies = (r: Route) => a.alternatives.some((x) => x.route.id === r.id)
-  const qualified = listed.filter(qualifies)
-  const degraded = listed.filter((r) => !qualifies(r))
-  const extra = a.alternatives.map((x) => x.route).filter((r) => !listed.some((l) => l.id === r.id))
-  const belowFloor = a.excluded.filter((x) => x.reasons.every((r) => r.kind === 'quality-floor')).map((x) => x.route)
-  return [...qualified, ...extra, ...degraded, ...belowFloor.filter((r) => !listed.includes(r))]
 }
 
 function whySkipped(primary: Route, scenario: SimulationScenario, protectedIds: Set<string>): string {

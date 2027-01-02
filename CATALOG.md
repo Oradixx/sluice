@@ -2,7 +2,7 @@
 
 What Sluice knows about plans, APIs and models, how an entry gets in, and what was left out. Full check: January 1 and 2, 2027. The app links every page under **Catalog methodology & sources**.
 
-The catalog holds 112 offers from 32 providers, and 42 models from 18 labs.
+The catalog holds 111 offers from 32 providers, and 42 models from 18 labs.
 
 ## What gets in
 
@@ -21,7 +21,7 @@ Sizes of one plan get an entry each only when the provider publishes their price
 2. At least one independent board measured it on code or agent work.
 3. No newer model of the same lab, on the same offers, makes it useless.
 
-Ratings come from independent boards, never from the lab that sells the model. Their confidence is low when few boards measured it, when they disagree, or when the measure is about a close version.
+Ratings come from independent boards, never from the lab that sells the model. Their confidence is low when few boards measured it, when they disagree, or when the measure is about a close version. When two models are as good for a role and only a small difference in price separates them, the one with the better confidence wins. Mechanical work still goes to the cheaper one.
 
 ## How a plan is counted
 
@@ -30,6 +30,8 @@ Most providers do not publish quotas that can be compared, so Sluice estimates t
 - **Capacity** is 30 units per dollar of monthly price, or 20 units per dollar of usage when the provider publishes how much API value a plan includes.
 - **Drain** is the API price of a model, three parts input and one part output, times ten.
 - **Rates** correct the drain when a provider publishes a limit per model. A rate of 0.25 means that the plan includes four times more of that model.
+
+Some plans can go on at the user's expense once they run out. Their entry says how (`overflow`) and where to check it, and the setup skill shows that line to the user. An entry also says when a model needs a setting that is off by default (`modelConditions`): the plan then shows a warning.
 
 Each subscription, free tier or API account is one quota. A gateway resells several labs through its own servers, so a plan that runs out of one gateway skips all of it, and the exported rules name what depends on it.
 
@@ -58,7 +60,7 @@ npm test
 node scripts/check-catalog.ts
 ```
 
-The tests refuse an entry without a source, without a date, with a repeated ID, with an unknown model, or with a bigger size that holds less. The script compares every OpenCode ID, price, context and effort with models.dev. It fails when a provider or a model ID no longer exists, and prints the other differences as pages to read again. It cannot check the offers that only run through their own agent (Amp, Command Code, Droid, Grok Build, Kiro, Vibe).
+The tests refuse an entry without a source, without a date, with a repeated ID, with an unknown model, or with a bigger size that holds less. The script compares every OpenCode ID, price, context and effort with models.dev. It fails when a provider or a model ID no longer exists, and prints the other differences as pages to read again. It cannot check the offers that only run through their own agent (Amp, Command Code, Droid, Grok Build, Kiro, Vibe). The effort levels of Droid are in a test, copied from its model page.
 
 Read everything again every 90 days, then move `CATALOG_DATE`. A test fails when a provider's date falls more than 90 days behind it.
 
@@ -71,6 +73,7 @@ Read everything again every 90 days, then move `CATALOG_DATE`. A test fails when
 | ChatGPT Free and Go | Codex runs in the desktop app only |
 | [Claude Free](https://claude.com/pricing) | No Claude Code |
 | [Copilot Free and Student](https://docs.github.com/en/copilot/get-started/plans) | Copilot picks the model |
+| [Command Code Go](https://commandcode.ai/docs/plans/go) | Its terms only allow Command Code itself, not scripts or other agents. The larger plans are in |
 | Muse Code subscription | No US price found, and its headless command has no documented model option |
 | Devin and Windsurf | No model list or quota per plan |
 | Jules, Replit, GitLab Duo, Warp, Zed, Augment, Trae, Qoder, Freebuff | Runs in an editor or a cloud only, or no price, command or model list could be confirmed |
@@ -138,6 +141,8 @@ Any of them can be added as a custom model, with your own ratings.
 - **Capacities are estimates.** Some providers publish what a plan is worth at API prices, such as OpenCode Go, Command Code, DevPass and Amp. The others are counted from their price. Fireworks Nexus publishes how its sizes compare, not the size of the first one.
 - **Prices.** ChatGPT Business is known in euros only. MiniMax Scale comes from third-party trackers.
 - **Data policies.** "Unknown" means that no clear page was found, not that the provider trains on your data. X Subscription has a training setting, but no page says whether it covers Grok Build.
+- **Sensitive data on Command Code.** Only `CMD_ZDR=1` refuses the hosts that keep data. It holds for one session, and some models then fail or cost more, so the exported command does not set it and this access is never cleared.
+- **Paid overflow** was checked for the plans added in January 2027. Claude, ChatGPT, GitHub Copilot, Google AI and Mistral Vibe are still to check. Charm Hyper and MiMo publish nothing clear about it.
 - **Kiro** includes newer Claude models, but no public page gives their command-line IDs.
 - **Writing ratings** are the weakest: the boards for prose refuse automated reading, so they rest on general text results.
 - **Task costs** of the newest models are derived from one agent board. They rank models, and no page or export quotes them.

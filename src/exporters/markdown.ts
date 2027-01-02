@@ -1,7 +1,7 @@
 import { ACCESS_BY_ID, CRITICAL_WORK, PROVIDERS, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
 import { accessLabel, asksFirst, effortLabel, effortOn, familyLabel, gatewayOf, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, Effort, OrchestrationPlan, Route } from '../types.ts'
-import { MARKER_END, agentTargets, clearedRoutes, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
+import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
 const SAME_FAMILY = ' (same family: use a fresh context, then ask the user to check)'
 
@@ -124,7 +124,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   function sensitiveRule(p: OrchestrationPlan, session: Route | undefined): string {
     const intro = 'Secrets, personal data or client data?'
-    const targets = [...new Set(clearedRoutes(p).map((r) => describeTarget(r, p)))]
+    const targets = [...new Set(p.protectedLane.map((r) => describeTarget(r, p)))]
     if (targets.length === 0) return `${intro} No route is cleared for it. Stop and ask the user.`
     const sessionRule = session && !p.protectedLane.some((r) => r.id === session.id) ? ' This session is not cleared, so do not open the data here.' : ''
     return `${intro} Use only ${targets.join(', ')}, for review too. Any other access is not cleared, even for the same model.${sessionRule}`
@@ -132,7 +132,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   /** Only when the review table would send cleared work to a reviewer that is not cleared. */
   function sensitiveReview(p: OrchestrationPlan): string[] {
-    const families = [...new Set(clearedRoutes(p).map((r) => r.family))].sort()
+    const families = [...new Set(p.protectedLane.map((r) => r.family))].sort()
     const rows = families.map((family) => ({
       family,
       listed: p.review.find((r) => r.authorFamily === family)?.reviewers ?? [],
@@ -162,7 +162,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return [
       '### Commands',
       '',
-      `Run these from a shell${noEffort ? ', without the effort where it says default' : ''}. For work that edits files, add the flag in brackets.`,
+      `Run these from a shell${noEffort ? ', without the effort where it says default' : ''}. \`<brief>\` is a temporary file: inline, its \`$(…)\` and backticks would run. For work that edits files, add the flag in brackets.`,
       '',
       ...[...rules].map(([via, { command, unattended }]) => `- ${via}: \`${command}\`${unattended ? ` [\`${unattended}\`]` : ''}`),
       '',

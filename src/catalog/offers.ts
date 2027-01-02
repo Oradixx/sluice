@@ -35,6 +35,10 @@ export interface Offer {
   fixedEffort?: string[]
   /** Data policies that differ from the access, by model ID. For information only. */
   modelNotes?: Record<string, string>
+  /** What the account must allow before a model answers, by model ID, when it is off by default. */
+  modelConditions?: Record<string, string>
+  /** How work can go on at the user's expense once the plan runs out, and where to check it. */
+  overflow?: string
   notes?: string[]
   confidence?: Confidence
   sources: string[]
@@ -117,7 +121,8 @@ const MISTRAL_TERMS = 'https://legal.mistral.ai/terms/commercial-terms-of-servic
 const VIBE = ['mistral-5-flash', 'mistral-5-nano', 'mistral-large-4-0']
 const VIBE_PLANS = ['https://mistral.ai/pricing/', 'https://mistral.ai/news/mistral-5/', 'https://docs.mistral.ai/llms/vibe/llms-full.txt', MISTRAL_TERMS]
 
-const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
+/** The usual case, which the app already explains. Any other note says what to do. */
+export const OPT_OUT = 'May be used for training unless you opt out in the provider settings.'
 const API_NO_TRAINING = 'API inputs are not used for training by default.'
 const LOCAL = 'Nothing leaves your machine.'
 const UNKNOWN = 'No clear training policy found, so it is never cleared for sensitive data.'
@@ -207,6 +212,8 @@ const GO: Omit<Offer, 'id' | 'label' | 'kind' | 'price' | 'capacity'> = {
   // Go still lists Gemini 4 Argon. Google retired it and answers that ID with Carbon, at the same price.
   nativeIds: { 'hy4.1-flash': 'hy4-flash', 'deepseek-flash': 'deepseek-v4.1-flash', 'gemini-4-carbon': 'gemini-4-argon' },
   fixedEffort: MIMO,
+  modelConditions: { 'deepseek-flash': 'It only answers when the workspace allows the "Global" region, in the privacy settings. By default, only Europe and the United States are allowed.' },
+  overflow: 'With "Use balance" on, work continues on your paid balance once a limit is reached. It is off by default. Check it on the Go page of the OpenCode console.',
   sources: ['https://opencode.ai/docs/console/go/', ZEN_MODELS, 'https://ai.google.dev/gemini-api/docs/deprecations'],
   notes: [
     'Each model has its own monthly limit. A fifth of it can be used in 5 hours, and half in a week.',
@@ -318,11 +325,11 @@ const COMMAND_IDS: Record<string, string> = {
   ...prefixed('subquadratic', 'subq-savant-1.5'),
   ...prefixed('amazon', 'ergo-1.0'),
 }
-const COMMAND_GO = [
+const COMMAND_GOAT = [
   'deepseek-flash', 'glm-5.3', 'glm-5.3-flash', ...KIMI, ...MINIMAX, 'qwen4-max', 'gpt-6-luna', 'mistral-5-flash', 'mistral-5-nano',
   'muse-ember-1.1', ...MIMO, 'hy4', 'hy4.1-flash', 'subq-savant-1.5', 'ergo-1.0',
+  'glm-5.4', 'grok-4.7', 'step-5', 'gemini-helium', 'claude-sonnet-5-6', 'claude-haiku-5-5',
 ]
-const COMMAND_GOAT = [...COMMAND_GO, 'glm-5.4', 'grok-4.7', 'step-5', 'gemini-helium', 'claude-sonnet-5-6', 'claude-haiku-5-5']
 const COMMAND_PRO = [...COMMAND_GOAT, 'gpt-6.2-sol', 'gpt-6.1-terra', 'gemini-4-carbon', 'gemini-4-neon']
 const COMMAND_MAX = [...COMMAND_PRO, 'claude-fable-5-2', 'claude-opus-5-6', 'gpt-6.3-astra', 'muse-wonder-1.0']
 /** The models that launched with a smaller limit on GOAT and Pro. */
@@ -589,8 +596,9 @@ export const OFFERS: OfferGroup[] = [
     accesses: [
       ...sizes('Kimi', {
         reach: openCode('kimi-code-plan-global'), training: 'opt-out', trainingNote: 'May be used for training unless you ask Kimi support to stop it.',
+        overflow: 'With "Extra Usage" on, work continues on a paid balance once a limit is reached, and nothing caps it unless you set a monthly cap. Check both on the Kimi subscription page.',
         models: KIMI, nativeIds: { 'kimi-k3.1-pro': 'k3.1-pro', 'kimi-k3.2-flash': 'k3.2-flash' },
-        sources: ['https://www.kimi.com/membership/pricing', 'https://www.kimi.com/code/docs/en/kimi-code/models.html', 'https://www.kimi.com/user/agreement/userPrivacy?version=v2'],
+        sources: ['https://www.kimi.com/membership/pricing', 'https://www.kimi.com/code/docs/en/kimi-code/models.html', 'https://www.kimi.com/code/docs/en/kimi-code/membership.html', 'https://www.kimi.com/user/agreement/userPrivacy?version=v2'],
       }, [
         ['kimi-plus', 'Plus', '$19/month', 570, { notes: ['Kimi K3.1 Pro has a shorter context on this size. The full 1M starts with Pro.'] }],
         ['kimi-pro', 'Pro', '$39/month', 1140],
@@ -610,6 +618,7 @@ export const OFFERS: OfferGroup[] = [
     accesses: [
       ...sizes('MiniMax M Plan', {
         reach: openCode('minimax-coding-plan'), training: 'unknown', trainingNote: UNKNOWN,
+        overflow: 'Credits that you bought are spent by default once a limit is reached. Check automatic Credit usage in the MiniMax settings.',
         models: [...MINIMAX, 'deepseek-flash'], nativeIds: { ...MINIMAX_IDS, 'deepseek-flash': 'DeepSeek-Flash' },
         sources: ['https://platform.minimax.io/docs/m-plan/monthly-offer', 'https://platform.minimax.io/docs/m-plan/faq'],
       }, [
@@ -646,8 +655,9 @@ export const OFFERS: OfferGroup[] = [
       ...sizes('X Subscription', {
         reach: { tool: 'grok' }, training: 'unknown',
         trainingNote: 'The promise not to train covers the API only. Grok has an "Improve the model" setting, but no page says whether it applies to Grok Build.',
+        overflow: 'Prepaid credit is spent once a limit is reached, and Auto Top-up can buy more. Check Auto Top-up and the monthly cap in the Grok dashboard.',
         models: ['grok-4.7'],
-        sources: ['https://grok.com/pricing', 'https://docs.grok.com/x-subscription/pricing', 'https://docs.grok.com/build/cli/reference'],
+        sources: ['https://grok.com/pricing', 'https://docs.grok.com/x-subscription/pricing', 'https://docs.grok.com/x-subscription/extra-usage.md', 'https://docs.grok.com/build/cli/reference'],
         notes: ['Models from other labs in Grok Build are billed apart.'],
       }, [
         ['x-plus', 'Plus', '$8/month', 240],
@@ -727,6 +737,7 @@ export const OFFERS: OfferGroup[] = [
     accesses: [
       ...sizes('SubQ', {
         reach: openCode('subq'), training: 'unknown', trainingNote: 'Data is deleted within 60 days, but no page says whether it trains models.',
+        overflow: 'Credits that you bought are spent once a limit is reached. Check the balance and the spend cap on the SubQ billing page.',
         models: ['subq-savant-1.5'], sources: SUBQ_PLANS,
       }, [
         ['subq-scout', 'Scout', '$20/month', 600],
@@ -762,7 +773,9 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: [
       ...sizes('Vercel', {
-        reach: openCode('vercel'), training: 'no', trainingNote: 'Token Pass keeps no data and does not train on it. Your team settings apply when another provider takes over.',
+        reach: { opencode: { provider: 'vercel', connect: 'Vercel AI Gateway connected in OpenCode with a key that has "Restrict to Token Pass only" turned on (Advanced Configuration, when you create it).' } },
+        training: 'opt-out', trainingNote: 'Token Pass keeps no data and does not train on it, but a standard key moves to other providers once the plan runs out, and they may keep it. Use a key restricted to Token Pass.',
+        overflow: 'A standard key moves to paid credits once a limit is reached, without an error. A key with "Restrict to Token Pass only" stops instead. Check which one OpenCode uses.',
         models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'ergo-1.0', 'deepseek-flash'], nativeIds: VERCEL_IDS,
         rates: { 'glm-5.3': 0.25, 'glm-5.4': 0.33, 'deepseek-flash': 0.5 },
         sources: ['https://vercel.com/docs/ai-gateway/token-pass'],
@@ -785,10 +798,11 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('DevPass', {
       reach: openCode('llmgateway'), training: 'opt-out', trainingNote: 'Some hosts may train on your data. Turn on "No AI training" in the DevPass settings.',
+      overflow: 'With pay-as-you-go overflow on, work continues on paid credits once a limit is reached. It is off by default. Check it on the DevPass Usage page.',
       // It does not list every effort level that Sluice may ask of these three.
       models: DEVPASS, fixedEffort: ['step-5', 'gemini-4-carbon', 'muse-wonder-1.0'],
       nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-1214', 'grok-4.7': 'grok-4-7' },
-      sources: ['https://devpass.llmgateway.io/', 'https://docs.llmgateway.io/devpass', 'https://docs.llmgateway.io/learn/model-categories', 'https://docs.llmgateway.io/guides/opencode', 'https://llmgateway.io/legal/privacy'],
+      sources: ['https://devpass.llmgateway.io/', 'https://docs.llmgateway.io/devpass', 'https://docs.llmgateway.io/devpass/pay-as-you-go-overflow', 'https://docs.llmgateway.io/learn/model-categories', 'https://docs.llmgateway.io/guides/opencode', 'https://llmgateway.io/legal/privacy'],
     }, [
       ['devpass-lite', 'Lite', '$29/month', 1160, { rates: devpassRates(2.3), notes: ['Includes $58 of usage at list prices. At most 8% of it in a day, and 10% in a week on models that cost $15 or more per million output tokens.'] }],
       ['devpass-pro', 'Pro', '$79/month', 3160, { rates: devpassRates(1.9), notes: ['Includes $158 of usage at list prices. At most 9% of it in a day, and 12% in a week on models that cost $15 or more per million output tokens.'] }],
@@ -826,6 +840,7 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('Ollama Cloud', {
       reach: openCode('ollama-cloud'), training: 'no', trainingNote: 'Ollama keeps no prompt or answer and never trains on them.',
+      overflow: 'Credits that you bought are spent once those of the plan run out. Check your balance in the Ollama settings.',
       models: [...GLM, ...KIMI, 'minimax-m3.1-flash', 'hy4', ...MIMO, 'ergo-1.0', 'deepseek-flash'],
       nativeIds: { 'ergo-1.0': 'ergo', 'deepseek-flash': 'deepseek-v4.1-flash' }, fixedEffort: MIMO,
       sources: ['https://ollama.com/pricing', 'https://docs.ollama.com/cloud'],
@@ -841,6 +856,7 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('Kilo Pass', {
       reach: openCode('kilo'), training: 'unknown', trainingNote: UNKNOWN,
+      overflow: 'The plan and the credits that you buy share one balance, so work continues until all of it is spent. Check that balance in your Kilo account.',
       // Kilo cannot set the effort that Sluice needs for these two.
       models: Object.keys(OPENROUTER_IDS).filter((id) => id !== 'mistral-large-4-0'), nativeIds: OPENROUTER_IDS, fixedEffort: ['ergo-1.0'],
       sources: ['https://kilo.ai/pricing', 'https://kilo.ai/docs/getting-started/kilo-pass'],
@@ -858,6 +874,7 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('Synthetic', {
       reach: openCode('synthetic'), training: 'no', trainingNote: 'Synthetic and its partners do not train on prompts or answers.',
+      overflow: 'Extra usage is allowed at API prices once a limit is reached. Check the billing settings of your Synthetic account.',
       models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'ergo-1.0', 'deepseek-flash'],
       nativeIds: {
         'glm-5.3': 'hf:zai-org/GLM-5.3', 'glm-5.3-flash': 'hf:zai-org/GLM-5.3-Flash', 'kimi-k3.1-pro': 'hf:moonshotai/Kimi-K3.1-Pro',
@@ -879,8 +896,9 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('Neuralwatt', {
       reach: openCode('neuralwatt'), training: 'no', trainingNote: 'Neuralwatt deletes prompts within 24 hours and never trains on them.',
+      overflow: 'Usage past the plan is taken from your credits. Check your overage limit in the Neuralwatt dashboard, under Subscription.',
       models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'mimo-v2.6-pro', 'deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash' }, fixedEffort: MIMO,
-      confidence: 'medium', sources: ['https://portal.neuralwatt.com/pricing', 'https://portal.neuralwatt.com/privacy', 'https://docs.neuralwatt.com/integrations/opencode'],
+      confidence: 'medium', sources: ['https://portal.neuralwatt.com/pricing', 'https://portal.neuralwatt.com/privacy', 'https://docs.neuralwatt.com/billing', 'https://docs.neuralwatt.com/integrations/opencode'],
       notes: ['Billed by energy, not by token. The usage counted here is what Neuralwatt says a typical month is worth at list prices.'],
     }, [
       ['neuralwatt-basic', 'Basic', '$20/month', 1140],
@@ -896,6 +914,7 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('Kimchi', {
       reach: openCode('kimchi'), training: 'unknown', trainingNote: UNKNOWN,
+      overflow: 'Usage past the plan is billed per use. Check your balance and limits in the Kimchi settings.',
       models: ['glm-5.3', 'glm-5.3-flash', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'ergo-1.0', 'deepseek-flash'], nativeIds: { 'deepseek-flash': 'deepseek-v4.1-flash-1214' },
       sources: ['https://kimchi.dev/pricing', 'https://docs.kimchi.dev/docs/model-apis-pricing', 'https://docs.kimchi.dev/docs/opencode.md'],
       notes: ['Includes $25 of usage at list prices. More is billed per use.'],
@@ -925,8 +944,9 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('NanoGPT', {
       reach: openCode('nano-gpt'), training: 'unknown', trainingNote: 'Prompts are not logged by default, but no page says whether the hosts train on them.',
+      overflow: 'A key can spend your paid balance once the plan runs out. Check that its billing mode is "Subscription only", in the NanoGPT API keys.',
       models: NANOGPT, nativeIds: OPENROUTER_IDS, confidence: 'medium',
-      sources: ['https://nano-gpt.com/subscription', 'https://nano-gpt.com/privacy', 'https://docs.nano-gpt.com/integrations/opencode'],
+      sources: ['https://nano-gpt.com/subscription', 'https://nano-gpt.com/privacy', 'https://docs.nano-gpt.com/integrations/opencode', 'https://docs.nano-gpt.com/api-reference/miscellaneous/billing-override.md'],
       notes: ['At most 60 million input tokens a week. Models outside this list are billed apart.'],
     }, [['nanogpt-pro', 'Pro', '$12/month', 360]]),
   },
@@ -936,6 +956,7 @@ export const OFFERS: OfferGroup[] = [
     checked: '2027-01-01',
     accesses: sizes('Kiro', {
       reach: { tool: 'kiro' }, training: 'opt-out', trainingNote: 'May be used to improve the service unless you opt out in the Kiro settings.',
+      overflow: 'Add-on credits that you bought are spent once those of the plan run out. Check them in your Kiro account.',
       models: ['claude-opus-5-5', 'claude-sonnet-5-5'], nativeIds: { 'claude-opus-5-5': 'claude-opus-5.5', 'claude-sonnet-5-5': 'claude-sonnet-5.5' },
       // Published credit multipliers: 2.0 for Opus, 1.3 for Sonnet.
       rates: { 'claude-opus-5-5': 0.78 },
@@ -955,14 +976,12 @@ export const OFFERS: OfferGroup[] = [
     checked: '2027-01-02',
     gateway: true,
     accesses: sizes('Command Code', {
-      reach: { tool: 'commandcode' }, training: 'opt-out', trainingNote: 'Some hosts may keep or train on your data. Set `CMD_ZDR=1` to refuse them: some models then cost more.',
+      // `CMD_ZDR=1` refuses these hosts, but for one session at a time, and some models then fail or cost more.
+      reach: { tool: 'commandcode' }, training: 'unknown', trainingNote: 'Some hosts may keep or train on your data. The exported command does not refuse them, so this access is never cleared for sensitive data.',
+      overflow: 'Extra credits are spent once a limit is reached, and auto reload can buy more. Check both in Command Code Studio, under Billing.',
       models: COMMAND_MAX, nativeIds: COMMAND_IDS, fixedEffort: MIMO,
       sources: [`${COMMAND_DOCS}/resources/pricing-limits`, `${COMMAND_DOCS}/reference/cli/models`, `${COMMAND_DOCS}/headless`, `${COMMAND_DOCS}/resources/zdr`, 'https://commandcode.ai/privacy'],
     }, [
-      ['command-go', 'Go', '$1/month', 120, {
-        models: COMMAND_GO, rates: perModel(6, { 10: ['deepseek-flash', 'glm-5.3', 'glm-5.3-flash'] }),
-        notes: ['Each model has its own monthly limit, $6 of usage for most. Works only in Command Code, which shows one sponsored line and keeps telemetry on.'],
-      }],
       ['command-goat', 'GOAT', '$10/month', 400, {
         models: COMMAND_GOAT,
         rates: perModel(20, { 100: ['deepseek-flash', 'glm-5.3-flash'], 60: ['glm-5.3', 'kimi-k3.1-pro'], 30: ['subq-savant-1.5'], 15: COMMAND_NEW, 10: ['claude-sonnet-5-6'] }),
@@ -985,7 +1004,10 @@ export const OFFERS: OfferGroup[] = [
     accesses: sizes('Factory Droid', {
       reach: { tool: 'droid' }, training: 'unknown', trainingNote: UNKNOWN,
       models: DROID, nativeIds: { 'claude-fable-5-2': 'claude-fable-5.2', 'mistral-large-4-0': 'mistral-large-4', 'deepseek-flash': 'deepseek-v4.1-flash-1214' },
-      sources: ['https://factory.com/pricing', 'https://docs.factory.com/models', 'https://docs.factory.com/droid-exec/overview'],
+      // Its reasoning is only on (high) or off there.
+      fixedEffort: ['mistral-large-4-0'],
+      overflow: 'With Extra Usage on, prepaid credits are spent once a limit is reached. Check it with `/limits` in Droid.',
+      sources: ['https://factory.com/pricing', 'https://docs.factory.com/models', 'https://docs.factory.com/droid-exec/overview', 'https://docs.factory.com/pricing.md'],
     }, [
       ['droid-pro', 'Pro', '$20/month', 600],
       ['droid-plus', 'Plus', '$100/month', 3000],
@@ -999,8 +1021,9 @@ export const OFFERS: OfferGroup[] = [
     gateway: true,
     accesses: sizes('Amp', {
       reach: { tool: 'amp' }, training: 'no', trainingNote: 'Amp and its providers do not train on your data unless you opt in.',
+      overflow: 'Credits that you bought are spent at list price once those of the plan run out. Check your balance in the Amp settings.',
       models: Object.keys(AMP_IDS), nativeIds: AMP_IDS,
-      sources: ['https://ampcode.com/pricing', 'https://ampcode.com/models', 'https://ampcode.com/security', 'https://ampcode.com/docs/markdown/cli/execute-mode'],
+      sources: ['https://ampcode.com/pricing', 'https://ampcode.com/models', 'https://ampcode.com/security', 'https://ampcode.com/docs/markdown/cli/execute-mode', 'https://ampcode.com/docs/markdown/pricing'],
     }, [
       ['amp-megawatt', 'Megawatt', '$20/month', 400],
       ['amp-megawatt-50', 'Megawatt 50', '$50/month', 1000],

@@ -1,8 +1,9 @@
 import { DIMS, ROLE_BY_ID, blendedPrice } from '../catalog/index.ts'
 import { customKey } from '../catalog/custom.ts'
 import type { BudgetMode, Confidence, Dim, Effort, GoalProfile, ModelSpec, Rating, RoleId, Route } from '../types.ts'
-import { type EngineContext, accessOf, compareIds, entryOf, modelOf } from './context.ts'
+import { type EngineContext, accessOf, compareIds, entryOf, isPaidPerUse, modelOf } from './context.ts'
 import { EFFORT_ORDER, effortFor } from './effort.ts'
+import { isEligible } from './eligibility.ts'
 
 /** Internal points, 0–10,000. They never reach the plan, the UI or an export. */
 export type Points = number
@@ -150,16 +151,73 @@ export const routeFit = perPlan((route, role, ctx): Points => fitOf(modelOf(rout
 export const modelValue = (route: Route, role: RoleId, ctx: EngineContext): Points =>
   usefulFit(route, role, ctx) - wasteOf(route, role, ctx)
 
-/** Cached per plan, because sorting the candidates asks for the same values many times. */
-export const utilityOf = perPlan(
+/** Margin, out of 10,000, under which two choices are a close call. */
+export const CLOSE_CALL_POINTS = 250
+
+const pricedUtility = perPlan(
   (route, role, ctx): Points => modelValue(route, role, ctx) - costOf(route, ctx) - payPerUsePenalty(route, role, ctx),
 )
 
-/** Cost per task in doublings, for the tie-break only. */
-const costBucket = perPlan((route, role, ctx) => Math.round(Math.log2(Math.max(effectiveBurn(route, role, ctx), NEGLIGIBLE_TASK_COST))))
-
 /** Between equals, the model whose ratings have more measurements behind them. */
 const CONFIDENCE: Confidence[] = ['high', 'medium', 'low']
+const doubt = (route: Route, ctx: EngineContext): number => CONFIDENCE.indexOf(modelOf(route, ctx).evidence.ratings.confidence)
+/** Mechanical work goes to the cheapest model that can do it, even one that few boards measured. */
+const priceBeforeEvidence = (role: RoleId): boolean => role === 'mechanical'
+
+interface Rival {
+  route: Route
+  doubt: number
+  fit: Points
+  useful: Points
+  value: Points
+}
+
+const rivalCache = new WeakMap<EngineContext, Map<RoleId, Rival[]>>()
+
+/** Every route with unsure ratings that can take this role, most valuable first. */
+function unsureRoutes(role: RoleId, ctx: EngineContext): Rival[] {
+  let roles = rivalCache.get(ctx)
+  if (!roles) rivalCache.set(ctx, (roles = new Map()))
+  let rivals = roles.get(role)
+  if (!rivals) {
+    rivals = ctx.routes
+      .filter((r) => doubt(r, ctx) > 0 && isEligible(r, role, ctx))
+      .map((route) => ({
+        route, doubt: doubt(route, ctx), fit: routeFit(route, role, ctx), useful: usefulFit(route, role, ctx), value: pricedUtility(route, role, ctx),
+      }))
+      .sort((a, b) => b.value - a.value)
+    roles.set(role, rivals)
+  }
+  return rivals
+}
+
+/**
+ * Value of a route for a role. Most task costs are extrapolated, so a lead that comes from the
+ * price alone and stays within the margin of a close call proves nothing. A model that is as good
+ * for the role, on better evidence, is then worth as much as the cheaper one, and `tieBreak`
+ * prefers it. It must not add a bill or a manual handoff, nor be an outdated model.
+ *
+ * Cached per plan, because sorting the candidates asks for the same values many times.
+ */
+export const utilityOf = perPlan((route, role, ctx): Points => {
+  const own = pricedUtility(route, role, ctx)
+  const level = doubt(route, ctx)
+  const { supersededBy, deprecated } = modelOf(route, ctx)
+  if (priceBeforeEvidence(role) || level === CONFIDENCE.length - 1 || supersededBy || deprecated) return own
+  const fit = routeFit(route, role, ctx)
+  const useful = usefulFit(route, role, ctx)
+  for (const rival of unsureRoutes(role, ctx)) {
+    if (rival.value <= own) break
+    if (rival.value - own > CLOSE_CALL_POINTS || rival.doubt <= level || rival.fit > fit || rival.useful > useful) continue
+    if (route.dispatch === 'manual' && rival.route.dispatch !== 'manual') continue
+    if (isPaidPerUse(route, ctx) && !isPaidPerUse(rival.route, ctx)) continue
+    return rival.value
+  }
+  return own
+})
+
+/** Cost per task in doublings, for the tie-break only. */
+const costBucket = perPlan((route, role, ctx) => Math.round(Math.log2(Math.max(effectiveBurn(route, role, ctx), NEGLIGIBLE_TASK_COST))))
 
 export function tieBreak(a: Route, b: Route, role: RoleId, ctx: EngineContext): number {
   const [ma, mb] = [modelOf(a, ctx), modelOf(b, ctx)]
@@ -167,15 +225,18 @@ export function tieBreak(a: Route, b: Route, role: RoleId, ctx: EngineContext): 
     accessOf(r, ctx).kind === 'local' ? 0 : m.pricing ? blendedPrice(m.pricing) : Infinity
   const pa = price(a, ma)
   const pb = price(b, mb)
+  const evidence = doubt(a, ctx) - doubt(b, ctx)
   return (
     Number(!!ma.deprecated) - Number(!!mb.deprecated) ||
     Number(!!ma.supersededBy) - Number(!!mb.supersededBy) ||
     Number(a.dispatch === 'manual') - Number(b.dispatch === 'manual') ||
+    Number(isPaidPerUse(a, ctx)) - Number(isPaidPerUse(b, ctx)) ||
+    (priceBeforeEvidence(role) ? 0 : evidence) ||
     costOf(a, ctx) - costOf(b, ctx) ||
     costBucket(a, role, ctx) - costBucket(b, role, ctx) ||
     Number(b.dispatch === 'native') - Number(a.dispatch === 'native') ||
     mb.capabilities.speed - ma.capabilities.speed ||
-    CONFIDENCE.indexOf(ma.evidence.ratings.confidence) - CONFIDENCE.indexOf(mb.evidence.ratings.confidence) ||
+    evidence ||
     (pa === pb ? 0 : pa - pb) ||
     // Same model, same cost: one company fewer between the user and the model.
     Number(!!accessOf(a, ctx).gateway) - Number(!!accessOf(b, ctx).gateway) ||

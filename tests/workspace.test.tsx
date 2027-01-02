@@ -601,6 +601,15 @@ test('the sensitive data warning takes focus to confirmations in Limits', async 
   expect(screen.getByRole('dialog', { name: 'Limits' }).getAttribute('aria-modal')).toBe('true')
 })
 
+test('an opt-out that is not a simple setting says what to do before the user confirms it', () => {
+  saveSelection({ ...DEFAULT_SELECTION, accessIds: ['vercel-pass', 'claude-pro'] })
+  render(<App />)
+  openPanel('limits')
+  const noteOf = (name: string) => document.getElementById(screen.getByLabelText(name).getAttribute('aria-describedby') ?? '')
+  expect(noteOf('I opted out of training for Vercel Token Pass')?.textContent).toContain('Use a key restricted to Token Pass.')
+  expect(noteOf('I opted out of training for Claude Pro')).toBeNull()
+})
+
 test('removing an access in Stack forgets its training opt-out', () => {
   renderExample()
   openPanel('limits')

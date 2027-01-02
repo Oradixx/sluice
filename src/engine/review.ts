@@ -49,16 +49,22 @@ export function buildReviewMatrix(assignments: Assignment[], candidates: Route[]
     })
 }
 
-/**
- * Reviewers for sensitive work by a family: best first, at most two, all in the
- * protected lane. The export and the simulator both use this list, so they agree.
- */
-export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family): Route[] {
-  const cleared = new Set(plan.protectedLane.map((r) => r.id))
-  const strong = meetsReviewFloor(plan.reviewCandidates, buildContext(plan.selection))
-  const ranked = plan.reviewCandidates.filter((r) => cleared.has(r.id))
+/** Reviewers for sensitive work by a family: best first, at most two, all cleared for it. */
+export function clearedReviewers(
+  authorFamily: Family,
+  isCleared: (r: Route) => boolean,
+  candidates: Route[],
+  ctx: EngineContext,
+): Route[] {
+  const ranked = candidates.filter(isCleared)
   const cross = ranked.filter((r) => r.family !== authorFamily)
-  return pickReviewers(cross.length ? cross : ranked, plan.selection, strong)
+  return pickReviewers(cross.length ? cross : ranked, ctx.selection, meetsReviewFloor(candidates, ctx))
+}
+
+/** The same rule for a finished plan. The export and the simulator both use it, so they agree. */
+export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family): Route[] {
+  const lane = new Set(plan.protectedLane.map((r) => r.id))
+  return clearedReviewers(authorFamily, (r) => lane.has(r.id), plan.reviewCandidates, buildContext(plan.selection))
 }
 
 /** The best reviewer, plus a backup from another pool when available. */

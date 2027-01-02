@@ -122,7 +122,7 @@ function violations(plan: OrchestrationPlan): string[] {
 describe('catalog', () => {
   it('holds the contracted entries', () => {
     expect(MODELS).toHaveLength(42)
-    expect(ACCESSES).toHaveLength(112)
+    expect(ACCESSES).toHaveLength(111)
     expect(GOALS).toHaveLength(4)
     expect(ROLES).toHaveLength(9)
     expect(HARNESSES).toHaveLength(6)
@@ -172,7 +172,7 @@ describe('plan invariants', () => {
     // A less usual plan is paired by its first size only: the others differ by their quota.
     const paired = ACCESSES.filter((a, i) => a.common || ACCESSES.findIndex((b) => b.plan === a.plan) === i).map((a) => a.id)
     paired.forEach((one, i) => paired.slice(i + 1).forEach((other, j) => verify([one, other], settings[(i + j) % settings.length]!)))
-    expect(count).toBe(112 * 18 + (56 * 55) / 2)
+    expect(count).toBe(111 * 18 + (56 * 55) / 2)
     expect(broken.slice(0, 5)).toEqual([])
   }, 60_000)
 
@@ -400,7 +400,8 @@ describe('custom models', () => {
     const routes = plan.reviewCandidates.filter((r) => r.nativeId === 'claude-opus-5-5')
     expect(routes.map((r) => [r.id, r.family]).sort()).toEqual([
       ['claude-pro/claude-opus-5-5', 'anthropic'],
-      ['custom:claude-opus-5-5/custom:claude-opus-5-5', 'other'],
+      // Its ID says what it is, whatever family was typed.
+      ['custom:claude-opus-5-5/custom:claude-opus-5-5', 'anthropic'],
     ])
   })
 

@@ -103,6 +103,8 @@ export interface AccessModelEntry {
   costPenalty: number
   /** A data policy of its own that the user should know about. It never excludes the route. */
   trainingNote?: string
+  /** What the account must allow before this model answers, when it is off by default. */
+  condition?: string
 }
 
 /** Limits that an access applies to some of its models only. The capacity stays that of the plan. */
@@ -130,7 +132,7 @@ export interface Reach {
     provider: string
     /** Names that differ from the native ID of the access, by catalog model ID. */
     aliases?: Record<string, string>
-    /** How to connect it, when `/connect` is not enough. */
+    /** What to connect, when any key of the provider will not do. Every harness that goes through OpenCode says it. */
     connect?: string
     /** Mechanism label, when it is not OpenCode alone. */
     via?: string
@@ -162,6 +164,8 @@ export interface AccessSpec {
   separateQuotas?: SeparateQuota[]
   trainsOnData: TrainingPolicy
   trainingNote: string
+  /** How work can go on at the user's expense once the plan runs out, and where to check it. */
+  overflow?: string
   models: AccessModelEntry[]
   notes?: string[]
   evidence: EvidenceRecord
@@ -396,6 +400,7 @@ export type WarningCode =
   | 'NO_FALLBACK'
   | 'POOL_OVERCOMMITTED'
   | 'PAID_PRIMARY'
+  | 'MODEL_CONDITION'
   | 'SHARED_SIGN_IN'
   | 'CLOUD_SESSION'
   | 'MANUAL_DISPATCH'
