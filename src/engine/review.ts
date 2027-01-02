@@ -58,7 +58,6 @@ export function clearedReviewers(
 ): Route[] {
   const ranked = candidates.filter(isCleared)
   const cross = ranked.filter((r) => r.family !== authorFamily)
-  if (!cross.length && ctx.selection.requireIndependentReview) return []
   return pickReviewers(cross.length ? cross : ranked, ctx.selection, meetsReviewFloor(candidates, ctx))
 }
 

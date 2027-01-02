@@ -49,6 +49,10 @@ export interface DiagnosticsInput {
   today?: string | undefined
 }
 
+/** A missing independent review never blocks the plan, so the user has to close the gap. */
+const untilThen = ({ reviewers }: ReviewMatrixEntry): string =>
+  reviewers.length > 0 ? 'review in a fresh context and check critical work yourself.' : 'check critical work yourself.'
+
 const hasOtherQuota = (a: Assignment): boolean => a.fallbacks.some((f) => !f.degraded && !f.sameQuota)
 
 export function diagnose(input: DiagnosticsInput, ctx: EngineContext): PlanDiagnostics {
@@ -107,7 +111,6 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
   }
 
   // Review
-  const reviewSeverity = selection.requireIndependentReview ? 'critical' : 'warning'
   for (const entry of review) {
     const family = familyLabel(entry.authorFamily)
     const shared = { roles: entry.roles as RoleId[], routeIds: entry.reviewers.map((r) => r.id) }
@@ -117,20 +120,20 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       add({
         ...shared,
         code: 'REVIEW_BLOCKED_BY_POLICY',
-        severity: reviewSeverity,
+        severity: 'warning',
         message: `${family} work has no independent reviewer, because your ${list(filters)} removes every other family.`,
-        remedy: `Relax your ${list(filters)}, or add another family that satisfies it.`,
+        remedy: `Relax your ${list(filters)}, or add another family that satisfies it. Until then, ${untilThen(entry)}`,
       })
     } else if (!entry.independent) {
       add({
         ...shared,
         code: 'REVIEW_NOT_INDEPENDENT',
-        severity: reviewSeverity,
+        severity: 'warning',
         message:
           entry.status === 'none'
             ? `Nothing in your stack can review ${family} work.`
-            : `${family} work can only be reviewed by another ${family} model.`,
-        remedy: 'Add an access from another model family. Until then, review in a fresh context.',
+            : `Only ${family} models can review ${family} work.`,
+        remedy: `Add an access from another model family. Until then, ${untilThen(entry)}`,
       })
     } else if (entry.weak) {
       add({

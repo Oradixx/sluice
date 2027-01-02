@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SELECTION, PRESETS } from '../src/catalog/index.ts'
-import { normalizeSelection } from '../src/engine/index.ts'
+import { normalizeSelection, optimize, protectedReviewers } from '../src/engine/index.ts'
+import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { STORAGE_KEY, clearSelection, decodeSelection, encodeSelection, initialSelection, loadSelection, parseSelection, saveSelection } from '../src/state/index.ts'
-import { custom, select } from './helpers.ts'
+import type { UserSelection } from '../src/types.ts'
+import { custom, flatRatings, select } from './helpers.ts'
 
 const link = (data: unknown) => `#s=1.${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`
 const memory = (initial: Record<string, string> = {}) => {
@@ -89,7 +91,7 @@ describe('local storage', () => {
     expect(initialSelection('', store)).toEqual({ selection: DEFAULT_SELECTION, source: 'example' })
     saveSelection(select({ goal: 'writing' }), store)
     expect(initialSelection('#s=1.broken', store)).toMatchObject({ source: 'saved', selection: { goal: 'writing' } })
-    expect(initialSelection(encodeSelection(select({ goal: 'design' })), store)).toMatchObject({ source: 'link', selection: { goal: 'design' } })
+    expect(initialSelection(encodeSelection(select({ goal: 'coding' })), store)).toMatchObject({ source: 'link', selection: { goal: 'coding' } })
   })
 })
 
@@ -122,6 +124,80 @@ describe('the privacy setting of older versions', () => {
     // The user had confirmed Privacy Mode, or had asked for nothing.
     expect(inCursor('no-training', ['cursor'])).toBe('cursor')
     expect(inCursor('standard')).toBe('cursor')
+  })
+})
+
+describe('the other settings of older versions', () => {
+  /** As an older version saved it, or put it in a link. */
+  const old = (settings: Record<string, unknown>) => ({ ...select({ accessIds: ['claude-max', 'openai-api', 'local-qwen4'] }), requireIndependentReview: true, allowPaidFallback: false, ...settings })
+  const open = (settings: Record<string, unknown>) => {
+    const saved = parseSelection(old(settings))!
+    expect(decodeSelection(link(old(settings)))).toEqual(saved)
+    expect(saved).not.toHaveProperty('requireIndependentReview')
+    expect(saved).not.toHaveProperty('allowPaidFallback')
+    return saved
+  }
+  const paidBackups = (s: UserSelection) => optimize(s).assignments.flatMap((a) => a.fallbacks).filter((f) => f.route.accessId === 'openai-api')
+
+  it.each([true, false])('"Allow paid API fallback" (%s) leaves with its permission: every paid backup asks', (allowPaidFallback) => {
+    for (const budget of ['balanced', 'performance']) {
+      const s = open({ budget, allowPaidFallback })
+      expect(s.budget).toBe(budget)
+      expect(paidBackups(s).length).toBeGreaterThan(0)
+      expect(paidBackups(s).every((f) => f.askFirst)).toBe(true)
+      expect(buildExportArtifacts(optimize(s)).instructions.content).not.toContain('Pay-per-use fallbacks are allowed')
+    }
+    expect(paidBackups(open({ budget: 'free-only', allowPaidFallback }))).toEqual([])
+  })
+
+  it.each([true, false])('"Require independent review" (%s) leaves without clearing anything for sensitive data', (requireIndependentReview) => {
+    const accessIds = ['claude-max', 'chatgpt-plus']
+    expect(optimize(open({ accessIds, requireIndependentReview })).protectedLane).toEqual([])
+    const plan = optimize(parseSelection(old({ accessIds, trainingOptOutIds: ['claude-max'], requireIndependentReview }))!)
+    expect(new Set(plan.protectedLane.map((r) => r.accessId))).toEqual(new Set(['claude-max']))
+    // Claude may now review its own sensitive work. ChatGPT still never sees it.
+    expect(protectedReviewers(plan, 'anthropic').map((r) => r.accessId)).toEqual(['claude-max', 'claude-max'])
+  })
+
+  it.each(['budget', 'design'])('the %s goal becomes All-around and keeps its budget, accesses and opt-outs', (goal) => {
+    for (const budget of ['free-only', 'balanced', 'performance']) {
+      const s = open({ goal, budget })
+      expect(s).toEqual(select({ accessIds: ['claude-max', 'openai-api', 'local-qwen4'], budget: budget as UserSelection['budget'] }))
+      const routes = optimize(s).assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)])
+      if (budget === 'free-only') expect(routes.filter((r) => r.accessId === 'openai-api')).toEqual([])
+    }
+    expect(parseSelection(old({ goal, trainingOptOutIds: ['claude-max'] }))!.trainingOptOutIds).toEqual(['claude-max'])
+  })
+
+  it.each(['budget', 'design'])('a plan that had the %s goal says so when a role now pays per use from the start', (goal) => {
+    const plan = optimize(open({ goal, budget: 'performance', harness: 'opencode', accessIds: ['copilot-pro', 'openai-api'] }))
+    const paid = plan.assignments.filter((a) => a.role !== 'orchestrator' && a.primary.accessId === 'openai-api').map((a) => a.role)
+    expect(paid.length).toBeGreaterThan(0)
+    expect(plan.diagnostics.warnings.find((w) => w.code === 'PAID_PRIMARY')!.roles).toEqual(expect.arrayContaining(paid))
+    expect(buildExportArtifacts(plan).instructions.content).toContain('Tell the user before the first use.')
+  })
+
+  it('a free-only plan with the budget goal keeps the same team', () => {
+    // What that plan gave before its effect moved to the budget.
+    const plan = optimize(open({ goal: 'budget', budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer'], harness: 'antigravity' }))
+    expect(Object.fromEntries(plan.assignments.map((a) => [a.role, `${a.primary.modelId} @ ${a.effort}`]))).toEqual({
+      orchestrator: 'gemini-helium @ low', research: 'gemini-helium @ low', coding: 'gemini-helium @ low', complex: 'gemini-helium @ high',
+      design: 'gemini-helium @ medium', architecture: 'gemini-helium @ high', writing: 'gemini-helium @ low', mechanical: 'deepseek-flash @ low',
+    })
+    expect(plan).toEqual(optimize(PRESETS.find((p) => p.id === 'free-first')!.selection))
+  })
+
+  it('custom models keep every value, and a shared local one takes the context length of its owner along', () => {
+    const typed = custom({ id: 'my/local', kind: 'local', contextTokens: 40_000, trainsOnData: 'unknown', capabilities: { ...flatRatings(2), coding: 5 } })
+    expect(open({ customModels: [{ ...typed, kind: 'api' }] }).customModels).toEqual([{ ...typed, kind: 'api' }])
+    expect(parseSelection(old({ customModels: [typed] }))!.customModels).toEqual([typed])
+    const { contextTokens: _own, ...follows } = typed
+    const s = select({ customModels: [follows], localContextTokens: 32768 })
+    expect(parseSelection(s)).toEqual(s)
+    expect(decodeSelection(encodeSelection(s))!.customModels).toEqual([{ ...follows, kind: 'api', contextTokens: 32768 }])
+    const coders = (localContextTokens: UserSelection['localContextTokens']) => optimize({ ...s, accessIds: [], localContextTokens }).assignments.map((a) => a.role)
+    expect(coders(32768)).toEqual(['mechanical'])
+    expect(coders(65536)).toHaveLength(8)
   })
 })
 

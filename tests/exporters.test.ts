@@ -142,8 +142,8 @@ describe('instructions', () => {
     expect(content).toContain('agent `sluice-coding` (`claude-agent/claude-opus-5-5` via Claude Pro)')
   })
 
-  it('tell the agent not to ship without independent review, and mark drafts', () => {
-    const draft = artifacts({ accessIds: ['claude-max'], requireIndependentReview: true })
+  it('mark drafts, which a role without a model makes', () => {
+    const draft = artifacts({ harness: 'opencode', accessIds: ['local-qwen4'], localContextTokens: 32768 })
     expect(draft.deployable).toBe(false)
     expect(draft.instructions.content).toContain('**Draft.**')
     expect(draft.skill.content).toContain('This plan is a draft')
@@ -151,10 +151,21 @@ describe('instructions', () => {
     expect(artifacts().instructions.content).not.toContain('Draft')
   })
 
-  it('mark pay-per-use fallbacks, unless the user allowed them', () => {
-    const s = { accessIds: ['claude-max', 'openai-api'] }
-    expect(artifacts(s).instructions.content).toContain('(ask first)')
-    expect(artifacts({ ...s, budget: 'performance', allowPaidFallback: true }).instructions.content).not.toContain('ask first')
+  it('are ready with a single family, and have the user check what it reviews itself', () => {
+    const alone = artifacts({ accessIds: ['claude-pro'] })
+    expect(alone.deployable).toBe(true)
+    expect(alone.instructions.content).not.toContain('Draft')
+    expect(alone.instructions.content).toMatch(/^\| Anthropic \| .*claude-opus-5-6.* \(same family: use a fresh context, then ask the user to check\) \|/m)
+    expect(JSON.parse(alone.json.content).warnings).toContainEqual({ code: 'REVIEW_NOT_INDEPENDENT', severity: 'warning', roles: expect.any(Array) })
+  })
+
+  it('mark pay-per-use fallbacks whatever the budget', () => {
+    for (const budget of ['balanced', 'performance'] as const) {
+      const { instructions, json } = artifacts({ accessIds: ['claude-max', 'openai-api'], budget })
+      expect(instructions.content).toContain('(ask first)')
+      expect(instructions.content).toContain('Ask the user before any switch to a pay-per-use route.')
+      expect(JSON.parse(json.content).rules.paidFallback).toBe('ask-user')
+    }
   })
 })
 
@@ -234,7 +245,8 @@ describe('JSON', () => {
     expect(data.rules).toEqual({
       delegation: 'requested-by-user',
       otherModels: 'ask-user',
-      review: { when: ['on request', 'security', 'data loss', 'backups', 'concurrency', 'public release'], passes: 1, otherwise: 'passing-test' },
+      review: { when: ['on request', 'security', 'data loss', 'backups', 'concurrency', 'public release'], passes: 1, otherwise: 'passing-test', sameFamily: 'fresh-context-then-user-check' },
+      paidFallback: 'ask-user',
       onQuotaError: 'skip-quota-pool-until-reset',
       onGatewayDown: 'skip-every-route-of-that-gateway',
     })

@@ -740,6 +740,9 @@ aside label input[type='number'] {
 aside form > input {
   margin-top: 8px;
 }
+aside form > button {
+  margin-top: 12px;
+}
 .soft {
   margin-top: 9px;
   min-height: 32px;
@@ -797,6 +800,7 @@ aside .more {
   box-shadow: 0 0 0 1px var(--edge);
 }
 #opt-outs {
+  margin-top: 16px;
   scroll-margin-top: 80px;
 }
 #opt-outs h4 {

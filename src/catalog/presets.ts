@@ -12,9 +12,7 @@ function selection(overrides: Partial<UserSelection>): UserSelection {
     budget: 'balanced',
     pinnedRoutes: {},
     localContextTokens: 65536,
-    requireIndependentReview: true,
     maxConcurrentAgents: 3,
-    allowPaidFallback: false,
     ...overrides,
   }
 }
@@ -31,7 +29,6 @@ export const PRESETS: PresetSpec[] = [
     label: 'Free first',
     description: 'Free tiers and a local model, with no pay-per-use.',
     selection: selection({
-      goal: 'budget',
       accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer'],
       harness: 'antigravity',
       budget: 'free-only',

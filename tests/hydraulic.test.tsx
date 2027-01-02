@@ -44,7 +44,7 @@ function renderFailover() {
 
 /** One model in the whole stack, so no fallback of any kind. */
 function renderSingleModel() {
-  saveSelection({ ...DEFAULT_SELECTION, harness: 'opencode', accessIds: ['deepseek-api'], requireIndependentReview: false })
+  saveSelection({ ...DEFAULT_SELECTION, harness: 'opencode', accessIds: ['deepseek-api'] })
   render(<App />)
 }
 
@@ -322,7 +322,6 @@ describe('simulation state', () => {
     saveSelection({
       ...failover,
       accessIds: ['claude-max', 'anthropic-api'],
-      allowPaidFallback: true,
     })
     render(<App />)
     fireEvent.click(screen.getByText('Simulate a task'))
@@ -336,8 +335,6 @@ describe('simulation state', () => {
       ...DEFAULT_SELECTION,
       harness: 't3-code',
       accessIds: ['claude-max', 'anthropic-api'],
-      requireIndependentReview: false,
-      allowPaidFallback: true,
     })
     render(<App />)
     fireEvent.click(screen.getByText('Simulate a task'))
@@ -419,48 +416,39 @@ describe('review basins', () => {
     expect(writer.closest('article')!.querySelector('.preferred')).toBeTruthy()
   })
 
-  test('same-model review needs a fresh context and an optional independence rule', () => {
-    const matrix = reviews({ accessIds: ['local-qwen4'], requireIndependentReview: false })
-    expect(within(matrix).getByText(/same model reviews its own work.*fresh context/)).toBeTruthy()
+  test('same-model review needs a fresh context and a check by the user', () => {
+    const matrix = reviews({ accessIds: ['local-qwen4'] })
+    expect(within(matrix).getByText(/same model reviews its own work.*fresh context, and check critical work yourself/)).toBeTruthy()
     expect(within(matrix).getByRole('button', { name: /Same-family reviewer/ })).toBeTruthy()
     expect(matrix.querySelector('.preferred .ring')?.getAttribute('data-family')).toBe('qwen')
     expect(matrix.querySelector('.alternate')).toBeNull()
   })
 
-  test.each([true, false])('an independent review blocked by limits keeps the policy visible (required %s)', (required) => {
-    const matrix = reviews({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only', requireIndependentReview: required })
-    expect(within(matrix).getByText(/Independent review blocked/)).toBeTruthy()
-    expect(!!within(matrix).queryByText(/Ineligible/)).toBe(required)
-    expect(matrix.querySelector('.preferred .ring')?.hasAttribute('data-family')).toBe(!required)
-    expect(within(matrix).queryByRole('button', { name: /Preferred reviewer|Next in line/ })).toBeNull()
-    const reviewer = within(matrix).getByRole('button', { name: required ? /Ineligible: same family/ : /Same-family reviewer/ })
-    fireEvent.click(reviewer)
+  test('limits that block the other families are named, and the same family steps in', () => {
+    const matrix = reviews({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' })
+    expect(within(matrix).getByText(/Your limits exclude the other families.*Check critical work yourself/)).toBeTruthy()
+    expect(matrix.querySelector('.preferred .ring')?.getAttribute('data-family')).toBe('qwen')
+    fireEvent.click(within(matrix).getByRole('button', { name: /Same-family reviewer/ }))
     const inspector = screen.getByLabelText('Route inspector')
+    expect(inspector.textContent).toContain('Same-family reviewer')
+    expect(inspector.textContent).toContain('check critical work yourself')
     expect(inspector.textContent).not.toMatch(/Preferred reviewer|Next in line/)
-    expect(inspector.textContent).toContain(required ? 'Ineligible: same family' : 'Same-family reviewer')
   })
 
-  test('same-family candidates cannot run when independence is required', () => {
-    const matrix = reviews({ accessIds: ['claude-max'], requireIndependentReview: true })
-    expect(within(matrix).getAllByText(/Ineligible/)).toHaveLength(2)
-    expect(matrix.querySelectorAll('.reviewers [data-family]')).toHaveLength(0)
-    expect(matrix.textContent).not.toMatch(/Preferred reviewer|Next in line|reviews its own work|fresh context/)
-    fireEvent.click(within(matrix).getAllByRole('button', { name: /Ineligible: same family/ })[1])
-    const inspector = screen.getByLabelText('Route inspector')
-    expect(inspector.textContent).not.toMatch(/Preferred reviewer|Next in line|fresh context/)
-    expect(inspector.textContent).toContain('Have a person review this work')
+  test('a single subscription is ready, with a warning instead of a closed gate', () => {
+    saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'] })
+    render(<App />)
+    expect(screen.getByRole('button', { name: /warnings?$/ })).toBeTruthy()
+    fireEvent.click(screen.getByText('Export'))
+    expect(screen.getByRole('img', { name: /Export gate open/ })).toBeTruthy()
   })
 
-  test.each([
-    ['balanced', false, true],
-    ['performance', false, true],
-    ['performance', true, false],
-  ] as const)('the planned paid reviewer discloses approval for %s with paid fallback %s', (budget, allowPaidFallback, approval) => {
-    const matrix = reviews({ accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api'], budget, allowPaidFallback })
+  test.each(['balanced', 'performance'] as const)('the planned paid reviewer discloses approval with the %s budget', (budget) => {
+    const matrix = reviews({ accessIds: ['claude-pro', 'chatgpt-plus', 'openai-api'], budget })
     fireEvent.click(within(matrix).getByRole('button', { name: /Next in line.*OpenAI API/ }))
     const inspector = screen.getByLabelText('Route inspector')
     expect(inspector.querySelector('.inspector-head')?.textContent).toContain('OpenAI API')
-    expect(!!within(inspector).queryByText('Payment approval required to switch')).toBe(approval)
+    expect(within(inspector).getByText('Payment approval required to switch')).toBeTruthy()
   })
 
   test('a dry basin opens even when there are no candidates', () => {
@@ -491,13 +479,14 @@ describe('views and remedies', () => {
   })
 
   test('a draft opens its gate once the blocking stack is fixed', () => {
-    saveSelection({ ...DEFAULT_SELECTION, accessIds: ['claude-pro'] })
+    // Claude Code cannot run its main session on GPT.
+    saveSelection({ ...DEFAULT_SELECTION, accessIds: ['chatgpt-plus'] })
     render(<App />)
     fireEvent.click(screen.getByText('Export'))
     expect(screen.getByRole('img', { name: /Export gate closed/ })).toBeTruthy()
     fireEvent.click(screen.getAllByRole('button', { name: 'Open Stack' })[0])
-    fireEvent.change(screen.getByLabelText('Search stack'), { target: { value: 'ChatGPT Plus' } })
-    fireEvent.click(screen.getByLabelText(/^ChatGPT Plus/))
+    fireEvent.change(screen.getByLabelText('Search stack'), { target: { value: 'Claude Pro' } })
+    fireEvent.click(screen.getByLabelText(/^Claude Pro/))
     fireEvent.click(screen.getByText('Export'))
     expect(screen.getByRole('img', { name: /Export gate open/ })).toBeTruthy()
   })

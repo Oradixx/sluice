@@ -86,7 +86,7 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
   const others = options.filter((a) => !a.common && (more || accessIds.includes(a.id) || dropped.includes(a.id)))
   const plan = useMemo(() => optimize(selection), [selection])
   const { rolesCovered, fallbackCoverage, warnings } = plan.diagnostics
-  const blocker = warnings.find((w) => w.severity === 'critical')
+  const problem = warnings.find((w) => w.severity === 'critical') ?? warnings.find((w) => w.code === 'REVIEW_NOT_INDEPENDENT' || w.code === 'REVIEW_BLOCKED_BY_POLICY')
   const empty = !accessIds.length && !customModels.length
   const owned = sortFamilies([
     ...options.filter((a) => accessIds.includes(a.id)).flatMap((a) => a.families),
@@ -300,9 +300,9 @@ export function Start({ light, selection, onChange, example, shared, explore, bu
             <small>
               {empty ? (
                 'Check what you pay for, get for free or run yourself.'
-              ) : blocker ? (
+              ) : problem ? (
                 <>
-                  {blocker.message} <span>{blocker.remedy}</span>
+                  {problem.message} <span>{problem.remedy}</span>
                 </>
               ) : (
                 `${fallbackCoverage.count}/${fallbackCoverage.total} with a backup quota`

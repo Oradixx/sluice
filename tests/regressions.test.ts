@@ -235,30 +235,38 @@ describe('6. the simulator follows the exported review rules', () => {
     const random = seeded(6)
     const ids = ACCESSES.map((a) => a.id)
     let sensitiveReviews = 0
+    let lastResorts = 0
     for (let n = 0; n < 120; n++) {
       const accessIds = random.sample(ids, random.pick([2, 3, 4, 6]))
       const plan = optimize(select({
         accessIds,
         trainingOptOutIds: random.sample(accessIds, random.pick([0, 1, 2])),
-        requireIndependentReview: random.chance(0.5),
         harness: random.pick(HARNESSES).id,
       }))
       const review = buildExportArtifacts(plan).instructions.content.split('### Review')[1]!.split('### On quota')[0]!
       for (const scenario of SCENARIOS) {
         const { author, reviewer } = simulate(plan, random.pick(SAMPLE_TASKS).text, { ...scenario, reviewRequested: true })
         if (!author || !reviewer) continue
-        const listed = scenario.sensitiveInput ? protectedReviewers(plan, author.family) : plan.review.find((r) => r.authorFamily === author.family)!.reviewers
-        expect(listed.map((r) => r.id)).toContain(reviewer.id)
-        // Agents are named by file, every other route by its description.
-        const agent = agentTargets(plan).find((t) => t.kind === 'review' && t.route.id === reviewer.id)
-        expect(review).toContain(agent ? `\`${agent.name}\`` : describeTarget(reviewer, plan))
         if (scenario.sensitiveInput) {
           sensitiveReviews++
           expect(plan.protectedLane.map((r) => r.id)).toContain(reviewer.id)
         }
+        const listed = scenario.sensitiveInput ? protectedReviewers(plan, author.family) : plan.review.find((r) => r.authorFamily === author.family)!.reviewers
+        if (!listed.some((r) => r.id === reviewer.id)) {
+          // The last resort that the export names: every listed reviewer is out, so the author's model checks its work.
+          expect(reviewer.id).toBe(author.id)
+          expect(listed.length).toBeGreaterThan(0)
+          expect(review).toContain('If no listed reviewer is available, have the author model review in a fresh context, then ask the user to check.')
+          lastResorts++
+          continue
+        }
+        // Agents are named by file, every other route by its description.
+        const agent = agentTargets(plan).find((t) => t.kind === 'review' && t.route.id === reviewer.id)
+        expect(review).toContain(agent ? `\`${agent.name}\`` : describeTarget(reviewer, plan))
       }
     }
     expect(sensitiveReviews).toBeGreaterThan(50)
+    expect(lastResorts).toBeGreaterThan(5)
   })
 
   it('exports cleared reviewers when the review table lists uncleared ones', () => {
@@ -275,13 +283,10 @@ describe('6. the simulator follows the exported review rules', () => {
       const run = simulate(optimize(select({ accessIds, pinnedRoutes: { complex: 'claude-max/claude-fable-5-2' }, ...s })), COMPLEX, { quotaExhausted: true })
       return run.steps.find((x) => x.kind === 'review')!
     }
-    for (const s of [{}, { allowPaidFallback: true }, { budget: 'performance' as const }]) {
+    for (const s of [{}, { budget: 'performance' as const }]) {
       expect(reviewStep(s)).toMatchObject({ askFirst: true, route: { accessId: 'anthropic-api' } })
       expect(reviewStep(s).detail).toContain('pay-per-use, so the orchestrator asks first')
     }
-    const allowed = reviewStep({ budget: 'performance', allowPaidFallback: true })
-    expect(allowed).toMatchObject({ askFirst: false, route: { accessId: 'anthropic-api' } })
-    expect(allowed.detail).not.toContain('asks first')
     const openai = exported({ accessIds }).instructions.content.split('\n').find((l) => l.startsWith('| OpenAI |'))!
     expect(openai).toContain('via Anthropic API (ask first) |')
   })
@@ -325,22 +330,15 @@ describe('8. review verification matches the plan', () => {
   const local = {
     ...PRESETS.find((p) => p.id === 'local-only')!.selection,
     accessIds: ['local-qwen4', 'local-qwen3.8'],
-    requireIndependentReview: false,
   }
 
-  it('accepts same-family review when the plan does', () => {
+  it('accepts a same-family review when there is no other, and leaves critical work to the user too', () => {
     expect(verify(local)).toContain('with the listed reviewer in a fresh context')
-    expect(verify(local)).not.toContain('from another family')
-    expect(buildExportArtifacts(optimize(local)).skill.content).not.toContain('the reviewer must come from a different family')
+    expect(verify(local)).toContain('tell the user to check critical work themselves too')
   })
 
-  it('demands another family when the plan requires it, and admits when there is none', () => {
-    expect(verify(select())).toContain('with a reviewer from another family')
-    expect(verify({ ...local, requireIndependentReview: true })).toContain('report that the required independent review does not work')
-  })
-
-  it('uses the listed reviewer when independence is available but optional, and none when there is none', () => {
-    expect(verify(select({ requireIndependentReview: false }))).toContain('with the reviewer listed for the family that wrote it')
+  it('uses the listed reviewer when another family is there, and admits when there is none', () => {
+    expect(verify(select())).toContain('with the reviewer listed for the family that wrote it')
     expect(verify({ ...local, localContextTokens: 32768 })).toContain('This plan has no reviewer')
   })
 })
@@ -402,7 +400,7 @@ describe('finite pool search matches exhaustive enumeration', () => {
       accessIds: ['copilot-pro-plus'], budget: 'performance', harness: 'opencode',
       pinnedRoutes: { orchestrator: fable, coding: fable, complex: fable, architecture: fable },
     }),
-    select({ accessIds: ['claude-pro'], goal: 'design', budget: 'performance' }),
+    select({ accessIds: ['claude-pro'], goal: 'writing', budget: 'performance' }),
   ])('$accessIds', (selection) => {
     const ctx = buildContext(selection)
     const capacity = ctx.accesses.get(selection.accessIds[0]!)!.capacity!

@@ -146,10 +146,12 @@ describe('links and plans of older versions', () => {
     }
   })
 
-  it.each(LINKS)('open the same: %s', (_name, link, json) => {
-    expect(decodeSelection(link)).toEqual(JSON.parse(json))
-    expect(parseSelection(JSON.parse(json))).toEqual(JSON.parse(json))
-    expect(encodeSelection(decodeSelection(link)!)).toBe(link)
+  it.each(LINKS)('open the same, without the settings that are gone: %s', (_name, link, json) => {
+    const { requireIndependentReview: _review, allowPaidFallback: _paid, goal, ...kept } = JSON.parse(json)
+    const now = { ...kept, goal: goal === 'budget' ? 'all-round' : goal }
+    expect(decodeSelection(link)).toEqual(now)
+    expect(parseSelection(JSON.parse(json))).toEqual(now)
+    expect(decodeSelection(encodeSelection(now))).toEqual(now)
   })
 
   it('leave room for the whole catalog', () => {

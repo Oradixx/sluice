@@ -22,14 +22,6 @@ export const GOALS: GoalProfile[] = [
     effortShift: { coding: 1 },
   },
   {
-    id: 'design',
-    label: 'Design & UI',
-    description: 'Interfaces and usability.',
-    dimensionMultiplier: { design: 1.5 },
-    roleImportance: { ...BASE, design: 5, coding: 4, writing: 3, complex: 2, research: 2, mechanical: 2 },
-    effortShift: {},
-  },
-  {
     id: 'research',
     label: 'Research & Analysis',
     description: 'Comparing and checking sources.',
@@ -45,15 +37,18 @@ export const GOALS: GoalProfile[] = [
     roleImportance: { ...BASE, writing: 5, research: 4, design: 2, coding: 2, complex: 1, architecture: 2, mechanical: 2 },
     effortShift: { writing: 1 },
   },
-  {
-    id: 'budget',
-    label: 'Budget / Free-first',
-    description: 'Lighter models, lower effort.',
-    dimensionMultiplier: { speed: 1.5 },
-    roleImportance: BASE,
-    effortShift: { orchestrator: -1, research: -1, coding: -1, design: -1, writing: -1 },
-    suggested: { budget: 'free-only' },
-  },
 ]
 
 export const GOAL_BY_ID = Object.fromEntries(GOALS.map((g) => [g.id, g])) as Record<GoalId, GoalProfile>
+
+const LOWER_EFFORT: RoleId[] = ['orchestrator', 'research', 'coding', 'design', 'writing']
+
+/** Lighter models at a lower effort, whatever the goal. */
+const LIGHT = Object.fromEntries(GOALS.map((g) => [g.id, {
+  ...g,
+  dimensionMultiplier: { ...g.dimensionMultiplier, speed: 1.5 },
+  effortShift: { ...g.effortShift, ...Object.fromEntries(LOWER_EFFORT.map((role) => [role, (g.effortShift[role] ?? 0) - 1])) },
+}])) as Record<GoalId, GoalProfile>
+
+/** The goal as the engine applies it. `light` is for a team whose small quotas must last. */
+export const goalProfile = (goal: GoalId, light: boolean): GoalProfile => (light ? LIGHT : GOAL_BY_ID)[goal]

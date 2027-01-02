@@ -142,26 +142,28 @@ export function simulate(
   const listedFor = (f: Route['family']) => plan.review.find((r) => r.authorFamily === f)?.reviewers ?? []
   const reviewers = (scenario.sensitiveInput ? protectedReviewers(plan, author.family) : listedFor(author.family)).filter(usable)
   const independent = reviewers.find((r) => r.family !== author.family)
-  const reviewer = independent ?? (plan.selection.requireIndependentReview ? undefined : reviewers[0])
-  const family = familyLabel(author.family)
-  const reviewStep = { role: 'review', nodeId: reviewerNode(role), edgeId: usedFallback ? fallbackReviewEdge(role) : reviewEdge(role) } as const
+  // Like the exported rule: when every listed reviewer is out, the author model reviews in a fresh
+  // context. A model can be good enough for light work and still have a context too short for that.
+  const reviewer = independent ?? reviewers[0] ?? plan.reviewCandidates.find((r) => r.id === author.id)
   if (!reviewer) {
     add({
-      ...reviewStep, kind: 'blocked', route: null,
-      title: 'Independent review is blocked',
-      detail: `No reviewer that your plan lists for ${family} work is available. A person must review it before it ships.`,
+      kind: 'return', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null,
+      title: 'You review the result',
+      detail: `No listed reviewer is available, and the context of ${modelLabel(author)} is too short for a review. The orchestrator runs the validation again, then asks you to review the work.`,
     })
-    return result({ status: 'blocked', orchestrator, author, usedFallback })
+    return result({ status: 'completed', orchestrator, author, usedFallback })
   }
+  const family = familyLabel(author.family)
   // Usual for the work as planned, and for whoever wrote it: the export marks its backups the same way.
   const reviewerAsks = [assignment.primary, author].some((r) => needsApproval(reviewer, listedFor(r.family)[0]))
   add({
-    ...reviewStep, kind: 'review', route: reviewer, askFirst: reviewerAsks,
+    kind: 'review', role: 'review', route: reviewer, nodeId: reviewerNode(role),
+    edgeId: usedFallback ? fallbackReviewEdge(role) : reviewEdge(role), askFirst: reviewerAsks,
     title: `${modelLabel(reviewer)} reviews the result`,
     detail: `${
       independent
         ? `${family} wrote it, so ${familyLabel(reviewer.family)} reviews it.`
-        : `No other family is available, so another ${family} model reviews it in a fresh context.`
+        : `No other family is available, so ${reviewer.modelId === author.modelId ? 'the same model' : `another ${family} model`} reviews it in a fresh context. Check the result yourself too.`
     }${reviewerAsks ? PAID : ''}`,
   })
 

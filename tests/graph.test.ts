@@ -58,8 +58,8 @@ describe('layout', () => {
   })
 
   it('shows degraded states', () => {
-    const state = (id: string, accessIds: string[], requireIndependentReview = false) =>
-      layoutGraph(optimize(select({ accessIds, requireIndependentReview }))).nodes.find((n) => n.id === id)?.state
+    const state = (id: string, accessIds: string[]) =>
+      layoutGraph(optimize(select({ accessIds }))).nodes.find((n) => n.id === id)?.state
     expect(state('role:coding', [])).toBe('uncovered')
     expect(state('reviewer:coding', ['claude-max'])).toBe('same-family')
     expect(state('fallback:coding', ['claude-max'])).toBe('assigned') // Another Claude model, for an outage.

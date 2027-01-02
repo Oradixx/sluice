@@ -151,6 +151,66 @@ describe('presets', () => {
   })
 })
 
+describe('Free only keeps the strength of a plan that the user pays for', () => {
+  const FREE = ['antigravity-free', 'opencode-free', 'local-muse-glimmer']
+  const team = (s: Partial<UserSelection>) => optimize(select({ budget: 'free-only', ...s }))
+  const efforts = (s: Partial<UserSelection>) => Object.fromEntries(team(s).assignments.map((a) => [a.role, a.effort]))
+  /** "route @ effort, then the backups" per role, and the reviewers of each family. */
+  const everything = (p: OrchestrationPlan) => ({
+    ...Object.fromEntries(p.assignments.map((a) => [a.role, [`${a.primary.id} @ ${a.effort}`, ...a.fallbacks.map((f) => `${f.route.id} @ ${f.effort}`)].join(', ')])),
+    review: p.review.map((r) => `${r.authorFamily}: ${r.reviewers.map((x) => x.id).join(', ')}`),
+  })
+
+  it('gives three subscriptions their full models and efforts', () => {
+    // What this team gave before Free only picked lighter models.
+    expect(everything(team({ accessIds: ['claude-max', 'chatgpt-plus', 'google-ai-ultra'] }))).toEqual({
+      orchestrator: 'chatgpt-plus/gpt-6.3-astra @ medium, claude-max/claude-opus-5-6 @ medium, google-ai-ultra/gemini-4-neon @ medium',
+      research: 'google-ai-ultra/gemini-helium @ medium, chatgpt-plus/gpt-6.2-sol @ medium, claude-max/claude-sonnet-5-6 @ medium',
+      coding: 'chatgpt-plus/gpt-6.2-sol @ medium, google-ai-ultra/gemini-helium @ medium, claude-max/claude-sonnet-5-6 @ medium',
+      complex: 'claude-max/claude-opus-5-6 @ high, chatgpt-plus/gpt-6.3-astra @ high, google-ai-ultra/gemini-4-neon @ high',
+      design: 'chatgpt-plus/gpt-6.3-astra @ high, claude-max/claude-opus-5-6 @ high, google-ai-ultra/claude-opus-5-5 @ high',
+      architecture: 'chatgpt-plus/gpt-6.3-astra @ high, claude-max/claude-opus-5-6 @ high, google-ai-ultra/gemini-4-neon @ high',
+      writing: 'google-ai-ultra/gemini-helium @ medium, claude-max/claude-sonnet-5-6 @ medium, chatgpt-plus/gpt-6.3-astra @ medium',
+      mechanical: 'google-ai-ultra/gemini-helium @ low, claude-max/claude-haiku-5-5 @ low, chatgpt-plus/gpt-6.2-sol @ low',
+      review: [
+        'anthropic: chatgpt-plus/gpt-6.3-astra, google-ai-ultra/gemini-4-neon',
+        'google: chatgpt-plus/gpt-6.3-astra, claude-max/claude-opus-5-6',
+        'openai: claude-max/claude-opus-5-6, google-ai-ultra/gemini-4-neon',
+      ],
+    })
+  })
+
+  it('gives the Free first preset the plan of the former Budget goal', () => {
+    expect(everything(optimize(preset('free-first')))).toEqual({
+      orchestrator: 'antigravity-free/gemini-helium @ low, antigravity-free/gemini-4-hydrogen @ low',
+      research: 'antigravity-free/gemini-helium @ low, opencode-free/deepseek-flash @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      coding: 'antigravity-free/gemini-helium @ low, opencode-free/deepseek-flash @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      complex: 'antigravity-free/gemini-helium @ high, antigravity-free/gemini-4-hydrogen @ high, opencode-free/deepseek-flash @ high, local-muse-glimmer/muse-glimmer-1.5:30b @ high',
+      design: 'antigravity-free/gemini-helium @ medium, opencode-free/deepseek-flash @ high, local-muse-glimmer/muse-glimmer-1.5:30b @ medium',
+      architecture: 'antigravity-free/gemini-helium @ high, antigravity-free/gemini-4-hydrogen @ high, opencode-free/deepseek-flash @ high, local-muse-glimmer/muse-glimmer-1.5:30b @ high',
+      writing: 'antigravity-free/gemini-helium @ low, opencode-free/deepseek-flash @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      mechanical: 'opencode-free/deepseek-flash @ low, antigravity-free/gemini-helium @ low, local-muse-glimmer/muse-glimmer-1.5:30b @ low',
+      review: [
+        'deepseek: antigravity-free/gemini-helium, local-muse-glimmer/muse-glimmer-1.5:30b',
+        'google: opencode-free/deepseek-flash, local-muse-glimmer/muse-glimmer-1.5:30b',
+        'meta: antigravity-free/gemini-helium, opencode-free/deepseek-flash',
+      ],
+    })
+  })
+
+  it('lowers the effort of a team without a subscription, until the user adds one', () => {
+    const lighter = { orchestrator: 'low', research: 'low', coding: 'low', writing: 'low' }
+    const full = { orchestrator: 'medium', research: 'medium', coding: 'medium', writing: 'medium' }
+    expect(efforts({ accessIds: FREE })).toMatchObject(lighter)
+    expect(efforts({ accessIds: FREE, budget: 'balanced' })).toMatchObject(full)
+    expect(efforts({ accessIds: [...FREE, 'claude-pro'] })).toMatchObject(full)
+    // An API stays unused here, so it changes nothing. A custom model counts for what it is.
+    expect(efforts({ accessIds: [...FREE, 'openai-api'] })).toMatchObject(lighter)
+    for (const kind of ['free', 'local', 'api'] as const) expect(efforts({ accessIds: FREE, customModels: [custom({ kind })] }), kind).toMatchObject(lighter)
+    expect(efforts({ accessIds: FREE, customModels: [custom({ kind: 'subscription' })] })).toMatchObject(full)
+  })
+})
+
 describe('light work goes to a cheaper model that is good enough', () => {
   const plan = (accessIds: string[], s: Partial<UserSelection> = {}) => optimize(select({ harness: 'generic', accessIds, ...s }))
   const models = (p: OrchestrationPlan) => Object.fromEntries(p.assignments.map((a) => [a.role, a.primary.modelId]))
@@ -325,9 +385,9 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
     expect(p.review.find((r) => r.authorFamily === 'openai')!.reviewers.map((r) => r.pool)).toEqual(['google-ai-pro', CLAUDE])
   })
 
-  it('applies to sensitive work in the simulator, even when paid fallbacks need no approval', () => {
+  it('applies to sensitive work in the simulator', () => {
     const p = plan({
-      harness: 'generic', goal: 'budget', budget: 'performance', allowPaidFallback: true,
+      harness: 'generic', budget: 'performance',
       accessIds: ['google-ai-pro', 'chatgpt-plus', 'copilot-pro', 'anthropic-api'], trainingOptOutIds: ['google-ai-pro'],
       pinnedRoutes: { research: 'google-ai-pro/gemini-4-neon' },
     })
@@ -359,14 +419,14 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
   it.each([
     ['Gemini', 'google-ai-pro', 'google-ai-pro/gemini-4-neon', 'anthropic'],
     ['Claude', CLAUDE, 'google-ai-pro/claude-opus-5-5', 'google'],
-  ])('when the %s quota runs out, the other family writes and a person reviews', (_label, empty, pin, writer) => {
+  ])('when the %s quota runs out, the other family writes, reviews its own work and a person checks it', (_label, empty, pin, writer) => {
     const run = simulate(plan({ pinnedRoutes: { complex: pin } }), SAMPLE_TASKS[0]!.text, { quotaExhausted: true })
     expect(run.classification.role).toBe('complex')
     expect(run.author).toMatchObject({ accessId: 'google-ai-pro', family: writer })
     expect(run.steps.filter((s) => s.route?.pool === empty)).toEqual([])
     // Only one family is left, so nothing independent can review.
-    expect(run).toMatchObject({ status: 'blocked', usedFallback: true, reviewer: null })
-    expect(run.steps.at(-1)).toMatchObject({ kind: 'blocked', role: 'review' })
+    expect(run).toMatchObject({ status: 'completed', usedFallback: true, independentReview: false, reviewer: { id: run.author!.id } })
+    expect(run.steps.find((s) => s.kind === 'review')!.detail).toContain('the same model reviews it in a fresh context. Check the result yourself too.')
   })
 
   it('backs up a role with a quota that can hold its work', () => {
@@ -581,10 +641,6 @@ describe('simulator', () => {
     expect(run).toMatchObject({ status: 'completed', reviewer: null })
     expect(run.steps.map((s) => s.kind)).toEqual(['classify', 'execute', 'return'])
     expect(run.steps.at(-1)!.detail).toContain('a passing test is enough')
-    // A missing reviewer blocks critical work only.
-    const alone = optimize(select({ accessIds: ['claude-max'], requireIndependentReview: true }))
-    expect(simulate(alone, '', {}, 'coding').status).toBe('completed')
-    expect(simulate(alone, '', { reviewRequested: true }, 'coding').status).toBe('blocked')
   })
 
   it('primaryUnavailable activates the fallback and changes the reviewer to match', () => {
@@ -627,12 +683,10 @@ describe('simulator', () => {
     expect(run.steps.map((s) => s.kind)).toEqual(['blocked'])
   })
 
-  it('blocks on a required independent review, and allows same-family review otherwise', () => {
-    const one = select({ accessIds: ['claude-max'] })
-    const required = simulate(optimize({ ...one, requireIndependentReview: true }), task)
-    expect(required).toMatchObject({ status: 'blocked', reviewer: null })
-    const optional = simulate(optimize({ ...one, requireIndependentReview: false }), task)
-    expect(optional).toMatchObject({ status: 'completed', independentReview: false })
+  it('falls back to the same family in a fresh context, and has the user check the result', () => {
+    const run = simulate(optimize(select({ accessIds: ['claude-max'] })), task)
+    expect(run).toMatchObject({ status: 'completed', independentReview: false, reviewer: { family: 'anthropic' } })
+    expect(run.steps.find((s) => s.kind === 'review')!.detail).toMatch(/in a fresh context\. Check the result yourself too\.$/)
   })
 
   it('says when a pay-per-use fallback needs approval', () => {

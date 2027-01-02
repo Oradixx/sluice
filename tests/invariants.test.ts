@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule } from '../src/catalog/index.ts'
+import { ACCESSES, ACCESS_BY_ID, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule, goalProfile } from '../src/catalog/index.ts'
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
 import { assignRoles, candidatesFor, poolCapacity, searchPlans } from '../src/engine/assign.ts'
-import { buildContext, entryOf } from '../src/engine/context.ts'
+import { type EngineContext, buildContext, entryOf } from '../src/engine/context.ts'
 import { byUtility, fitOf, roleWeights, utilityOf } from '../src/engine/score.ts'
 import type { AuthorRoleId, BudgetMode, OrchestrationPlan, Route, UserSelection } from '../src/types.ts'
 import { contextOf, custom, flatRatings, mayTrain, seeded, select, violatesPolicy } from './helpers.ts'
@@ -12,7 +12,9 @@ import { contextOf, custom, flatRatings, mayTrain, seeded, select, violatesPolic
 const BUDGET: BudgetMode[] = ['free-only', 'balanced', 'performance']
 const ACCESS_IDS = ACCESSES.map((a) => a.id)
 const ALL_ROUTE_IDS = ACCESSES.flatMap((a) => a.models.map((m) => `${a.id}/${m.modelId}`))
-const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, s.goal)
+/** Free only picks lighter models for a team without any subscription. */
+const light = (s: UserSelection) => s.budget === 'free-only' && !s.accessIds.some((id) => ACCESS_BY_ID.get(id)!.kind === 'subscription')
+const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, goalProfile(s.goal, light(s)))
 const unique = <T>(items: T[]) => [...new Set(items)]
 
 /** A pay-per-use backup is only right when no plan already in use still has another quota to offer. */
@@ -70,7 +72,7 @@ function violations(plan: OrchestrationPlan): string[] {
       const paid = ACCESSES.find((x) => x.id === f.route.accessId)!.kind === 'api'
       check(eligible(f.route, a.role), 'fallback passes the hard filters')
       check(f.degraded === fit(f.route, a.role, s) < floor, 'degraded means below the floor')
-      check(f.askFirst === (paid && (s.budget !== 'performance' || !s.allowPaidFallback)), 'paid fallbacks ask first')
+      check(f.askFirst === paid, 'paid fallbacks ask first')
       check(MODEL_BY_ID.get(f.route.modelId)!.efforts.includes(f.effort), 'fallback effort is supported')
     }
 
@@ -123,7 +125,7 @@ describe('catalog', () => {
   it('holds the contracted entries', () => {
     expect(MODELS).toHaveLength(42)
     expect(ACCESSES).toHaveLength(111)
-    expect(GOALS).toHaveLength(6)
+    expect(GOALS).toHaveLength(4)
     expect(ROLES).toHaveLength(9)
     expect(HARNESSES).toHaveLength(6)
   })
@@ -138,7 +140,7 @@ describe('catalog', () => {
     for (const role of ROLES) {
       expect(role.minContext).toBeLessThanOrEqual(64_000)
       expect(Object.values(role.weights).reduce((a, b) => a + b, 0)).toBe(100)
-      for (const goal of GOALS) expect(Object.values(roleWeights(role.id, goal.id)).reduce((a, b) => a + b, 0)).toBe(100)
+      for (const goal of GOALS) for (const light of [true, false]) expect(Object.values(roleWeights(role.id, goalProfile(goal.id, light))).reduce((a, b) => a + b, 0)).toBe(100)
     }
   })
 
@@ -161,7 +163,6 @@ describe('plan invariants', () => {
         accessIds,
         trainingOptOutIds: count % 2 ? accessIds.slice(0, 1) : [],
         goal: GOALS[count % GOALS.length]!.id,
-        requireIndependentReview: count % 7 === 0,
         localContextTokens: count % 11 ? 65536 : 32768,
         ...setting,
       })
@@ -189,8 +190,6 @@ describe('plan invariants', () => {
         goal: random.pick(GOALS).id,
         harness: random.pick(HARNESSES).id,
         budget: random.pick(BUDGET),
-        allowPaidFallback: random.chance(0.5),
-        requireIndependentReview: random.chance(0.5),
       })
       const plan = optimize(s)
       broken.push(...violations(plan).map((v) => `${v}: ${JSON.stringify(s)}`))
@@ -225,7 +224,6 @@ describe('plan invariants', () => {
         goal: random.pick(GOALS).id,
         harness: random.pick(HARNESSES).id,
         budget: random.pick(BUDGET),
-        allowPaidFallback: random.chance(0.5),
       })
       const plan = optimize(s)
       broken.push(...violations(plan).map((v) => `${v}: ${JSON.stringify(s)}`))
@@ -277,8 +275,7 @@ describe('plan invariants', () => {
   it('never lower the value of the plan when an access is added', () => {
     const random = seeded(41)
     const worse: string[] = []
-    const valueOf = (plan: OrchestrationPlan) => {
-      const ctx = buildContext(plan.selection)
+    const valueOf = (plan: OrchestrationPlan, ctx: EngineContext) => {
       const load = new Map<string, number>()
       let value = 0
       for (const { role, primary } of plan.assignments) {
@@ -293,7 +290,9 @@ describe('plan invariants', () => {
       const s = select({ goal: random.pick(GOALS).id, harness: random.pick(HARNESSES).id, budget: random.pick(['free-only', 'balanced'] as const) })
       const before = optimize({ ...s, accessIds: accessIds.slice(1) })
       const after = optimize({ ...s, accessIds })
-      if (before.assignments.length === after.assignments.length && valueOf(after) < valueOf(before)) worse.push(`${accessIds[0]} added: ${JSON.stringify(before.selection)}`)
+      // One scale for both: a first subscription changes what Free only favors.
+      const ctx = buildContext(after.selection)
+      if (before.assignments.length === after.assignments.length && valueOf(after, ctx) < valueOf(before, ctx)) worse.push(`${accessIds[0]} added: ${JSON.stringify(before.selection)}`)
     }
     expect(worse.slice(0, 3)).toEqual([])
   }, 20_000)
@@ -347,19 +346,21 @@ describe('constraints', () => {
   })
 
   it('tells a single-family stack apart from a family removed by policy', () => {
-    const single = select({ accessIds: ['claude-max'], requireIndependentReview: false })
+    const single = select({ accessIds: ['claude-max'] })
     expect(review(single, 'anthropic').status).toBe('same-family')
     expect(codes(single)).toContain('REVIEW_NOT_INDEPENDENT')
-    const blocked = select({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only', requireIndependentReview: false })
+    const blocked = select({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' })
     expect(review(blocked, 'qwen').status).toBe('blocked')
     expect(codes(blocked)).toContain('REVIEW_BLOCKED_BY_POLICY')
     expect(codes(blocked)).not.toContain('REVIEW_NOT_INDEPENDENT')
   })
 
-  it('turns missing independent review into a draft only when it is required', () => {
-    const s = select({ accessIds: ['claude-max'] })
-    expect(optimize({ ...s, requireIndependentReview: true }).diagnostics.status).toBe('draft')
-    expect(optimize({ ...s, requireIndependentReview: false }).diagnostics.status).toBe('ready')
+  it('warns about a missing independent review, and never blocks on it', () => {
+    for (const s of [{ accessIds: ['claude-pro'] }, { accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' as const }]) {
+      const { status, warnings } = optimize(select(s)).diagnostics
+      expect(status).toBe('ready')
+      expect(warnings.find((w) => w.code.startsWith('REVIEW_'))).toMatchObject({ severity: 'warning', remedy: expect.stringMatching(/review in a fresh context and check critical work yourself\.$/) })
+    }
   })
 
   it('flags a weak independent reviewer', () => {

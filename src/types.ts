@@ -25,7 +25,7 @@ export type AuthorRoleId =
   | 'writing'
   | 'mechanical'
 export type RoleId = AuthorRoleId | 'review'
-export type GoalId = 'all-round' | 'coding' | 'design' | 'research' | 'writing' | 'budget'
+export type GoalId = 'all-round' | 'coding' | 'research' | 'writing'
 export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 /** How the harness can reach a route. */
 export type Dispatch = 'native' | 'external-cli' | 'manual'
@@ -185,8 +185,6 @@ export interface GoalProfile {
   /** 1–5; 0 disables the role. */
   roleImportance: Record<RoleId, number>
   effortShift: Partial<Record<RoleId, -1 | 0 | 1>>
-  /** A constraint worth offering with this goal. The engine never applies it. */
-  suggested?: { budget: BudgetMode }
 }
 
 export interface OrchestrationRole {
@@ -256,7 +254,8 @@ export interface CustomModelSpec {
   id: string
   family: Family
   kind: AccessKind
-  contextTokens: number
+  /** Absent for a local model that follows `UserSelection.localContextTokens`. */
+  contextTokens?: number
   capabilities: CapabilityScores
   trainsOnData: TrainingPolicy
   /** USD per 1M tokens; used only when `kind` is "api". */
@@ -275,9 +274,7 @@ export interface UserSelection {
   /** Route IDs. Review is not pinnable. */
   pinnedRoutes: Partial<Record<AuthorRoleId, string>>
   localContextTokens: LocalContextTokens
-  requireIndependentReview: boolean
   maxConcurrentAgents: number
-  allowPaidFallback: boolean
 }
 
 export interface PresetSpec {

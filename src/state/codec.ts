@@ -5,13 +5,14 @@ import {
   DEFAULT_SELECTION,
   FAMILY_IDS,
   GOALS,
+  GOAL_BY_ID,
   HARNESSES,
   HARNESS_BY_ID,
   MAX_CUSTOM_MODELS,
   customKey,
 } from '../catalog/index.ts'
 import { normalizeSelection } from '../engine/index.ts'
-import type { AccessKind, TrainingPolicy, UserSelection } from '../types.ts'
+import type { AccessKind, GoalId, TrainingPolicy, UserSelection } from '../types.ts'
 
 const HASH_KEY = 's'
 const FORMAT = '1'
@@ -36,11 +37,13 @@ const routeId = z.string().check(z.regex(/^[A-Za-z0-9._:/#-]{1,200}$/))
 const rating = z.literal([1, 2, 3, 4, 5])
 const price = z.number().check(z.gte(0), z.lte(10_000))
 
+const OLD_GOALS = ['privacy', 'budget', 'design'] as const
+
 const customModel = z.strictObject({
   id,
   family: z.enum(FAMILY_IDS),
   kind: z.enum(['subscription', 'api', 'free', 'local']),
-  contextTokens: z.int().check(z.gte(1024), z.lte(20_000_000)),
+  contextTokens: z.optional(z.int().check(z.gte(1024), z.lte(20_000_000))),
   capabilities: z.strictObject({
     reasoning: rating, coding: rating, agentic: rating, design: rating, writing: rating, research: rating, speed: rating,
   }),
@@ -48,10 +51,13 @@ const customModel = z.strictObject({
   pricing: z.optional(z.strictObject({ input: price, output: price })),
 })
 
-/** Strict: a link with an unknown field or a free-text value is rejected as a whole. */
+/**
+ * Strict: a link with an unknown field or a free-text value is rejected as a whole. Settings
+ * of older versions stay known, so their links and saved plans still open.
+ */
 const selectionSchema = z.strictObject({
   v: z.literal(1),
-  goal: z.enum([...ids(GOALS), 'privacy']),
+  goal: z.enum([...ids(GOALS), ...OLD_GOALS]),
   accessIds: z.array(id).check(z.maxLength(MAX_ACCESSES)),
   trainingOptOutIds: z.array(accessId).check(z.maxLength(MAX_ACCESSES)),
   customModels: z.array(customModel).check(z.maxLength(MAX_CUSTOM_MODELS)),
@@ -60,25 +66,32 @@ const selectionSchema = z.strictObject({
   budget: z.enum(['free-only', 'balanced', 'performance']),
   pinnedRoutes: z.partialRecord(z.enum(AUTHOR_ROLE_IDS), routeId),
   localContextTokens: z.literal([32768, 65536, 131072, 262144]),
-  requireIndependentReview: z.boolean(),
+  requireIndependentReview: z.optional(z.boolean()),
   maxConcurrentAgents: z.int().check(z.gte(1), z.lte(20)),
-  allowPaidFallback: z.boolean(),
+  allowPaidFallback: z.optional(z.boolean()),
 })
 
 /** Validates untrusted data. Returns null instead of a partial selection. */
 export function parseSelection(data: unknown): UserSelection | null {
   const parsed = z.safeParse(selectionSchema, data)
-  return parsed.success ? normalizeSelection(withoutPrivacy(parsed.data)) : null
+  return parsed.success ? normalizeSelection(withoutOldSettings(parsed.data)) : null
 }
 
 /**
- * Older versions had a privacy setting that kept some accesses out of the plan. Drop those
- * accesses with it, or a saved plan would start to use them unannounced. The same goes for
- * a harness that sends the main session through its own servers.
+ * Drops the settings of older versions. None of them may allow a cost, an access or a data
+ * use that the old plan refused:
+ * - A goal that is gone becomes All-around and keeps its budget.
+ * - Without "Allow paid API fallback", every paid backup asks first.
+ * - Without "Require independent review", a family may review its own work, with a warning.
+ * - The privacy setting kept some accesses out of the plan. They go with it, or the plan would
+ *   start to use them unannounced. So does a harness that sends the main session through its
+ *   own servers.
  */
-function withoutPrivacy({ privacy = 'standard', goal, ...rest }: z.infer<typeof selectionSchema>): UserSelection {
+function withoutOldSettings({
+  privacy = 'standard', goal, requireIndependentReview: _review, allowPaidFallback: _paid, ...rest
+}: z.infer<typeof selectionSchema>): UserSelection {
   // Cast: zod types optional keys as `T | undefined`, which is the same shape here.
-  const s = { ...rest, goal: goal === 'privacy' ? 'all-round' : goal } as UserSelection
+  const s = { ...rest, goal: goal in GOAL_BY_ID ? (goal as GoalId) : 'all-round' } as UserSelection
   if (privacy === 'standard') return s
   const allowed = (id: string, a?: { kind: AccessKind; trainsOnData: TrainingPolicy }) =>
     a?.kind === 'local' ||
@@ -122,6 +135,7 @@ function withoutClearance(selection: UserSelection): UserSelection {
     customModels: selection.customModels.map((c) => ({
       ...c,
       kind: 'api' as const,
+      contextTokens: c.contextTokens ?? selection.localContextTokens,
       trainsOnData: c.trainsOnData === 'no' ? 'unknown' : c.trainsOnData,
     })),
   }

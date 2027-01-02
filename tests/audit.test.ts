@@ -75,7 +75,7 @@ describe('two accesses behind one sign-in', () => {
     ['claude-code', ['claude-pro', 'chatgpt-plus', 'openai-api'], 'Codex CLI', 'ChatGPT Plus and OpenAI API'],
     ['opencode', ['copilot-max', 'copilot-pro'], 'OpenCode', 'GitHub Copilot Max and GitHub Copilot Pro'],
   ])('are told apart in %s with %s, in both directions', (harness, accessIds, tool, names) => {
-    const p = plan({ harness, accessIds, requireIndependentReview: false })
+    const p = plan({ harness, accessIds })
     expect(warning(p, 'SHARED_SIGN_IN')).toMatchObject({ severity: 'warning', message: expect.stringContaining(`${names} share one sign-in in ${tool}`) })
     expect(signIns(p)).toEqual([expect.stringContaining(`- ${tool} holds one sign-in at a time. Start with ${names.split(' and ')[0]}. Before you move between ${names}, in either direction, stop`)])
     // Same model and same effort in two agent files: only the description can warn the agent.

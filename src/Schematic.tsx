@@ -300,8 +300,7 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
     const step = run?.author?.family === family && tracedBasin === id ? run.steps.find((s) => s.nodeId?.startsWith('reviewer:')) : undefined
     const route = step ? step.route : entry?.reviewers[0]
     const same = route?.family === family
-    const state = step ? 'blocked' : (entry?.status ?? 'none')
-    const blocked = step?.kind === 'blocked'
+    const state = entry?.status ?? 'none'
     return (
       <button
         id={id}
@@ -314,9 +313,9 @@ export function Schematic({ light, mode, setMode, graph, hidden, playback, setPl
         {ring(id, map.captions[id])}
         <span className="role">
           {familyLabel(family)} work, reviewed by
-          {(!route || same) && <TriangleAlert role="img" aria-label={blocked ? 'Blocked' : same ? 'Same family' : state} />}
+          {(!route || same) && <TriangleAlert role="img" aria-label={same ? 'Same family' : state} />}
         </span>
-        <strong>{route ? modelLabel(route) : blocked ? 'Nobody available' : state === 'blocked' ? 'Blocked by your limits' : 'No reviewer'}</strong>
+        <strong>{route ? modelLabel(route) : state === 'blocked' ? 'Blocked by your limits' : 'No reviewer'}</strong>
         {route &&
           facts(
             route,

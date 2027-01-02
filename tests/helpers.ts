@@ -10,7 +10,7 @@ export function select(overrides: Partial<UserSelection> = {}): UserSelection {
 export const EXAMPLES: { id: string; selection: UserSelection }[] = [
   ...PRESETS,
   { id: 'developer-workstation', selection: { ...DEFAULT_SELECTION, goal: 'coding', accessIds: ['claude-max', 'chatgpt-plus', 'copilot-pro'] } },
-  { id: 'design-studio', selection: { ...DEFAULT_SELECTION, goal: 'design', accessIds: ['claude-max', 'chatgpt-plus', 'google-ai-pro'] } },
+  { id: 'design-studio', selection: { ...DEFAULT_SELECTION, accessIds: ['claude-max', 'chatgpt-plus', 'google-ai-pro'] } },
   { id: 'research-desk', selection: { ...DEFAULT_SELECTION, goal: 'research', accessIds: ['google-ai-ultra', 'claude-pro', 'openai-api'] } },
 ]
 

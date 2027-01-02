@@ -86,7 +86,7 @@ export function customModel(c: CustomModelSpec): ModelSpec {
     id: customKey(c.id),
     label: c.id,
     family: familyOf(c),
-    contextTokens: c.contextTokens,
+    contextTokens: c.contextTokens ?? null,
     efforts: ['low', 'medium', 'high'],
     capabilities: c.capabilities,
     pricing: customPricing(c),
