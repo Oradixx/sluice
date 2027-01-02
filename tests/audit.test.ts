@@ -144,6 +144,9 @@ describe('pay-per-use access', () => {
     const paid = plan({ accessIds: ['antigravity-free', 'anthropic-api'] })
     expect(warning(paid, 'PAID_PRIMARY')!.roles).toContain('complex')
     expect(buildExportArtifacts(paid).instructions.content).toMatch(/- Pay-per-use from the start: .*Complex coding.* Tell the user before the first use\./)
+    const strongest = plan({ harness: 'opencode', budget: 'performance', accessIds: ['copilot-pro', 'openai-api'] })
+    expect(primary(strongest, 'complex').accessId).toBe('openai-api')
+    expect(warning(strongest, 'PAID_PRIMARY')!.roles).toContain('complex')
     // A local model costs nothing per task either.
     expect(warning(plan({ harness: 'opencode', accessIds: ['local-qwen4', 'anthropic-api'] }), 'PAID_PRIMARY')!.roles).toContain('coding')
     for (const s of [{ accessIds: ['anthropic-api', 'openai-api'] }, { accessIds: ['claude-max', 'chatgpt-pro'] }]) expect(warning(plan(s), 'PAID_PRIMARY')).toBeUndefined()

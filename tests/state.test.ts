@@ -169,6 +169,14 @@ describe('the other settings of older versions', () => {
     expect(parseSelection(old({ goal, trainingOptOutIds: ['claude-max'] }))!.trainingOptOutIds).toEqual(['claude-max'])
   })
 
+  it.each(['budget', 'design'])('a plan that had the %s goal says so when a role now pays per use from the start', (goal) => {
+    const plan = optimize(open({ goal, budget: 'performance', harness: 'opencode', accessIds: ['copilot-pro', 'openai-api'] }))
+    const paid = plan.assignments.filter((a) => a.role !== 'orchestrator' && a.primary.accessId === 'openai-api').map((a) => a.role)
+    expect(paid.length).toBeGreaterThan(0)
+    expect(plan.diagnostics.warnings.find((w) => w.code === 'PAID_PRIMARY')!.roles).toEqual(expect.arrayContaining(paid))
+    expect(buildExportArtifacts(plan).instructions.content).toContain('Tell the user before the first use.')
+  })
+
   it('a free-only plan with the budget goal keeps the same team', () => {
     // What that plan gave before its effect moved to the budget.
     const plan = optimize(open({ goal: 'budget', budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer'], harness: 'antigravity' }))
