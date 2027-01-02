@@ -1,5 +1,5 @@
 import { HARNESS_BY_ID, ROLE_BY_ID, SAFE_MODEL_ID_PATTERN, dispatchRule } from '../catalog/index.ts'
-import { accessLabel, effortLabel, protectedReviewers, sharedSignIns } from '../engine/index.ts'
+import { accessLabel, effortLabel, sharedSignIns } from '../engine/index.ts'
 import type { AuthorRoleId, DispatchRule, Effort, HarnessSpec, OrchestrationPlan, Route } from '../types.ts'
 
 export const SKILL_NAME = 'sluice-setup'
@@ -43,7 +43,7 @@ export function describeEffort(route: Route, effort: Effort, plan: Orchestration
 }
 
 /** Every route these files can send work to, the protected ones too. */
-export const routesInUse = (plan: OrchestrationPlan): Route[] => [...plannedRoutes(plan), ...clearedRoutes(plan)]
+export const routesInUse = (plan: OrchestrationPlan): Route[] => [...plannedRoutes(plan), ...plan.protectedLane]
 
 const plannedRoutes = (plan: OrchestrationPlan): Route[] => [
   ...plan.assignments.map((a) => a.primary),
@@ -51,25 +51,6 @@ const plannedRoutes = (plan: OrchestrationPlan): Route[] => [
   ...plan.assignments.flatMap((a) => a.fallbacks.map((f) => f.route)),
   ...plan.review.flatMap((r) => r.reviewers),
 ]
-
-const CLEARED_PER_ACCESS = 6
-
-/**
- * The protected routes to write down. A gateway can clear thirty models, and every session
- * would load them all, so a long access keeps the ones the plan uses, then its best reviewers.
- */
-export function clearedRoutes(plan: OrchestrationPlan): Route[] {
-  const reviewers = [...new Set(plan.protectedLane.map((r) => r.family))].flatMap((family) => protectedReviewers(plan, family))
-  const planned = new Set([...plannedRoutes(plan), ...reviewers].map((r) => r.id))
-  const rank = new Map(plan.reviewCandidates.map((r, i) => [r.id, i]))
-  const order = (r: Route) => (planned.has(r.id) ? -1 : (rank.get(r.id) ?? Infinity))
-  const kept = new Set<string>()
-  for (const accessId of new Set(plan.protectedLane.map((r) => r.accessId))) {
-    const routes = plan.protectedLane.filter((r) => r.accessId === accessId).sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))
-    for (const r of routes.slice(0, Math.max(CLEARED_PER_ACCESS, routes.filter((x) => planned.has(x.id)).length))) kept.add(r.id)
-  }
-  return plan.protectedLane.filter((r) => kept.has(r.id))
-}
 
 /** Claude Code stops reading `AGENTS.md` as soon as a `CLAUDE.md` exists next to it. */
 export const keepAgentsRules = (plan: OrchestrationPlan): string =>
