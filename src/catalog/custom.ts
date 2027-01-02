@@ -1,6 +1,7 @@
-import type { AccessSpec, CustomModelSpec, ModelSpec } from '../types.ts'
-import { accessEntry } from './accesses.ts'
+import type { AccessModelEntry, AccessSpec, CustomModelSpec, ModelSpec } from '../types.ts'
+import { ACCESSES, accessEntry, exportedIds, poolOf } from './accesses.ts'
 import { CATALOG_DATE } from './meta.ts'
+import { MODEL_BY_ID } from './models.ts'
 
 /**
  * Custom IDs end up in files that agents obey, and share links are untrusted.
@@ -27,12 +28,42 @@ export function customKey(id: string): string {
   return `custom:${id}`
 }
 
+interface Twin {
+  access: AccessSpec
+  entry: AccessModelEntry
+}
+
+const TWINS = new Map<string, Twin[]>()
+for (const access of ACCESSES) {
+  for (const entry of access.models) {
+    for (const id of new Set(exportedIds(access, entry))) TWINS.set(id, [...(TWINS.get(id) ?? []), { access, entry }])
+  }
+}
+
+/** The same ID is the same model, whatever family the user typed. Otherwise it could review its own work. */
+const familyOf = (c: CustomModelSpec) => {
+  const twin = TWINS.get(c.id)?.[0]
+  return twin ? MODEL_BY_ID.get(twin.entry.modelId)!.family : c.family
+}
+
+/**
+ * The catalog quota that this ID uses: the one the user owns, else the only one that serves the ID.
+ * When several do and the user owns none, nothing tells which, so the model keeps a quota of its own.
+ */
+function quotaOf(c: CustomModelSpec, owned: ReadonlySet<string>): Twin | undefined {
+  if (c.kind === 'local') return undefined
+  const twins = (TWINS.get(c.id) ?? []).filter((t) => t.access.kind !== 'local')
+  const mine = twins.filter((t) => owned.has(t.access.id))
+  if (mine.length > 0) return mine.find((t) => t.access.kind === c.kind) ?? mine[0]
+  return new Set(twins.map((t) => poolOf(t.access, t.entry.modelId))).size === 1 ? twins[0] : undefined
+}
+
 export function customModel(c: CustomModelSpec): ModelSpec {
   const evidence = { confidence: 'low', asOf: CATALOG_DATE, sources: [], note: 'Entered by the user.' } as const
   return {
     id: customKey(c.id),
     label: c.id,
-    family: c.family,
+    family: familyOf(c),
     contextTokens: c.contextTokens,
     efforts: ['low', 'medium', 'high'],
     capabilities: c.capabilities,
@@ -41,8 +72,10 @@ export function customModel(c: CustomModelSpec): ModelSpec {
   }
 }
 
-export function customAccess(c: CustomModelSpec): AccessSpec {
+export function customAccess(c: CustomModelSpec, owned: ReadonlySet<string>): AccessSpec {
   const id = customKey(c.id)
+  const quota = quotaOf(c, owned)
+  const entry = accessEntry(id, customPricing(c), c.kind, c.id)
   return {
     id,
     providerId: 'custom',
@@ -52,11 +85,11 @@ export function customAccess(c: CustomModelSpec): AccessSpec {
     kind: c.kind,
     reach: {},
     price: c.kind === 'api' ? 'pay per use' : c.kind === 'local' ? 'your hardware' : c.kind,
-    capacity: null,
-    pool: c.kind === 'local' ? 'local' : id,
+    capacity: quota?.access.capacity ?? null,
+    pool: c.kind === 'local' ? 'local' : quota ? poolOf(quota.access, quota.entry.modelId) : id,
     trainsOnData: c.kind === 'local' ? 'no' : c.trainsOnData,
     trainingNote: 'Declared by the user.',
-    models: [{ ...accessEntry(id, customPricing(c), c.kind, c.id), fixedEffort: true }],
+    models: [{ ...entry, drain: quota?.entry.drain ?? entry.drain, fixedEffort: true }],
     evidence: { confidence: 'low', asOf: CATALOG_DATE, sources: [], note: 'Entered by the user.' },
   }
 }

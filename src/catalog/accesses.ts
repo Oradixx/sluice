@@ -80,6 +80,13 @@ export const ACCESS_BY_ID: ReadonlyMap<string, AccessSpec> = new Map(ACCESSES.ma
 export const poolOf = (access: AccessSpec, modelId: string): string =>
   access.separateQuotas?.find((q) => q.modelIds.includes(modelId))?.pool ?? access.pool
 
+/** Every ID that an export can write for a model: bare, and with the provider that OpenCode puts first. */
+export function exportedIds({ reach: { opencode } }: AccessSpec, { modelId, nativeId }: AccessModelEntry): string[] {
+  if (!opencode) return [nativeId]
+  const id = opencode.aliases?.[modelId] ?? nativeId
+  return [nativeId, id, `${opencode.provider}/${id}`]
+}
+
 /** Catalog names for quota pools. Custom pools are absent, because their IDs are not trusted prose. */
 export const POOL_LABELS: ReadonlyMap<string, string> = new Map([
   ...ACCESSES.map((a): [string, string] => [a.pool, a.poolLabel ?? a.label]),

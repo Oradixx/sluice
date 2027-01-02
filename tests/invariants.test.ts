@@ -402,7 +402,8 @@ describe('custom models', () => {
     const routes = plan.reviewCandidates.filter((r) => r.nativeId === 'claude-opus-5-5')
     expect(routes.map((r) => [r.id, r.family]).sort()).toEqual([
       ['claude-pro/claude-opus-5-5', 'anthropic'],
-      ['custom:claude-opus-5-5/custom:claude-opus-5-5', 'other'],
+      // Its ID says what it is, whatever family was typed.
+      ['custom:claude-opus-5-5/custom:claude-opus-5-5', 'anthropic'],
     ])
   })
 

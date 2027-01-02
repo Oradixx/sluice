@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { HARNESSES } from '../src/catalog/index.ts'
+import { ACCESSES, HARNESSES, accessFilter } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { simulate } from '../src/simulator/index.ts'
 import type { AuthorRoleId, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { select } from './helpers.ts'
+import { custom, select } from './helpers.ts'
 
 /** One block per finding of the external review of 9a097bc (January 2027). */
 
 const plan = (s: Partial<UserSelection>) => optimize(select(s))
+const exported = (s: Partial<UserSelection>) => buildExportArtifacts(plan(s))
 const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
 
 describe('6. the routes cleared for sensitive data', () => {
@@ -43,5 +44,51 @@ describe('6. the routes cleared for sensitive data', () => {
     expect(primary(p, 'research').modelId).toBe('gemini-helium')
     expect(takesOver('research')).toBe('gemini-4-hydrogen')
     expect(takesOver('mechanical')).toBe('claude-haiku-5-5')
+  })
+})
+
+describe('7. a custom model with the ID of a catalog route', () => {
+  const hy4 = custom({ id: 'opencode/hy4-flash-free', kind: 'free', contextTokens: 1_000_000 })
+
+  it('takes its family and its quota, so it never reviews its own work', () => {
+    const p = plan({ accessIds: ['opencode-free'], customModels: [hy4], pinnedRoutes: { coding: 'custom:opencode/hy4-flash-free/custom:opencode/hy4-flash-free' } })
+    expect(primary(p, 'coding')).toMatchObject({ accessId: 'custom:opencode/hy4-flash-free', family: 'tencent', pool: 'opencode-free' })
+    for (const { authorFamily, reviewers, independent } of p.review) {
+      if (independent) for (const r of reviewers) expect(r.family).not.toBe(authorFamily)
+    }
+    expect(p.review.find((r) => r.authorFamily === 'tencent')!.reviewers.map((r) => r.modelId)).toEqual(['deepseek-flash'])
+    // One empty quota stops both, so neither backs up the other.
+    for (const a of p.assignments) for (const f of a.fallbacks) if (f.route.pool === a.primary.pool) expect(f.sameQuota).toBe(true)
+  })
+
+  it('uses the quota of an access that the user owns, and never guesses one', () => {
+    const poolOf = (id: string, accessIds: string[], over = {}) => plan({ accessIds, customModels: [custom({ id, kind: 'subscription', ...over })] }).reviewCandidates.find((r) => r.accessId === `custom:${id}`)!.pool
+    expect(poolOf('opencode-go/glm-5.4', ['opencode-go-plus'])).toBe('opencode-go-plus')
+    expect(poolOf('openrouter/z-ai/glm-5.4', ['claude-pro'])).toBe('openrouter')
+    // Two plans serve this ID, and the user owns neither.
+    expect(poolOf('opencode-go/glm-5.4', ['claude-pro'])).toBe('custom:opencode-go/glm-5.4')
+    expect(poolOf('glm-5.4', ['glm-coding-pro'], { kind: 'local' })).toBe('local')
+    expect(poolOf('acme/model-1', ['claude-pro'])).toBe('custom:acme/model-1')
+  })
+})
+
+describe('12. the search of the stack', () => {
+  const found = (query: string) => ACCESSES.filter(accessFilter(query)).map((a) => a.id)
+
+  it('finds an access by any model ID that an export writes for it', () => {
+    expect(found('deepseek-v4.1-flash-free')).toEqual(['opencode-free'])
+    expect(found('claude-opus-5.6')).toEqual(expect.arrayContaining(['copilot-pro-plus', 'openrouter', 'vercel-gateway']))
+    expect(found('opencode-go/deepseek-v4.1-flash')).toEqual(['opencode-go', 'opencode-go-plus'])
+    for (const harness of ['opencode', 'cursor'] as const) {
+      for (const { id } of ACCESSES) {
+        const lane: { model: string }[] = JSON.parse(exported({ harness, accessIds: [id] }).json.content).roles.map((r: { primary: unknown }) => r.primary)
+        for (const { model } of lane) expect(found(model), model).toContain(id)
+      }
+    }
+  })
+
+  it('does not take the lab in an ID for a provider', () => {
+    expect(found('google')).not.toContain('openrouter')
+    expect(found('google')).toContain('google-ai-pro')
   })
 })
