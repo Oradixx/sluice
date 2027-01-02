@@ -43,7 +43,7 @@ const customModel = z.strictObject({
   id,
   family: z.enum(FAMILY_IDS),
   kind: z.enum(['subscription', 'api', 'free', 'local']),
-  contextTokens: z.int().check(z.gte(1024), z.lte(20_000_000)),
+  contextTokens: z.optional(z.int().check(z.gte(1024), z.lte(20_000_000))),
   capabilities: z.strictObject({
     reasoning: rating, coding: rating, agentic: rating, design: rating, writing: rating, research: rating, speed: rating,
   }),
@@ -135,6 +135,7 @@ function withoutClearance(selection: UserSelection): UserSelection {
     customModels: selection.customModels.map((c) => ({
       ...c,
       kind: 'api' as const,
+      contextTokens: c.contextTokens ?? selection.localContextTokens,
       trainsOnData: c.trainsOnData === 'no' ? 'unknown' : c.trainsOnData,
     })),
   }

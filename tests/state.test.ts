@@ -4,7 +4,7 @@ import { normalizeSelection, optimize, protectedReviewers } from '../src/engine/
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { STORAGE_KEY, clearSelection, decodeSelection, encodeSelection, initialSelection, loadSelection, parseSelection, saveSelection } from '../src/state/index.ts'
 import type { UserSelection } from '../src/types.ts'
-import { custom, select } from './helpers.ts'
+import { custom, flatRatings, select } from './helpers.ts'
 
 const link = (data: unknown) => `#s=1.${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`
 const memory = (initial: Record<string, string> = {}) => {
@@ -176,6 +176,19 @@ describe('the other settings of older versions', () => {
       orchestrator: 'gemini-helium @ low', research: 'gemini-helium @ low', coding: 'gemini-helium @ low', complex: 'gemini-helium @ high',
       design: 'gemini-helium @ medium', architecture: 'gemini-helium @ high', writing: 'gemini-helium @ low', mechanical: 'deepseek-flash @ low',
     })
+  })
+
+  it('custom models keep every value, and a shared local one takes the context length of its owner along', () => {
+    const typed = custom({ id: 'my/local', kind: 'local', contextTokens: 40_000, trainsOnData: 'unknown', capabilities: { ...flatRatings(2), coding: 5 } })
+    expect(open({ customModels: [{ ...typed, kind: 'api' }] }).customModels).toEqual([{ ...typed, kind: 'api' }])
+    expect(parseSelection(old({ customModels: [typed] }))!.customModels).toEqual([typed])
+    const { contextTokens: _own, ...follows } = typed
+    const s = select({ customModels: [follows], localContextTokens: 32768 })
+    expect(parseSelection(s)).toEqual(s)
+    expect(decodeSelection(encodeSelection(s))!.customModels).toEqual([{ ...follows, kind: 'api', contextTokens: 32768 }])
+    const coders = (localContextTokens: UserSelection['localContextTokens']) => optimize({ ...s, accessIds: [], localContextTokens }).assignments.map((a) => a.role)
+    expect(coders(32768)).toEqual(['mechanical'])
+    expect(coders(65536)).toHaveLength(8)
   })
 })
 

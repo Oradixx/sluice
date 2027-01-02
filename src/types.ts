@@ -250,7 +250,8 @@ export interface CustomModelSpec {
   id: string
   family: Family
   kind: AccessKind
-  contextTokens: number
+  /** Absent for a local model that follows `UserSelection.localContextTokens`. */
+  contextTokens?: number
   capabilities: CapabilityScores
   trainsOnData: TrainingPolicy
   /** USD per 1M tokens; used only when `kind` is "api". */

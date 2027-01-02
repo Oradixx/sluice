@@ -5,7 +5,8 @@ import App from '../src/App'
 import { modelLabel, optimize } from '../src/engine'
 import { encodeSelection, saveSelection, loadSelection } from '../src/state'
 import { ACCESSES, DEFAULT_SELECTION, PROVIDERS } from '../src/catalog'
-import { EXAMPLES } from './helpers'
+import type { UserSelection } from '../src/types'
+import { EXAMPLES, flatRatings } from './helpers'
 
 afterEach(() => {
   cleanup()
@@ -240,6 +241,52 @@ test('each budget says what it does, and undo restores the previous one', () => 
   fireEvent.click(screen.getByLabelText('Undo'))
   openPanel('limits')
   expect((budget() as HTMLSelectElement).value).toBe(DEFAULT_SELECTION.budget)
+})
+
+test('the local context length shows with a local model only, a custom one included', () => {
+  const local = { id: 'my/local', kind: 'local', family: 'other', trainsOnData: 'unknown', capabilities: flatRatings(3) } as const
+  const shown = (patch: Partial<UserSelection>) => {
+    saveSelection({ ...DEFAULT_SELECTION, ...patch })
+    const view = render(<App />)
+    openPanel('limits')
+    const found = !!screen.queryByLabelText('Local context length')
+    const own = screen.queryByText(/keeps its own length/)?.textContent
+    view.unmount()
+    return [found, own]
+  }
+  expect(shown({})).toEqual([false, undefined])
+  expect(shown({ customModels: [{ ...local, kind: 'api' }] })).toEqual([false, undefined])
+  expect(shown({ accessIds: ['claude-pro', 'local-qwen4'] })).toEqual([true, undefined])
+  expect(shown({ customModels: [local] })).toEqual([true, undefined])
+  expect(shown({ customModels: [{ ...local, contextTokens: 40_000 }] })).toEqual([true, 'my/local keeps its own length, 40,000 tokens.'])
+})
+
+test('a custom model needs a name, an access and a family, and starts with cautious values', () => {
+  renderExample()
+  openPanel('stack')
+  const more = screen.getByText('Context, data policy and ratings').closest('details')!
+  expect(more.open).toBe(false)
+  const add = (id: string, kind?: string) => {
+    fireEvent.change(screen.getByLabelText('Model ID'), { target: { value: id } })
+    if (kind) fireEvent.change(screen.getByLabelText('Access'), { target: { value: kind } })
+    fireEvent.click(screen.getByText('Add model'))
+    return loadSelection()!.customModels.at(-1)
+  }
+  const cautious = { family: 'other', trainsOnData: 'unknown', capabilities: flatRatings(3) }
+  // The first access is the one that never clears anything by itself.
+  expect(add('acme/cloud')).toEqual({ id: 'acme/cloud', kind: 'api', contextTokens: 65536, ...cautious })
+  expect(add('acme/plan', 'subscription')).toEqual({ id: 'acme/plan', kind: 'subscription', contextTokens: 65536, ...cautious })
+  expect(add('acme/local', 'local')).toEqual({ id: 'acme/local', kind: 'local', ...cautious })
+  expect(optimize(loadSelection()!).protectedLane.map((r) => r.nativeId)).toEqual(['acme/local'])
+  fireEvent.change(screen.getByLabelText('Context tokens'), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText('coding'), { target: { value: '5' } })
+  fireEvent.click(screen.getByLabelText(/offers a training opt-out/))
+  expect(add('acme/tuned', 'free')).toEqual({
+    id: 'acme/tuned', kind: 'free', family: 'other', contextTokens: 200_000, trainsOnData: 'opt-out', capabilities: { ...flatRatings(3), coding: 5 },
+  })
+  // A browser cannot show an error inside a closed section, so the section opens first.
+  fireEvent.invalid(screen.getByLabelText('coding'))
+  expect(more.open).toBe(true)
 })
 
 test('pinning a research alternative survives reload and can be undone in the inspector', () => {

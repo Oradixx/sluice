@@ -21,7 +21,7 @@ import {
 import { DISPATCH_LABEL } from './engine'
 import { directEdge } from './hydraulic/geometry'
 import { useFocusTrap } from './useFocusTrap'
-import type { BudgetMode, CustomModelSpec, Provider, UserSelection } from './types'
+import type { AccessKind, BudgetMode, CustomModelSpec, Provider, UserSelection } from './types'
 
 export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelection>, label: string) => void }
 export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
@@ -31,6 +31,14 @@ const BUDGET: Record<BudgetMode, [label: string, effect: string]> = {
   balanced: ['Balanced', 'Light work goes to cheaper models. Any pay-per-use backup asks you first.'],
   performance: ['Performance', 'The strongest models, even for light work. Any pay-per-use backup asks you first.'],
 }
+/** The safest answer first: only a local model is cleared for sensitive data without a policy. */
+const CUSTOM_KIND: [AccessKind, string][] = [
+  ['api', 'Pay-per-use API'],
+  ['subscription', 'Subscription'],
+  ['free', 'Free tier'],
+  ['local', 'Local model'],
+]
+const DEFAULT_CONTEXT = 65536
 
 /** The settings behind the plan, one chip each. A chip opens its panel. */
 export function ConfigureChips({ s, panel, open }: { s: UserSelection; panel?: PanelId; open: (panel?: PanelId) => void }) {
@@ -224,7 +232,8 @@ function Custom({ s, update }: ConfigProps) {
             id,
             kind: data.kind as CustomModelSpec['kind'],
             family: data.family as CustomModelSpec['family'],
-            contextTokens: Number(data.context),
+            // A local model without a value of its own follows the local context length.
+            ...(data.context || data.kind !== 'local' ? { contextTokens: Number(data.context) || DEFAULT_CONTEXT } : {}),
             trainsOnData: data.kind !== 'local' && data.optOut ? 'opt-out' : 'unknown',
             capabilities: Object.fromEntries(
               DIMS.map((d) => [d, Number(data[d])]),
@@ -239,8 +248,10 @@ function Custom({ s, update }: ConfigProps) {
         <label>
           Access
           <select name="kind">
-            {['local', 'api', 'free', 'subscription'].map((k) => (
-              <option key={k}>{k}</option>
+            {CUSTOM_KIND.map(([kind, label]) => (
+              <option key={kind} value={kind}>
+                {label}
+              </option>
             ))}
           </select>
         </label>
@@ -254,22 +265,34 @@ function Custom({ s, update }: ConfigProps) {
             ))}
           </select>
         </label>
-        <label>
-          Context tokens
-          <input type="number" name="context" min="1024" max="20000000" required defaultValue="65536" />
-        </label>
-        <label>
-          <input type="checkbox" name="optOut" />
-          This cloud provider offers a training opt-out
-        </label>
-        <p>Confirm opt-outs under Limits. Other cloud policies stay unknown.</p>
-        <p>Rate each capability from 1 to 5.</p>
-        {DIMS.map((d) => (
-          <label key={d}>
-            {d}
-            <input name={d} type="number" min="1" max="5" defaultValue="3" required />
+        <p>
+          Starts with average ratings, a {DEFAULT_CONTEXT / 1024}K context and an unknown data policy, so a cloud model never gets
+          sensitive data.
+        </p>
+        {/* The browser cannot point at an invalid field in a closed section. */}
+        <details onInvalidCapture={(event) => (event.currentTarget.open = true)}>
+          <summary>
+            <ChevronRight />
+            Context, data policy and ratings
+          </summary>
+          <label>
+            Context tokens
+            <input type="number" name="context" min="1024" max="20000000" placeholder={String(DEFAULT_CONTEXT)} />
           </label>
-        ))}
+          <p>Left empty, a local model follows the local context length under Limits.</p>
+          <label>
+            <input type="checkbox" name="optOut" />
+            This cloud provider offers a training opt-out
+          </label>
+          <p>Confirm opt-outs under Limits. Other cloud policies stay unknown.</p>
+          <p>Rate each capability from 1 to 5.</p>
+          {DIMS.map((d) => (
+            <label key={d}>
+              {d}
+              <input name={d} type="number" min="1" max="5" defaultValue="3" required />
+            </label>
+          ))}
+        </details>
         {error && <p role="alert">{error}</p>}
         <button disabled={s.customModels.length >= MAX_CUSTOM_MODELS} className="primary">
           Add model
@@ -379,6 +402,8 @@ function LimitsPanel({ s, update }: ConfigProps) {
     ...ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)),
     ...s.customModels.filter((m) => m.trainsOnData === 'opt-out').map((m) => ({ id: customKey(m.id), label: m.id })),
   ]
+  const customLocal = s.customModels.filter((m) => m.kind === 'local')
+  const hasLocal = customLocal.length > 0 || ACCESSES.some((a) => a.kind === 'local' && s.accessIds.includes(a.id))
   return (
     <section>
       <p>Sluice never uses a route that breaks a limit.</p>
@@ -408,24 +433,31 @@ function LimitsPanel({ s, update }: ConfigProps) {
           ))}
         </select>
       </label>
-      <label>
-        Local context length
-        <select
-          value={s.localContextTokens}
-          onChange={(e) =>
-            update(
-              { localContextTokens: +e.target.value as UserSelection['localContextTokens'] },
-              'Local context updated',
-            )
-          }
-        >
-          {[32, 64, 128, 256].map((n) => (
-            <option key={n} value={n * 1024}>
-              {n}K
-            </option>
-          ))}
-        </select>
-      </label>
+      {hasLocal && (
+        <label>
+          Local context length
+          <select
+            value={s.localContextTokens}
+            onChange={(e) =>
+              update(
+                { localContextTokens: +e.target.value as UserSelection['localContextTokens'] },
+                'Local context updated',
+              )
+            }
+          >
+            {[32, 64, 128, 256].map((n) => (
+              <option key={n} value={n * 1024}>
+                {n}K
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {customLocal.map((m) => m.contextTokens && (
+        <p key={m.id}>
+          {m.id} keeps its own length, {m.contextTokens.toLocaleString('en-US')} tokens.
+        </p>
+      ))}
       {optOuts.length > 0 && (
         <div id="opt-outs" tabIndex={-1}>
           <h4>Sensitive data</h4>
