@@ -172,6 +172,14 @@ describe('7. a custom model with the ID of a catalog route', () => {
     expect(gatewayOf('glm-5.4', ['claude-pro'], { kind: 'local' })).toBeUndefined()
     expect(gatewayOf('acme/model-1', ['claude-pro'])).toBeUndefined()
 
+    // OpenCode sends this ID to Z.ai itself. Elsewhere, it is the name that Vercel uses.
+    const zai = { kind: 'api' as const }
+    expect(gatewayOf('zai/glm-5.4#high', ['vercel-pass'], zai)).toBeUndefined()
+    const inOpenCode = plan({ harness: 'opencode', accessIds: ['vercel-pass'], customModels: [custom({ id: 'zai/glm-5.4', ...zai })] })
+    expect(inOpenCode.reviewCandidates.find((r) => r.accessId === 'custom:zai/glm-5.4')).toMatchObject({ family: 'zai', pool: 'zai-api' })
+    expect(inOpenCode.reviewCandidates.find((r) => r.accessId === 'custom:zai/glm-5.4')!.gateway).toBeUndefined()
+    expect(gatewayOf('zai/glm-5.4', ['vercel-pass'], { kind: 'subscription' })).toBe('vercel')
+
     const pin = `custom:${hy4.id}/custom:${hy4.id}`
     const { instructions, json } = exported({ harness: 'opencode', accessIds: ['opencode-go', 'claude-pro'], customModels: [hy4], pinnedRoutes: { mechanical: pin } })
     expect(instructions.content).toMatch(/OpenCode Free.* depend on OpenCode\. If it is down, skip them all\./)
