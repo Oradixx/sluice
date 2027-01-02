@@ -61,8 +61,9 @@ describe('instructions', () => {
   })
 
   it('stay short, because every session loads them', () => {
-    // 10% above the 3,836 bytes of the default file before these rules, plus the commands of two CLIs.
-    expect(new TextEncoder().encode(buildExportArtifacts(optimize(DEFAULT_SELECTION)).instructions.content).length).toBeLessThanOrEqual(4219 + 260)
+    // 10% above the 3,836 bytes of the default file before these rules, plus the commands of two CLIs
+    // and the line that keeps the shell from running what a brief quotes.
+    expect(new TextEncoder().encode(buildExportArtifacts(optimize(DEFAULT_SELECTION)).instructions.content).length).toBeLessThanOrEqual(4219 + 260 + 80)
   })
 
   it('stay short with a gateway too, and clear only routes that they name', () => {
@@ -80,7 +81,7 @@ describe('instructions', () => {
   it('give the exact command of every command-line agent they use', () => {
     const { instructions: { content }, skill } = artifacts({ harness: 'claude-code', accessIds: ['claude-pro', 'chatgpt-plus', 'opencode-go'] })
     expect(content).toContain('- Codex CLI: `codex exec -m <model>')
-    expect(content).toContain('- OpenCode CLI: `opencode run -m <model>#<effort> "<brief>"` [`--auto`]')
+    expect(content).toContain('- OpenCode CLI: `opencode run -m <model>#<effort> "$(cat <brief>)"` [`--auto`]')
     expect(skill.content).toContain('point out the flags under Commands')
     // Native routes and manual handoffs run no command.
     for (const s of [{ harness: 'claude-code', accessIds: ['claude-max'] }, { harness: 'generic', accessIds: stack }] satisfies Partial<UserSelection>[]) {

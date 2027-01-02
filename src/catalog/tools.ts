@@ -10,7 +10,10 @@ interface Host {
   via: string
   effortOption?: string
   ready: Ready
-  /** One prompt from a shell, without an interface. `<model>`, `<effort>` and `<brief>` stand for the values. */
+  /**
+   * One prompt from a shell, without an interface. `<model>` and `<effort>` stand for the values, and `<brief>`
+   * for a file: the shell would run any `$(…)` or backtick typed between double quotes, but not what `cat` prints.
+   */
   command?: string
   /** What its documentation adds to that command so that it can edit files without asking. */
   unattended?: string
@@ -28,7 +31,7 @@ interface Tool extends Host {
 const TOOLS: Record<ToolId, Tool> = {
   claude: {
     via: 'Claude Code CLI',
-    command: 'claude -p --model <model> --effort <effort> "<brief>"',
+    command: 'claude -p --model <model> --effort <effort> "$(cat <brief>)"',
     unattended: '--permission-mode acceptEdits',
     effortOption: 'effort',
     ready: {
@@ -53,7 +56,7 @@ const TOOLS: Record<ToolId, Tool> = {
   },
   codex: {
     via: 'Codex CLI',
-    command: 'codex exec -m <model> --effort <effort> "<brief>"',
+    command: 'codex exec -m <model> --effort <effort> "$(cat <brief>)"',
     unattended: '--sandbox workspace-write',
     effortOption: 'effort',
     ready: {
@@ -72,7 +75,7 @@ const TOOLS: Record<ToolId, Tool> = {
   },
   antigravity: {
     via: 'Antigravity CLI',
-    command: 'agy --model <model> --effort <effort> -p "<brief>"',
+    command: 'agy --model <model> --effort <effort> -p "$(cat <brief>)"',
     unattended: '--mode accept-edits',
     effortOption: 'effort',
     ready: { plan: 'Antigravity CLI installed and signed in (`agy -p`). Test it once from a subprocess first.' },
@@ -87,13 +90,13 @@ const TOOLS: Record<ToolId, Tool> = {
   // T3 Code exposes Copilot as a single "default" model, so a given model needs the CLI.
   copilot: {
     via: 'Copilot CLI',
-    command: 'copilot --model <model> --reasoning-effort <effort> -p "<brief>"',
+    command: 'copilot --model <model> --reasoning-effort <effort> -p "$(cat <brief>)"',
     unattended: '--allow-all-tools',
     ready: { plan: 'GitHub Copilot CLI installed and signed in (`copilot -p`).' },
   },
   vibe: {
     via: 'Mistral Vibe CLI',
-    command: 'vibe --model <model> --thinking <effort> -p "<brief>"',
+    command: 'vibe --model <model> --thinking <effort> -p "$(cat <brief>)"',
     unattended: '--approval-policy accept-edits',
     ready: { plan: 'Mistral Vibe CLI installed and signed in.' },
     t3: {
@@ -105,31 +108,31 @@ const TOOLS: Record<ToolId, Tool> = {
   },
   grok: {
     via: 'Grok Build CLI',
-    command: 'grok -m <model> --effort <effort> -p "<brief>"',
+    command: 'grok -m <model> --effort <effort> -p "$(cat <brief>)"',
     unattended: '--always-approve',
     ready: { plan: 'Grok Build CLI installed and signed in with this subscription (`grok -p`).' },
   },
   kiro: {
     via: 'Kiro CLI',
-    command: 'kiro-cli chat --no-interactive --model <model> --effort <effort> "<brief>"',
+    command: 'kiro-cli chat --no-interactive --model <model> --effort <effort> "$(cat <brief>)"',
     unattended: '--trust-all-tools',
     ready: { plan: 'Kiro CLI installed and signed in with this plan (`kiro-cli chat --no-interactive`).' },
   },
   commandcode: {
     via: 'Command Code CLI',
-    command: 'cmd -p "<brief>" -m <model> --effort <effort>',
+    command: 'cmd -p "$(cat <brief>)" -m <model> --effort <effort>',
     unattended: '--yolo',
     ready: { plan: 'Command Code CLI installed and signed in with this plan (`cmd -p`, or `cmdc -p` on Windows).' },
   },
   droid: {
     via: 'Droid CLI',
-    command: 'droid exec -m <model> -r <effort> "<brief>"',
+    command: 'droid exec -m <model> -r <effort> "$(cat <brief>)"',
     unattended: '--auto medium',
     ready: { plan: 'Factory Droid CLI installed and signed in with this plan (`droid exec`).' },
   },
   amp: {
     via: 'Amp CLI',
-    command: 'amp --model <model> --effort <effort> -x "<brief>"',
+    command: 'amp --model <model> --effort <effort> -x "$(cat <brief>)"',
     ready: { plan: 'Amp CLI installed and signed in with this plan (`amp -x`).' },
   },
 }
@@ -184,7 +187,7 @@ function throughOpenCode({ reach, kind }: AccessSpec, harness: HarnessId): Dispa
     'external-cli',
     {
       ...host('OpenCode CLI', 'OpenCode installed, with this provider connected (`opencode run`).', 'OpenCode installed and Ollama running with the model pulled.'),
-      command: 'opencode run -m <model>#<effort> "<brief>"',
+      command: 'opencode run -m <model>#<effort> "$(cat <brief>)"',
       unattended: '--auto',
     },
     false,

@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ACCESSES, HARNESSES, accessFilter } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
@@ -81,6 +85,28 @@ describe('8. a plan that pays per use from the start', () => {
     expect(warning(p, 'PAID_PRIMARY')!.roles).toContain('orchestrator')
     expect(buildExportArtifacts(p).instructions.content).toMatch(/- Pay-per-use from the start: .*Orchestrator.* Tell the user before the first use\./)
     expect(warning(plan({ ...s, accessIds: ['openrouter', 'openai-api'] }), 'PAID_PRIMARY')).toBeUndefined()
+  })
+})
+
+describe('9. a brief that contains shell syntax', () => {
+  it('reaches every command-line agent as it was written', () => {
+    const brief = 'Keep `id` and $(echo injected) as they are, "quotes", $HOME and it\'s done.'
+    const file = join(mkdtempSync(join(tmpdir(), 'sluice-')), 'brief.md')
+    writeFileSync(file, brief)
+    const commands = new Set<string>()
+    for (const { id } of ACCESSES) {
+      for (const harness of ['cursor', 'claude-code'] as const) {
+        const { content } = exported({ harness, accessIds: [id, 'claude-pro'] }).instructions
+        if (content.includes('### Commands')) expect(content).toContain('`<brief>` is a temporary file')
+        for (const [, command] of content.matchAll(/^- [\w ]+ CLI: `([^`]+)`/gm)) commands.add(command!)
+      }
+    }
+    expect(commands.size).toBeGreaterThanOrEqual(10)
+    for (const command of commands) {
+      // The shell parses the real command, and prints the arguments instead of starting the agent.
+      const script = command.replace(/^\S+/, "printf '%s\\n'").replace('<model>', 'model').replace('<effort>', 'high').replace('<brief>', file)
+      expect(execFileSync('sh', ['-c', script], { encoding: 'utf8' }).split('\n'), command).toContain(brief)
+    }
   })
 })
 

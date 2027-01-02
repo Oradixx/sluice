@@ -162,7 +162,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return [
       '### Commands',
       '',
-      `Run these from a shell${noEffort ? ', without the effort where it says default' : ''}. For work that edits files, add the flag in brackets.`,
+      `Run these from a shell${noEffort ? ', without the effort where it says default' : ''}. \`<brief>\` is a temporary file: typed inline, any \`$(…)\` or backtick in the brief would run. For work that edits files, add the flag in brackets.`,
       '',
       ...[...rules].map(([via, { command, unattended }]) => `- ${via}: \`${command}\`${unattended ? ` [\`${unattended}\`]` : ''}`),
       '',
