@@ -36,7 +36,7 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
     plan: o.label.slice(0, -tier.length).trim() || o.label,
     tier,
     ...(o.common ? { common: true } : {}),
-    ...(group.gateway ? { gateway: true } : {}),
+    ...(group.gateway ? { gateway: group.id } : {}),
     kind: o.kind,
     reach: o.reach,
     price: o.price,

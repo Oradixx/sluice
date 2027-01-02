@@ -73,6 +73,7 @@ export function buildContext(input: UserSelection): EngineContext {
         nativeId: entry.nativeId,
         family: models.get(entry.modelId)!.family,
         pool: poolOf(access, entry.modelId),
+        ...(access.gateway ? { gateway: access.gateway } : {}),
         dispatch: dispatchRule(selection.harness, access.id).dispatch,
       })),
     )
@@ -107,9 +108,3 @@ export const contextTokensOf = (route: Route, ctx: EngineContext): number =>
   modelOf(route, ctx).contextTokens ?? ctx.selection.localContextTokens
 
 export const isPaidPerUse = (route: Route, ctx: EngineContext): boolean => accessOf(route, ctx).kind === 'api'
-
-/** The reseller behind a route, when it can fail for all its models at once. */
-export function gatewayOf({ accessId }: Route): string | undefined {
-  const access = ACCESS_BY_ID.get(accessId)
-  return access?.gateway ? access.providerId : undefined
-}
