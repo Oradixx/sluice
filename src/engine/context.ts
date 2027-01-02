@@ -2,13 +2,13 @@ import {
   ACCESSES,
   ACCESS_BY_ID,
   AUTHOR_ROLE_IDS,
-  GOAL_BY_ID,
   MAX_CUSTOM_MODELS,
   MODELS,
   customAccess,
   customKey,
   customModel,
   dispatchRule,
+  goalProfile,
   isSafeModelId,
   poolOf,
 } from '../catalog/index.ts'
@@ -77,7 +77,7 @@ export function buildContext(input: UserSelection): EngineContext {
       })),
     )
     .sort((a, b) => compareIds(a.id, b.id))
-  const goal = GOAL_BY_ID[selection.goal]
+  const goal = goalProfile(selection.goal, selection.budget)
   const capacity = new Map<string, number>()
   for (const a of accesses) {
     for (const pool of [a.pool, ...(a.separateQuotas ?? []).map((q) => q.pool)]) if (!capacity.has(pool)) capacity.set(pool, a.capacity ?? Infinity)

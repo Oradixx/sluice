@@ -21,12 +21,16 @@ import {
 import { DISPATCH_LABEL } from './engine'
 import { directEdge } from './hydraulic/geometry'
 import { useFocusTrap } from './useFocusTrap'
-import type { CustomModelSpec, Provider, UserSelection } from './types'
+import type { BudgetMode, CustomModelSpec, Provider, UserSelection } from './types'
 
 export type ConfigProps = { s: UserSelection; update: (patch: Partial<UserSelection>, label: string) => void }
 export type PanelId = 'preset' | 'goal' | 'harness' | 'stack' | 'limits'
 
-const BUDGET = { 'free-only': 'Free only', balanced: 'Balanced', performance: 'Performance' }
+const BUDGET: Record<BudgetMode, [label: string, effect: string]> = {
+  'free-only': ['Free only', 'Never pays per use. Lighter models and a lower effort make your quotas last.'],
+  balanced: ['Balanced', 'Light work goes to cheaper models. Any pay-per-use backup asks you first.'],
+  performance: ['Performance', 'The strongest models, even for light work. Any pay-per-use backup asks you first.'],
+}
 
 /** The settings behind the plan, one chip each. A chip opens its panel. */
 export function ConfigureChips({ s, panel, open }: { s: UserSelection; panel?: PanelId; open: (panel?: PanelId) => void }) {
@@ -36,7 +40,7 @@ export function ConfigureChips({ s, panel, open }: { s: UserSelection; panel?: P
     ['goal', 'Goal', GOAL_BY_ID[s.goal].label],
     ['harness', 'Runs in', HARNESS_BY_ID[s.harness].label],
     ['stack', 'Stack', `${count} access${count === 1 ? '' : 'es'}`],
-    ['limits', 'Limits', `${BUDGET[s.budget]} budget`],
+    ['limits', 'Limits', `${BUDGET[s.budget][0]} budget`],
   ]
   return (
     <div className="chipRail" role="group" aria-label="Plan settings">
@@ -167,7 +171,6 @@ function Picks({ label, name, options, value, pick }: { label: string; name: str
 }
 
 function GoalPanel({ s, update }: ConfigProps) {
-  const { suggested } = GOAL_BY_ID[s.goal]
   return (
     <section>
       <Picks
@@ -177,11 +180,6 @@ function GoalPanel({ s, update }: ConfigProps) {
         value={s.goal}
         pick={(o) => update({ goal: o.id as UserSelection['goal'] }, o.label)}
       />
-      {suggested && suggested.budget !== s.budget && (
-        <button className="soft" onClick={() => update(suggested, 'Budget updated')}>
-          Also set the budget to {BUDGET[suggested.budget]}
-        </button>
-      )}
     </section>
   )
 }
@@ -387,14 +385,18 @@ function LimitsPanel({ s, update }: ConfigProps) {
       <label>
         Budget
         <select
+          aria-describedby="budget-effect"
           value={s.budget}
-          onChange={(e) => update({ budget: e.target.value as UserSelection['budget'] }, 'Budget updated')}
+          onChange={(e) => update({ budget: e.target.value as BudgetMode }, 'Budget updated')}
         >
-          <option value="free-only">Free only</option>
-          <option value="balanced">Balanced</option>
-          <option value="performance">Performance</option>
+          {Object.entries(BUDGET).map(([id, [label]]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
+      <p id="budget-effect">{BUDGET[s.budget][1]}</p>
       <label>
         Max concurrent agents
         <select

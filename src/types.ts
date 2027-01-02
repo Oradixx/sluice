@@ -25,7 +25,7 @@ export type AuthorRoleId =
   | 'writing'
   | 'mechanical'
 export type RoleId = AuthorRoleId | 'review'
-export type GoalId = 'all-round' | 'coding' | 'design' | 'research' | 'writing' | 'budget'
+export type GoalId = 'all-round' | 'coding' | 'research' | 'writing'
 export type BudgetMode = 'free-only' | 'balanced' | 'performance'
 /** How the harness can reach a route. */
 export type Dispatch = 'native' | 'external-cli' | 'manual'
@@ -181,8 +181,6 @@ export interface GoalProfile {
   /** 1–5; 0 disables the role. */
   roleImportance: Record<RoleId, number>
   effortShift: Partial<Record<RoleId, -1 | 0 | 1>>
-  /** A constraint worth offering with this goal. The engine never applies it. */
-  suggested?: { budget: BudgetMode }
 }
 
 export interface OrchestrationRole {

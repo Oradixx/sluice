@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule } from '../src/catalog/index.ts'
+import { ACCESSES, AUTHOR_ROLE_IDS, GOALS, HARNESSES, HARNESS_BY_ID, MODELS, MODEL_BY_ID, PROVIDERS, ROLES, ROLE_BY_ID, dispatchRule, goalProfile } from '../src/catalog/index.ts'
 import { explainEffect, explainExclusion, explainReason, explainTradeOff, optimize, protectedReviewers } from '../src/engine/index.ts'
 import { SAMPLE_TASKS, simulate } from '../src/simulator/index.ts'
 import { clampEffort } from '../src/engine/effort.ts'
@@ -12,7 +12,7 @@ import { contextOf, custom, flatRatings, mayTrain, seeded, select, violatesPolic
 const BUDGET: BudgetMode[] = ['free-only', 'balanced', 'performance']
 const ACCESS_IDS = ACCESSES.map((a) => a.id)
 const ALL_ROUTE_IDS = ACCESSES.flatMap((a) => a.models.map((m) => `${a.id}/${m.modelId}`))
-const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, s.goal)
+const fit = (r: Route, role: AuthorRoleId | 'review', s: UserSelection) => fitOf(MODEL_BY_ID.get(r.modelId)!, role, goalProfile(s.goal, s.budget))
 const unique = <T>(items: T[]) => [...new Set(items)]
 
 /** A pay-per-use backup is only right when no plan already in use still has another quota to offer. */
@@ -123,7 +123,7 @@ describe('catalog', () => {
   it('holds the contracted entries', () => {
     expect(MODELS).toHaveLength(42)
     expect(ACCESSES).toHaveLength(112)
-    expect(GOALS).toHaveLength(6)
+    expect(GOALS).toHaveLength(4)
     expect(ROLES).toHaveLength(9)
     expect(HARNESSES).toHaveLength(6)
   })
@@ -138,7 +138,7 @@ describe('catalog', () => {
     for (const role of ROLES) {
       expect(role.minContext).toBeLessThanOrEqual(64_000)
       expect(Object.values(role.weights).reduce((a, b) => a + b, 0)).toBe(100)
-      for (const goal of GOALS) expect(Object.values(roleWeights(role.id, goal.id)).reduce((a, b) => a + b, 0)).toBe(100)
+      for (const goal of GOALS) for (const budget of BUDGET) expect(Object.values(roleWeights(role.id, goalProfile(goal.id, budget))).reduce((a, b) => a + b, 0)).toBe(100)
     }
   })
 

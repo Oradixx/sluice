@@ -91,7 +91,7 @@ describe('local storage', () => {
     expect(initialSelection('', store)).toEqual({ selection: DEFAULT_SELECTION, source: 'example' })
     saveSelection(select({ goal: 'writing' }), store)
     expect(initialSelection('#s=1.broken', store)).toMatchObject({ source: 'saved', selection: { goal: 'writing' } })
-    expect(initialSelection(encodeSelection(select({ goal: 'design' })), store)).toMatchObject({ source: 'link', selection: { goal: 'design' } })
+    expect(initialSelection(encodeSelection(select({ goal: 'coding' })), store)).toMatchObject({ source: 'link', selection: { goal: 'coding' } })
   })
 })
 
@@ -157,6 +157,25 @@ describe('the other settings of older versions', () => {
     expect(new Set(plan.protectedLane.map((r) => r.accessId))).toEqual(new Set(['claude-max']))
     // Claude may now review its own sensitive work. ChatGPT still never sees it.
     expect(protectedReviewers(plan, 'anthropic').map((r) => r.accessId)).toEqual(['claude-max', 'claude-max'])
+  })
+
+  it.each(['budget', 'design'])('the %s goal becomes All-around and keeps its budget, accesses and opt-outs', (goal) => {
+    for (const budget of ['free-only', 'balanced', 'performance']) {
+      const s = open({ goal, budget })
+      expect(s).toEqual(select({ accessIds: ['claude-max', 'openai-api', 'local-qwen4'], budget: budget as UserSelection['budget'] }))
+      const routes = optimize(s).assignments.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)])
+      if (budget === 'free-only') expect(routes.filter((r) => r.accessId === 'openai-api')).toEqual([])
+    }
+    expect(parseSelection(old({ goal, trainingOptOutIds: ['claude-max'] }))!.trainingOptOutIds).toEqual(['claude-max'])
+  })
+
+  it('a free-only plan with the budget goal keeps the same team', () => {
+    // What that plan gave before its effect moved to the budget.
+    const plan = optimize(open({ goal: 'budget', budget: 'free-only', accessIds: ['antigravity-free', 'opencode-free', 'local-muse-glimmer'], harness: 'antigravity' }))
+    expect(Object.fromEntries(plan.assignments.map((a) => [a.role, `${a.primary.modelId} @ ${a.effort}`]))).toEqual({
+      orchestrator: 'gemini-helium @ low', research: 'gemini-helium @ low', coding: 'gemini-helium @ low', complex: 'gemini-helium @ high',
+      design: 'gemini-helium @ medium', architecture: 'gemini-helium @ high', writing: 'gemini-helium @ low', mechanical: 'deepseek-flash @ low',
+    })
   })
 })
 

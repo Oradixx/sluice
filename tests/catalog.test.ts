@@ -147,7 +147,8 @@ describe('links and plans of older versions', () => {
   })
 
   it.each(LINKS)('open the same, without the settings that are gone: %s', (_name, link, json) => {
-    const { requireIndependentReview: _review, allowPaidFallback: _paid, ...now } = JSON.parse(json)
+    const { requireIndependentReview: _review, allowPaidFallback: _paid, goal, ...kept } = JSON.parse(json)
+    const now = { ...kept, goal: goal === 'budget' ? 'all-round' : goal }
     expect(decodeSelection(link)).toEqual(now)
     expect(parseSelection(JSON.parse(json))).toEqual(now)
     expect(decodeSelection(encodeSelection(now))).toEqual(now)

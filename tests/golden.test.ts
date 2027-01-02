@@ -327,7 +327,7 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
 
   it('applies to sensitive work in the simulator', () => {
     const p = plan({
-      harness: 'generic', goal: 'budget', budget: 'performance',
+      harness: 'generic', budget: 'performance',
       accessIds: ['google-ai-pro', 'chatgpt-plus', 'copilot-pro', 'anthropic-api'], trainingOptOutIds: ['google-ai-pro'],
       pinnedRoutes: { research: 'google-ai-pro/gemini-4-neon' },
     })

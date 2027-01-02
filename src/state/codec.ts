@@ -5,13 +5,14 @@ import {
   DEFAULT_SELECTION,
   FAMILY_IDS,
   GOALS,
+  GOAL_BY_ID,
   HARNESSES,
   HARNESS_BY_ID,
   MAX_CUSTOM_MODELS,
   customKey,
 } from '../catalog/index.ts'
 import { normalizeSelection } from '../engine/index.ts'
-import type { AccessKind, TrainingPolicy, UserSelection } from '../types.ts'
+import type { AccessKind, GoalId, TrainingPolicy, UserSelection } from '../types.ts'
 
 const HASH_KEY = 's'
 const FORMAT = '1'
@@ -36,6 +37,8 @@ const routeId = z.string().check(z.regex(/^[A-Za-z0-9._:/#-]{1,200}$/))
 const rating = z.literal([1, 2, 3, 4, 5])
 const price = z.number().check(z.gte(0), z.lte(10_000))
 
+const OLD_GOALS = ['privacy', 'budget', 'design'] as const
+
 const customModel = z.strictObject({
   id,
   family: z.enum(FAMILY_IDS),
@@ -54,7 +57,7 @@ const customModel = z.strictObject({
  */
 const selectionSchema = z.strictObject({
   v: z.literal(1),
-  goal: z.enum([...ids(GOALS), 'privacy']),
+  goal: z.enum([...ids(GOALS), ...OLD_GOALS]),
   accessIds: z.array(id).check(z.maxLength(MAX_ACCESSES)),
   trainingOptOutIds: z.array(accessId).check(z.maxLength(MAX_ACCESSES)),
   customModels: z.array(customModel).check(z.maxLength(MAX_CUSTOM_MODELS)),
@@ -77,6 +80,7 @@ export function parseSelection(data: unknown): UserSelection | null {
 /**
  * Drops the settings of older versions. None of them may allow a cost, an access or a data
  * use that the old plan refused:
+ * - A goal that is gone becomes All-around and keeps its budget.
  * - Without "Allow paid API fallback", every paid backup asks first.
  * - Without "Require independent review", a family may review its own work, with a warning.
  * - The privacy setting kept some accesses out of the plan. They go with it, or the plan would
@@ -87,7 +91,7 @@ function withoutOldSettings({
   privacy = 'standard', goal, requireIndependentReview: _review, allowPaidFallback: _paid, ...rest
 }: z.infer<typeof selectionSchema>): UserSelection {
   // Cast: zod types optional keys as `T | undefined`, which is the same shape here.
-  const s = { ...rest, goal: goal === 'privacy' ? 'all-round' : goal } as UserSelection
+  const s = { ...rest, goal: goal in GOAL_BY_ID ? (goal as GoalId) : 'all-round' } as UserSelection
   if (privacy === 'standard') return s
   const allowed = (id: string, a?: { kind: AccessKind; trainsOnData: TrainingPolicy }) =>
     a?.kind === 'local' ||

@@ -400,7 +400,7 @@ describe('finite pool search matches exhaustive enumeration', () => {
       accessIds: ['copilot-pro-plus'], budget: 'performance', harness: 'opencode',
       pinnedRoutes: { orchestrator: fable, coding: fable, complex: fable, architecture: fable },
     }),
-    select({ accessIds: ['claude-pro'], goal: 'design', budget: 'performance' }),
+    select({ accessIds: ['claude-pro'], goal: 'writing', budget: 'performance' }),
   ])('$accessIds', (selection) => {
     const ctx = buildContext(selection)
     const capacity = ctx.accesses.get(selection.accessIds[0]!)!.capacity!

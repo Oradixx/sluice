@@ -1,6 +1,6 @@
-import { DIMS, GOAL_BY_ID, ROLE_BY_ID, blendedPrice } from '../catalog/index.ts'
+import { DIMS, ROLE_BY_ID, blendedPrice } from '../catalog/index.ts'
 import { customKey } from '../catalog/custom.ts'
-import type { BudgetMode, Confidence, Dim, Effort, GoalId, ModelSpec, Rating, RoleId, Route } from '../types.ts'
+import type { BudgetMode, Confidence, Dim, Effort, GoalProfile, ModelSpec, Rating, RoleId, Route } from '../types.ts'
 import { type EngineContext, accessOf, compareIds, entryOf, modelOf } from './context.ts'
 import { EFFORT_ORDER, effortFor } from './effort.ts'
 
@@ -22,15 +22,16 @@ function perPlan(measure: Measure): Measure {
   }
 }
 
-const weightCache = new Map<string, Record<Dim, number>>()
+const weightCache = new WeakMap<GoalProfile, Map<RoleId, Record<Dim, number>>>()
 
 /** Role weights after the goal multipliers, renormalized to exactly 100 (largest remainder). */
-export function roleWeights(role: RoleId, goalId: GoalId): Record<Dim, number> {
-  const key = `${goalId}/${role}`
-  const cached = weightCache.get(key)
+export function roleWeights(role: RoleId, goal: GoalProfile): Record<Dim, number> {
+  let weights = weightCache.get(goal)
+  if (!weights) weightCache.set(goal, (weights = new Map()))
+  const cached = weights.get(role)
   if (cached) return cached
 
-  const { dimensionMultiplier } = GOAL_BY_ID[goalId]
+  const { dimensionMultiplier } = goal
   const raw = DIMS.map((dim) => ROLE_BY_ID[role].weights[dim] * (dimensionMultiplier[dim] ?? 1))
   const total = raw.reduce((sum, w) => sum + w, 0)
   const exact = raw.map((w) => (w * 100) / total)
@@ -42,12 +43,12 @@ export function roleWeights(role: RoleId, goalId: GoalId): Record<Dim, number> {
     floors[i]! += 1
   }
   const result = Object.fromEntries(DIMS.map((dim, i) => [dim, floors[i]!])) as Record<Dim, number>
-  weightCache.set(key, result)
+  weights.set(role, result)
   return result
 }
 
-export function fitOf(model: ModelSpec, role: RoleId, goalId: GoalId): Points {
-  const weights = roleWeights(role, goalId)
+export function fitOf(model: ModelSpec, role: RoleId, goal: GoalProfile): Points {
+  const weights = roleWeights(role, goal)
   return DIMS.reduce((sum, dim) => sum + weights[dim] * model.capabilities[dim] * 20, 0)
 }
 
@@ -88,7 +89,7 @@ export function enoughFor(role: RoleId, ctx: EngineContext): Rating {
 function usefulFit(route: Route, role: RoleId, ctx: EngineContext): Points {
   const enough = enoughFor(role, ctx)
   if (enough === 5) return routeFit(route, role, ctx)
-  const weights = roleWeights(role, ctx.goal.id)
+  const weights = roleWeights(role, ctx.goal)
   const { capabilities } = modelOf(route, ctx)
   const useful = (dim: Dim) => (dim === 'speed' ? capabilities[dim] : enough - 2 * Math.max(0, enough - capabilities[dim]))
   return DIMS.reduce((sum, dim) => sum + weights[dim] * useful(dim) * 20, 0)
@@ -143,7 +144,7 @@ const BUDGET_FACTOR: Record<BudgetMode, number> = { 'free-only': 0, balanced: 10
 export const costOf = (route: Route, ctx: EngineContext): Points =>
   Math.round((entryOf(route, ctx).costPenalty * BUDGET_FACTOR[ctx.selection.budget]) / 100)
 
-export const routeFit = perPlan((route, role, ctx): Points => fitOf(modelOf(route, ctx), role, ctx.goal.id))
+export const routeFit = perPlan((route, role, ctx): Points => fitOf(modelOf(route, ctx), role, ctx.goal))
 
 /** What the model is worth for this role, before the price of the access. */
 export const modelValue = (route: Route, role: RoleId, ctx: EngineContext): Points =>
@@ -190,7 +191,7 @@ export const byUtility = (role: RoleId, ctx: EngineContext) => (a: Route, b: Rou
 
 /** The dimension that contributes most to this model's fit. */
 export function leadingDimension(route: Route, role: RoleId, ctx: EngineContext): { dimension: Dim; rating: Rating } {
-  const weights = roleWeights(role, ctx.goal.id)
+  const weights = roleWeights(role, ctx.goal)
   const { capabilities } = modelOf(route, ctx)
   const dimension = DIMS.reduce((best, dim) =>
     weights[dim] * capabilities[dim] > weights[best] * capabilities[best] ? dim : best,

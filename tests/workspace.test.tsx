@@ -34,7 +34,7 @@ test('first visit builds one undoable setup from the goal, harness and filtered 
   const build = start.getByRole('button', { name: 'Build orchestration' }) as HTMLButtonElement
   expect(build.disabled).toBe(true)
   const goals = within(start.getByRole('radiogroup', { name: 'What matters most?' }))
-  expect(goals.getAllByRole('radio')).toHaveLength(6)
+  expect(goals.getAllByRole('radio')).toHaveLength(4)
   expect(goals.getByRole('radio', { name: 'Writing & Content', description: /Clear prose/ })).toBeTruthy()
   fireEvent.click(goals.getByRole('radio', { name: /^Coding/ }))
   const harnesses = within(start.getByRole('radiogroup', { name: 'Where will it run?' }))
@@ -228,15 +228,18 @@ test('a typical setup is no longer selected once the user changes any part of it
   expect(local().getAttribute('aria-pressed')).toBe('false')
 })
 
-test('the budget goal offers its budget, and undo restores the previous one', () => {
+test('each budget says what it does, and undo restores the previous one', () => {
   renderExample()
-  openPanel('goal')
-  fireEvent.click(screen.getByRole('radio', { name: 'Budget / Free-first' }))
-  fireEvent.click(screen.getByText('Also set the budget to Free only'))
+  openPanel('limits')
+  const budget = () => screen.getByRole('combobox', { name: 'Budget' })
+  expect(budget().getAttribute('aria-describedby')).toBe('budget-effect')
+  expect(screen.getByText(/Light work goes to cheaper models/)).toBeTruthy()
+  fireEvent.change(budget(), { target: { value: 'free-only' } })
   expect(loadSelection()?.budget).toBe('free-only')
-  expect(screen.queryByText(/Also set the budget/)).toBeNull()
+  expect(screen.getByText(/Never pays per use\. Lighter models and a lower effort/)).toBeTruthy()
   fireEvent.click(screen.getByLabelText('Undo'))
-  expect(loadSelection()?.budget).toBe(DEFAULT_SELECTION.budget)
+  openPanel('limits')
+  expect((budget() as HTMLSelectElement).value).toBe(DEFAULT_SELECTION.budget)
 })
 
 test('pinning a research alternative survives reload and can be undone in the inspector', () => {
