@@ -166,19 +166,19 @@ function throughOpenCode({ reach, kind }: AccessSpec, harness: HarnessId): Dispa
   const { opencode } = reach
   if (!opencode) return undefined
   const ids = { modelPrefix: `${opencode.provider}/`, ...(opencode.aliases ? { modelAliases: opencode.aliases } : {}) }
-  const host = (via: string, connected: string, local: string): Host => ({
+  /** A plan that needs a key of its own says so in every harness: another key could bill or reach something else. */
+  const host = (via: string, installed: string, connected: string, local: string): Host => ({
     via,
     effortOption: 'variant',
-    ready: { plan: kind === 'local' ? local : connected },
+    ready: { plan: kind === 'local' ? local : opencode.connect ? `${installed} ${opencode.connect}`.trim() : connected },
   })
   if (harness === 'opencode') {
-    const connected = opencode.connect ?? 'Provider connected in OpenCode (`/connect`).'
-    return rule('native', host(opencode.via ?? 'OpenCode', connected, 'Ollama running with the model pulled.'), false, ids)
+    return rule('native', host(opencode.via ?? 'OpenCode', '', 'Provider connected in OpenCode (`/connect`).', 'Ollama running with the model pulled.'), false, ids)
   }
   if (harness === 't3-code') {
     return rule(
       'native',
-      host('T3 Code · OpenCode', 'OpenCode enabled in T3 Code, with this provider connected.', 'OpenCode enabled in T3 Code, and Ollama running with the model pulled.'),
+      host('T3 Code · OpenCode', 'OpenCode enabled in T3 Code.', 'OpenCode enabled in T3 Code, with this provider connected.', 'OpenCode enabled in T3 Code, and Ollama running with the model pulled.'),
       false,
       { instance: 'opencode', ...ids },
     )
@@ -186,7 +186,7 @@ function throughOpenCode({ reach, kind }: AccessSpec, harness: HarnessId): Dispa
   return rule(
     'external-cli',
     {
-      ...host('OpenCode CLI', 'OpenCode installed, with this provider connected (`opencode run`).', 'OpenCode installed and Ollama running with the model pulled.'),
+      ...host('OpenCode CLI', 'OpenCode installed (`opencode run`).', 'OpenCode installed, with this provider connected (`opencode run`).', 'OpenCode installed and Ollama running with the model pulled.'),
       command: 'opencode run -m <model>#<effort> "$(cat <brief>)"',
       unattended: '--auto',
     },

@@ -197,6 +197,22 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
       remedy: 'Pin another route to avoid this cost, or set the budget to Free only.',
     })
   }
+  const inPlan = [...own.flatMap((a) => [a.primary, ...a.fallbacks.map((f) => f.route)]), ...review.flatMap((r) => r.reviewers)]
+  for (const id of unique(inPlan.filter((r) => entryOf(r, ctx).condition).map((r) => r.id))) {
+    const route = inPlan.find((r) => r.id === id)!
+    const uses = (r: Route) => r.id === id
+    add({
+      code: 'MODEL_CONDITION',
+      severity: 'warning',
+      roles: [
+        ...own.filter((a) => uses(a.primary) || a.fallbacks.some((f) => uses(f.route))).map((a) => a.role),
+        ...(review.some((r) => r.reviewers.some(uses)) ? ['review' as const] : []),
+      ],
+      routeIds: [id],
+      message: `${routeLabel(route)} may not answer. ${entryOf(route, ctx).condition}`,
+      remedy: 'Check that setting before you deploy. If you would rather not change it, pin another model.',
+    })
+  }
   for (const { tool, accessIds, excluded, separable } of sharedSignIns({ assignments, review, protectedLane, selection })) {
     const uses = (r: Route) => accessIds.includes(r.accessId)
     // One sign-in can still run the plan while the others only wait as backups.

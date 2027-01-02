@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react'
 import {
   FAMILIES,
@@ -16,6 +16,7 @@ import {
   dispatchRule,
   isSafeModelId,
   MAX_CUSTOM_MODELS,
+  OPT_OUT,
   DIMS,
 } from './catalog'
 import { DISPATCH_LABEL } from './engine'
@@ -379,7 +380,7 @@ function LimitsPanel({ s, update }: ConfigProps) {
   /** Selected accesses whose provider offers a training opt-out. */
   const optOuts = [
     ...ACCESSES.filter((a) => a.trainsOnData === 'opt-out' && s.accessIds.includes(a.id)),
-    ...s.customModels.filter((m) => m.trainsOnData === 'opt-out').map((m) => ({ id: customKey(m.id), label: m.id })),
+    ...s.customModels.filter((m) => m.trainsOnData === 'opt-out').map((m) => ({ id: customKey(m.id), label: m.id, trainingNote: OPT_OUT })),
   ]
   return (
     <section>
@@ -442,14 +443,18 @@ function LimitsPanel({ s, update }: ConfigProps) {
             provider's settings first, then confirm it here.
           </p>
           {optOuts.map((a) => (
-            <label key={a.id}>
-              <input
-                type="checkbox"
-                checked={s.trainingOptOutIds.includes(a.id)}
-                onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
-              />
-              I opted out of training for {a.label}
-            </label>
+            <Fragment key={a.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  aria-describedby={a.trainingNote !== OPT_OUT ? `note-${a.id}` : undefined}
+                  checked={s.trainingOptOutIds.includes(a.id)}
+                  onChange={() => toggleId({ s, update }, 'trainingOptOutIds', a.id, 'opt-out confirmation')}
+                />
+                I opted out of training for {a.label}
+              </label>
+              {a.trainingNote !== OPT_OUT && <small id={`note-${a.id}`}>{a.trainingNote}</small>}
+            </Fragment>
           ))}
         </div>
       )}

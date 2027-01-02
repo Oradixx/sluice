@@ -46,11 +46,13 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
     ...(o.separateQuotas ? { separateQuotas: o.separateQuotas } : {}),
     trainsOnData: o.training,
     trainingNote: o.trainingNote,
+    ...(o.overflow ? { overflow: o.overflow } : {}),
     models: o.models.map((id) => {
       const entry = accessEntry(id, MODEL_BY_ID.get(id)?.pricing ?? null, o.kind, o.nativeIds?.[id])
       const factor = o.separateQuotas?.find((q) => q.modelIds.includes(id))?.drainFactor ?? 1
       const rate = o.rates?.[id]
       const note = o.modelNotes?.[id]
+      const condition = o.modelConditions?.[id]
       return {
         ...entry,
         // A generous limit is still a limit: only a local model drains nothing.
@@ -58,6 +60,7 @@ function access(group: OfferGroup, o: Offer): AccessSpec {
         ...(rate ? { quotaRate: rate } : {}),
         ...(o.kind === 'local' || o.fixedEffort?.includes(id) ? { fixedEffort: true } : {}),
         ...(note ? { trainingNote: note } : {}),
+        ...(condition ? { condition } : {}),
       }
     }),
     ...(o.notes ? { notes: o.notes } : {}),

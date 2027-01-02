@@ -3,19 +3,95 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, ACCESS_BY_ID, HARNESSES, accessFilter } from '../src/catalog/index.ts'
+import { ACCESSES, ACCESS_BY_ID, HARNESSES, MODEL_BY_ID, accessFilter } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { simulate } from '../src/simulator/index.ts'
-import type { AuthorRoleId, OrchestrationPlan, UserSelection } from '../src/types.ts'
+import type { AuthorRoleId, Effort, OrchestrationPlan, UserSelection } from '../src/types.ts'
 import { custom, select } from './helpers.ts'
 
 /** One block per finding of the external review of 9a097bc (January 2027). */
 
 const plan = (s: Partial<UserSelection>) => optimize(select(s))
 const exported = (s: Partial<UserSelection>) => buildExportArtifacts(plan(s))
+const reference = (s: Partial<UserSelection>) => exported(s).files.find((f) => f.path.endsWith('harness.md'))!.content
 const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
 const warning = (p: OrchestrationPlan, code: string) => p.diagnostics.warnings.find((w) => w.code === code)
+const WITH_SHELL = HARNESSES.filter((h) => h.hasShell).map((h) => h.id)
+
+describe('1. Vercel Token Pass, whose standard keys move to paid credits', () => {
+  it.each(WITH_SHELL)('asks for a restricted key in %s', (harness) => {
+    const text = reference({ harness, accessIds: ['vercel-pass', 'claude-pro'] })
+    expect(text).toMatch(/\| Vercel Token Pass \|.*"Restrict to Token Pass only"/)
+    expect(text).toMatch(/- Vercel Token Pass: A standard key moves to paid credits/)
+  })
+
+  it('is cleared for sensitive data only once the user confirms', () => {
+    for (const id of ['vercel-pass', 'vercel-pass-plus']) {
+      const s = { harness: 'opencode' as const, accessIds: [id] }
+      expect(plan(s).protectedLane).toEqual([])
+      expect(plan({ ...s, trainingOptOutIds: [id] }).protectedLane.length).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('2. Command Code, which only refuses to keep data in a session that sets CMD_ZDR', () => {
+  it('is never cleared for sensitive data, because the exported command does not set it', () => {
+    for (const { id } of ACCESSES.filter((a) => a.providerId === 'commandcode')) {
+      const s = { accessIds: [id], trainingOptOutIds: [id] }
+      expect(plan(s).protectedLane, id).toEqual([])
+      expect(exported(s).instructions.content).toContain('No route is cleared for it. Stop and ask the user.')
+    }
+  })
+})
+
+describe('3. Command Code Go, whose terms forbid scripts and other agents', () => {
+  it('is not in the catalog', () => {
+    expect(ACCESSES.filter((a) => a.providerId === 'commandcode').map((a) => a.id)).toEqual(['command-goat', 'command-pro', 'command-max-10x', 'command-max-20x'])
+  })
+})
+
+describe('4. a plan that can spend money once it runs out', () => {
+  const MAY_SPEND = [
+    'opencode-go', 'opencode-go-plus', 'command-goat', 'command-pro', 'kimi-plus', 'minimax-go', 'x-premium', 'subq-scout', 'vercel-pass', 'devpass-lite',
+    'ollama-pro', 'kilo-starter', 'synthetic-standard', 'neuralwatt-basic', 'kimchi-coder', 'nanogpt-pro', 'kiro-pro', 'droid-pro', 'amp-megawatt',
+  ]
+
+  it.each(MAY_SPEND)('%s: the setup says so, and where to check it', (id) => {
+    const s = { accessIds: [id, 'claude-pro'], pinnedRoutes: { coding: `${id}/${ACCESS_BY_ID.get(id)!.models[0]!.modelId}` } }
+    const { label, overflow } = ACCESS_BY_ID.get(id)!
+    expect(overflow).toMatch(/Check /)
+    expect(reference(s)).toContain(`- ${label}: ${overflow}`)
+    expect(exported(s).skill.content).toContain('5. Show the user each line under "Check in your accounts" in `references/harness.md`')
+  })
+
+  it('leaves that step out for a plan that stops, or waits', () => {
+    for (const id of ['nexus-pro', 'glm-coding-pro', 'step-pro']) {
+      const s = { harness: 'opencode' as const, accessIds: [id] }
+      expect(exported(s).skill.content).not.toContain('Check in your accounts')
+      expect(reference(s)).not.toContain('Check in your accounts')
+    }
+  })
+})
+
+describe('5. DeepSeek on OpenCode Go, which needs a region that is off by default', () => {
+  it('is announced in the plan and in the setup, without advice to open the region', () => {
+    for (const id of ['opencode-go', 'opencode-go-plus']) {
+      const s = { harness: 'opencode' as const, accessIds: [id] }
+      const p = plan(s)
+      const w = warning(p, 'MODEL_CONDITION')!
+      expect(w.severity).toBe('warning')
+      for (const a of p.assignments) if (a.primary.modelId === 'deepseek-flash') expect(w.roles).toContain(a.role)
+      expect(w.message).toContain('"Global" region')
+      expect(w.remedy).toContain('pin another model')
+      expect(reference(s)).toMatch(/- DeepSeek V4\.1 Flash via OpenCode Go( Plus)?: .*"Global" region/)
+      expect(JSON.parse(exported(s).json.content).warnings).toContainEqual(expect.objectContaining({ code: 'MODEL_CONDITION' }))
+    }
+    expect(warning(plan({ harness: 'opencode', accessIds: ['opencode-go'] }), 'MODEL_CONDITION')!.roles).toContain('orchestrator')
+    // The same model elsewhere has no such condition.
+    expect(warning(plan({ harness: 'opencode', accessIds: ['deepseek-api'] }), 'MODEL_CONDITION')).toBeUndefined()
+  })
+})
 
 describe('6. the routes cleared for sensitive data', () => {
   const STACKS: Partial<UserSelection>[] = [
@@ -107,6 +183,35 @@ describe('9. a brief that contains shell syntax', () => {
       const script = command.replace(/^\S+/, "printf '%s\\n'").replace('<model>', 'model').replace('<effort>', 'high').replace('<brief>', file)
       expect(execFileSync('sh', ['-c', script], { encoding: 'utf8' }).split('\n'), command).toContain(brief)
     }
+  })
+})
+
+describe('10. the effort levels that Droid accepts', () => {
+  /** https://docs.factory.com/models, read on 2027-01-02. Levels that Sluice never asks for are left out. */
+  const upTo = (last: Effort): Effort[] => (['low', 'medium', 'high', 'max'] as const).slice(0, last === 'max' ? 4 : 3)
+  const LEVELS: Record<string, Effort[]> = {
+    'claude-fable-5-2': upTo('max'), 'claude-opus-5-6': upTo('max'), 'claude-sonnet-5-6': upTo('max'), 'claude-haiku-5-5': upTo('max'),
+    'gpt-6.3-astra': upTo('max'), 'gpt-6.2-sol': upTo('max'), 'gpt-6.1-terra': upTo('max'), 'gpt-6-luna': upTo('max'),
+    'gemini-helium': upTo('high'), 'gemini-4-neon': upTo('high'), 'gemini-4-hydrogen': upTo('high'), 'gemini-4-carbon': upTo('high'), 'grok-4.7': upTo('high'),
+    'mistral-5-flash': ['low', 'high', 'max'], 'mistral-5-nano': ['low', 'high', 'max'], 'mistral-large-4-0': ['high'],
+    'glm-5.4': ['low', 'high', 'max'], 'glm-5.3-flash': ['low', 'high', 'max'], 'kimi-k3.1-pro': ['low', 'high', 'max'], 'deepseek-flash': ['low', 'high', 'max'],
+    'minimax-m3.1-flash': upTo('max'), 'ergo-1.0': upTo('max'),
+  }
+
+  it('are the only ones an export can ask for', () => {
+    const { models } = ACCESS_BY_ID.get('droid-pro')!
+    expect(models.map((m) => m.modelId).sort()).toEqual(Object.keys(LEVELS).sort())
+    for (const { modelId, fixedEffort } of models) {
+      const asked = fixedEffort ? [] : MODEL_BY_ID.get(modelId)!.efforts
+      expect(asked.filter((e) => !LEVELS[modelId]!.includes(e)), modelId).toEqual([])
+    }
+  })
+
+  it('leave Mistral Large 4 at its default', () => {
+    const { json, instructions } = exported({ accessIds: ['droid-pro', 'claude-pro'], pinnedRoutes: { coding: 'droid-pro/mistral-large-4-0' } })
+    const coding = JSON.parse(json.content).roles.find((r: { role: string }) => r.role === 'coding').primary
+    expect(coding).toMatchObject({ model: 'mistral-large-4', effort: 'default' })
+    expect(instructions.content).toMatch(/`mistral-large-4` with Droid CLI via Factory Droid Pro \| default \|/)
   })
 })
 

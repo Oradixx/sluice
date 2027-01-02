@@ -376,6 +376,7 @@ for (const size of ['1440x900', '1024x768', '768x1024', '390x844', '360x800', '3
     [size, 'start-whole-catalog', ALL, [press('Start'), ...everyProvider]],
     [size, 'panel-stack-every-provider', base, [click('#chip-stack'), ...everyProvider]],
     [size, 'panel-stack-open', ALL, [click('#chip-stack'), openGroups]],
+    [size, 'panel-limits-every-note', ALL, [click('#chip-limits'), `document.querySelector('#opt-outs label:nth-last-of-type(5)').scrollIntoView()`]],
     [size, 'whole-catalog', ALL, []],
     [size, 'whole-catalog-inspector', ALL, [click('[id="role:coding"]')]],
     [size, 'whole-catalog-export', ALL, [press('Export')]],
