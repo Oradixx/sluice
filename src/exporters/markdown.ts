@@ -3,7 +3,7 @@ import { accessLabel, asksFirst, effortLabel, effortOn, familyLabel, poolMarkdow
 import type { Assignment, Effort, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
-const SAME_FAMILY = ' (same family: use a fresh context, then ask the user to check)'
+const SAME_FAMILY = 'same family: use a fresh context, then ask the user to check'
 
 /**
  * Instructions for the agent, not a report for the user: every line costs context
@@ -98,15 +98,18 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '|---|---|---|---|',
     ...plan.review.map(({ authorFamily, reviewers, effort, independent, weak }) => {
       const [first, backup] = reviewers
-      const note = independent ? (weak ? ' (weaker)' : '') : SAME_FAMILY
-      const backupEffort = first && backup && effortLabel(backup, effort) !== effortLabel(first, effort) ? [describeEffort(backup, effort, plan)] : []
+      const note = independent ? (weak ? ' (weaker)' : '') : ` (${SAME_FAMILY})`
+      const backupNotes = [
+        ...(independent ? [] : [SAME_FAMILY]),
+        ...(first && backup && effortLabel(backup, effort) !== effortLabel(first, effort) ? [describeEffort(backup, effort, plan)] : []),
+      ]
       return first
-        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup, ...backupEffort) : '–'} |`
+        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup, ...backupNotes) : '–'} |`
         : `| ${familyLabel(authorFamily)} | Ask the user to review | – | – |`
     }),
     '',
     ...sensitiveReview(plan),
-    'If no listed reviewer is available, have the author model review in a fresh context, then ask the user to check.',
+    `If no listed reviewer is available, have the author model review in a fresh context, then ask the user to check.${shortAuthors(plan)}`,
     '',
     ...commands(plan),
     '### On quota errors',
@@ -134,6 +137,14 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return `${intro} Use only ${targets.join(', ')}, for review too. Any other access is not cleared, even for the same model.${sessionRule}`
   }
 
+  /** A model can be good enough for light work and still have a context too short for a review. */
+  function shortAuthors(p: OrchestrationPlan): string {
+    const canReview = new Set(p.reviewCandidates.map((r) => r.id))
+    const names = [...new Set(routesInUse(p).filter((r) => !canReview.has(r.id)).map((r) => describeTarget(r, p)))]
+    if (names.length === 0) return ''
+    return ` For work by ${names.join(', ')}, ask the user to review instead: ${names.length > 1 ? 'their contexts are' : 'its context is'} too short.`
+  }
+
   /** Only when the review table would send cleared work to a reviewer that is not cleared. */
   function sensitiveReview(p: OrchestrationPlan): string[] {
     const families = [...new Set(p.protectedLane.map((r) => r.family))].sort()
@@ -146,7 +157,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     const byReviewers = new Map<string, string[]>()
     for (const { family, listed, cleared } of rows) {
       const reviewers = cleared.map(
-        (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? SAME_FAMILY : ''}`,
+        (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? ` (${SAME_FAMILY})` : ''}`,
       )
       const text = reviewers.join(', then ') || 'ask the user to review'
       byReviewers.set(text, [...(byReviewers.get(text) ?? []), familyLabel(family)])

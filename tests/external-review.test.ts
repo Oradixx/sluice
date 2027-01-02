@@ -8,7 +8,7 @@ import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { simulate } from '../src/simulator/index.ts'
 import type { AuthorRoleId, Effort, OrchestrationPlan, UserSelection } from '../src/types.ts'
-import { custom, select } from './helpers.ts'
+import { custom, flatRatings, select } from './helpers.ts'
 
 /** One block per finding of the external review of 9a097bc (January 2027). */
 
@@ -317,5 +317,36 @@ describe('14. a backup reviewer that takes another effort than the usual one', (
       expect(cells.length).toBeGreaterThan(0)
       for (const c of cells) expect(/\((?:default|`(?:\w+: )?\w+`)/.test(c[4]!), c[4]).toBe(first.effort !== backup.effort)
     }
+  })
+})
+
+describe('15. a review when the listed reviewers are out', () => {
+  // Good enough for mechanical work, but a review needs 64,000 tokens.
+  const small = custom({ id: 'acme/small', family: 'anthropic', kind: 'local', contextTokens: 32_768, capabilities: flatRatings(5) })
+  const selection: Partial<UserSelection> = { accessIds: ['claude-pro', 'chatgpt-plus'], pinnedRoutes: { mechanical: 'chatgpt-plus/gpt-6-luna' } }
+  const out = { quotaExhausted: true, reviewRequested: true }
+
+  it('goes to the user when the context of the author is too short', () => {
+    const p = plan({ ...selection, customModels: [small] })
+    const run = simulate(p, '', out, 'mechanical')
+    expect(run.author!.modelId).toBe('custom:acme/small')
+    expect(run).toMatchObject({ status: 'completed', reviewer: null, independentReview: false })
+    expect(run.steps.at(-1)).toMatchObject({ kind: 'return', title: 'You review the result' })
+    expect(buildExportArtifacts(p).instructions.content).toMatch(/then ask the user to check\. For work by [^,.]*`acme\/small` via Custom model, ask the user to review instead: its context is too short\./)
+  })
+
+  it('goes to the author model when its context is long enough', () => {
+    const p = plan({ ...selection, customModels: [{ ...small, contextTokens: 131_072 }] })
+    const run = simulate(p, '', out, 'mechanical')
+    expect(run.author!.modelId).toBe('custom:acme/small')
+    expect(run.reviewer).not.toBeNull()
+    expect(buildExportArtifacts(p).instructions.content).not.toContain('too short')
+  })
+
+  it('has the same conditions for a backup of the same family', () => {
+    const { content } = exported({ accessIds: ['claude-pro'] }).instructions
+    const cells = content.split('\n').find((line) => line.startsWith('| Anthropic | '))!.split('|').map((c) => c.trim())
+    expect(cells[2]).toMatch(/\(same family: use a fresh context, then ask the user to check\)$/)
+    expect(cells[4]).toMatch(/^`.*same family: use a fresh context, then ask the user to check/)
   })
 })

@@ -142,8 +142,17 @@ export function simulate(
   const listedFor = (f: Route['family']) => plan.review.find((r) => r.authorFamily === f)?.reviewers ?? []
   const reviewers = (scenario.sensitiveInput ? protectedReviewers(plan, author.family) : listedFor(author.family)).filter(usable)
   const independent = reviewers.find((r) => r.family !== author.family)
-  // Like the exported rule: when every listed reviewer is out, the author model reviews in a fresh context.
-  const reviewer = independent ?? reviewers[0] ?? author
+  // Like the exported rule: when every listed reviewer is out, the author model reviews in a fresh
+  // context. A model can be good enough for light work and still have a context too short for that.
+  const reviewer = independent ?? reviewers[0] ?? plan.reviewCandidates.find((r) => r.id === author.id)
+  if (!reviewer) {
+    add({
+      kind: 'return', role: 'orchestrator', route: orchestrator, nodeId: ORCHESTRATOR_NODE, edgeId: null,
+      title: 'You review the result',
+      detail: `No listed reviewer is available, and the context of ${modelLabel(author)} is too short for a review. The orchestrator runs the validation again, then asks you to review the work.`,
+    })
+    return result({ status: 'completed', orchestrator, author, usedFallback })
+  }
   const family = familyLabel(author.family)
   // Usual for the work as planned, and for whoever wrote it: the export marks its backups the same way.
   const reviewerAsks = [assignment.primary, author].some((r) => needsApproval(reviewer, listedFor(r.family)[0]))
