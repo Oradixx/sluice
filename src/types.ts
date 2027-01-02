@@ -148,8 +148,8 @@ export interface AccessSpec {
   tier: string
   /** Shown in the pickers before any search. */
   common?: true
-  /** Resells models from several labs through its own servers, which can all fail at once. */
-  gateway?: true
+  /** The provider that resells models from several labs through its own servers, which can all fail at once. */
+  gateway?: string
   kind: AccessKind
   reach: Reach
   /** Human-readable price, e.g. "$20/month". */
@@ -295,6 +295,8 @@ export interface Route {
   nativeId: string
   family: Family
   pool: string
+  /** The reseller behind the route, when it can fail for all its models at once. */
+  gateway?: string
   dispatch: Dispatch
 }
 

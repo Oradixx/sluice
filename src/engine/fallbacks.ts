@@ -1,14 +1,14 @@
 import { ACCESS_BY_ID, ROLE_BY_ID, customKey } from '../catalog/index.ts'
 import type { AccessKind, Assignment, AuthorRoleId, Fallback, Route, UserSelection } from '../types.ts'
 import { type RoleCandidates, overloadOf, poolCapacity } from './assign.ts'
-import { type EngineContext, entryOf, gatewayOf, isPaidPerUse } from './context.ts'
+import { type EngineContext, entryOf, isPaidPerUse } from './context.ts'
 import { effortFor } from './effort.ts'
 import { byUtility, routeFit, utilityOf } from './score.ts'
 
 const MAX_FALLBACKS = 2
 
 /** Another quota at the same reseller: no help when the reseller itself is down. */
-const sharesGateway = (a: Route, b: Route): boolean => gatewayOf(a) !== undefined && gatewayOf(a) === gatewayOf(b)
+const sharesGateway = (a: Route, b: Route): boolean => a.gateway !== undefined && a.gateway === b.gateway
 
 /**
  * Backups for an empty quota: each one uses another pool, because one on the same exhausted

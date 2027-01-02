@@ -1,5 +1,5 @@
 export { optimize, type OptimizeOptions } from './optimize.ts'
-export { gatewayOf, normalizeSelection } from './context.ts'
+export { normalizeSelection } from './context.ts'
 export { effortOn } from './effort.ts'
 export { familyLabel } from './diagnostics.ts'
 export { asksFirst, standInFor } from './fallbacks.ts'

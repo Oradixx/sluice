@@ -40,9 +40,12 @@ for (const access of ACCESSES) {
   }
 }
 
+/** OpenCode writes the effort after the ID, as in `provider/model#high`: still the same model. */
+const twinsOf = ({ id }: CustomModelSpec): Twin[] => TWINS.get(id) ?? TWINS.get(id.replace(/#[^#]*$/, '')) ?? []
+
 /** The same ID is the same model, whatever family the user typed. Otherwise it could review its own work. */
 const familyOf = (c: CustomModelSpec) => {
-  const twin = TWINS.get(c.id)?.[0]
+  const twin = twinsOf(c)[0]
   return twin ? MODEL_BY_ID.get(twin.entry.modelId)!.family : c.family
 }
 
@@ -52,10 +55,17 @@ const familyOf = (c: CustomModelSpec) => {
  */
 function quotaOf(c: CustomModelSpec, owned: ReadonlySet<string>): Twin | undefined {
   if (c.kind === 'local') return undefined
-  const twins = (TWINS.get(c.id) ?? []).filter((t) => t.access.kind !== 'local')
+  const twins = twinsOf(c).filter((t) => t.access.kind !== 'local')
   const mine = twins.filter((t) => owned.has(t.access.id))
   if (mine.length > 0) return mine.find((t) => t.access.kind === c.kind) ?? mine[0]
   return new Set(twins.map((t) => poolOf(t.access, t.entry.modelId))).size === 1 ? twins[0] : undefined
+}
+
+/** The reseller behind this ID. Its plans share it, so it can be known even when the quota is not. */
+function gatewayOf(c: CustomModelSpec, quota: Twin | undefined): string | undefined {
+  if (c.kind === 'local') return undefined
+  const gateways = new Set((quota ? [quota] : twinsOf(c)).map((t) => t.access.gateway))
+  return gateways.size === 1 ? [...gateways][0] : undefined
 }
 
 export function customModel(c: CustomModelSpec): ModelSpec {
@@ -75,6 +85,7 @@ export function customModel(c: CustomModelSpec): ModelSpec {
 export function customAccess(c: CustomModelSpec, owned: ReadonlySet<string>): AccessSpec {
   const id = customKey(c.id)
   const quota = quotaOf(c, owned)
+  const gateway = gatewayOf(c, quota)
   const entry = accessEntry(id, customPricing(c), c.kind, c.id)
   return {
     id,
@@ -82,6 +93,7 @@ export function customAccess(c: CustomModelSpec, owned: ReadonlySet<string>): Ac
     label: 'Custom model',
     plan: 'Custom model',
     tier: '',
+    ...(gateway ? { gateway } : {}),
     kind: c.kind,
     reach: {},
     price: c.kind === 'api' ? 'pay per use' : c.kind === 'local' ? 'your hardware' : c.kind,

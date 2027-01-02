@@ -151,6 +151,32 @@ describe('7. a custom model with the ID of a catalog route', () => {
     expect(poolOf('glm-5.4', ['glm-coding-pro'], { kind: 'local' })).toBe('local')
     expect(poolOf('acme/model-1', ['claude-pro'])).toBe('custom:acme/model-1')
   })
+
+  it('is recognised with the effort that OpenCode writes after the ID', () => {
+    const agent = exported({ harness: 'opencode', accessIds: ['claude-pro'], pinnedRoutes: { coding: 'claude-pro/claude-sonnet-5-6' } }).files.find((f) => f.path.endsWith('sluice-coding.md'))!
+    const id = /^model: "([^"]+#[a-z]+)"$/m.exec(agent.content)![1]!
+    const p = plan({ harness: 'opencode', accessIds: ['claude-pro'], customModels: [custom({ id, kind: 'subscription', family: 'other' })] })
+    expect(p.reviewCandidates.find((r) => r.accessId === `custom:${id}`)).toMatchObject({ family: 'anthropic', pool: 'claude-pro', nativeId: id })
+    for (const { authorFamily, reviewers, independent } of p.review) {
+      if (independent) for (const r of reviewers) expect(r.family).not.toBe(authorFamily)
+    }
+  })
+
+  it('depends on the same gateway, even when its plan is not known', () => {
+    const gatewayOf = (id: string, accessIds: string[], over = {}) =>
+      plan({ accessIds, customModels: [custom({ id, kind: 'subscription', ...over })] }).reviewCandidates.find((r) => r.accessId === `custom:${id}`)!.gateway
+    expect(gatewayOf('opencode-go/glm-5.4', ['opencode-go-plus'])).toBe('opencode')
+    expect(gatewayOf('opencode-go/glm-5.4', ['claude-pro'])).toBe('opencode')
+    // Several gateways and the lab itself serve this ID.
+    expect(gatewayOf('glm-5.4', ['claude-pro'])).toBeUndefined()
+    expect(gatewayOf('glm-5.4', ['claude-pro'], { kind: 'local' })).toBeUndefined()
+    expect(gatewayOf('acme/model-1', ['claude-pro'])).toBeUndefined()
+
+    const pin = `custom:${hy4.id}/custom:${hy4.id}`
+    const { instructions, json } = exported({ harness: 'opencode', accessIds: ['opencode-go', 'claude-pro'], customModels: [hy4], pinnedRoutes: { mechanical: pin } })
+    expect(instructions.content).toMatch(/OpenCode Free.* depend on OpenCode\. If it is down, skip them all\./)
+    expect(JSON.parse(json.content).roles.find((r: { role: string }) => r.role === 'mechanical').primary.gateway).toBe('opencode')
+  })
 })
 
 describe('8. a plan that pays per use from the start', () => {
@@ -266,5 +292,22 @@ describe('13. the gateway behind a route', () => {
     ]
     expect(new Set(routes.map((r) => r.access))).toEqual(new Set(['opencode-go', 'opencode-free', 'claude-pro']))
     for (const r of routes) expect(r.gateway, r.access).toBe(r.access === 'claude-pro' ? undefined : 'opencode')
+  })
+})
+
+describe('14. a backup reviewer that takes another effort than the usual one', () => {
+  it('has its own effort in the table', () => {
+    const { instructions, json } = exported({ accessIds: ['claude-pro', 'opencode-go', 'mimo-lite'], harness: 'claude-code' })
+    type Reviewer = { model: string; effort: string }
+    const rows: { reviewers: Reviewer[] }[] = JSON.parse(json.content).review
+    const differing = rows.filter(({ reviewers: [first, backup] }) => first && backup && first.effort !== backup.effort)
+    expect(differing.length).toBeGreaterThan(0)
+    const table = instructions.content.split('### Review')[1]!.split('\n').filter((line) => line.startsWith('| ') && line.split('|').length === 6)
+    for (const { reviewers: [first, backup] } of rows) {
+      if (!first || !backup) continue
+      const cells = table.map((line) => line.split('|').map((c) => c.trim())).filter((c) => c[2]!.includes(`\`${first.model}\``) && c[4]!.includes(`\`${backup.model}\``))
+      expect(cells.length).toBeGreaterThan(0)
+      for (const c of cells) expect(/\((?:default|`(?:\w+: )?\w+`)/.test(c[4]!), c[4]).toBe(first.effort !== backup.effort)
+    }
   })
 })

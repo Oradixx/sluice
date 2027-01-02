@@ -1,5 +1,5 @@
 import { ACCESS_BY_ID, CRITICAL_WORK, PROVIDERS, ROLE_BY_ID, ROUTING_ORDER } from '../catalog/index.ts'
-import { accessLabel, asksFirst, effortLabel, effortOn, familyLabel, gatewayOf, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
+import { accessLabel, asksFirst, effortLabel, effortOn, familyLabel, poolMarkdown, protectedReviewers, sharedSignIns } from '../engine/index.ts'
 import type { Assignment, Effort, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
@@ -39,7 +39,10 @@ export function buildInstructions(plan: OrchestrationPlan): string {
       .join(', then ') || 'Stop and ask the user'
 
   /** A reviewer that replaces the usual one. */
-  const backupReviewer = (route: Route): string => `${nameTarget(route, 'review')}${asksFirst(route, selection) ? ' (ask first)' : ''}`
+  const backupReviewer = (route: Route, ...more: string[]): string => {
+    const notes = [...more, ...(asksFirst(route, selection) ? ['ask first'] : [])]
+    return `${nameTarget(route, 'review')}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
+  }
 
   const orchestrator = plan.assignments.find((a) => a.role === 'orchestrator')
   const specialists = plan.assignments.filter((a) => a.role !== 'orchestrator')
@@ -96,8 +99,9 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     ...plan.review.map(({ authorFamily, reviewers, effort, independent, weak }) => {
       const [first, backup] = reviewers
       const note = independent ? (weak ? ' (weaker)' : '') : SAME_FAMILY
+      const backupEffort = first && backup && effortLabel(backup, effort) !== effortLabel(first, effort) ? [describeEffort(backup, effort, plan)] : []
       return first
-        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup) : '–'} |`
+        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup, ...backupEffort) : '–'} |`
         : `| ${familyLabel(authorFamily)} | Ask the user to review | – | – |`
     }),
     '',
@@ -173,7 +177,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
   function gatewayLines(p: OrchestrationPlan): string[] {
     const pools = new Map<string, Set<string>>()
     for (const route of routesInUse(p)) {
-      const gateway = gatewayOf(route)
+      const { gateway } = route
       if (gateway) pools.set(gateway, (pools.get(gateway) ?? new Set()).add(poolMarkdown(route.pool)))
     }
     return [...pools].filter(([, quotas]) => quotas.size > 1).map(
