@@ -241,6 +241,8 @@ const DRAFT = { ...base, harness: 'opencode', accessIds: ['local-qwen4'], localC
 /** One family reviews its own work, with a warning. */
 const SINGLE = { ...base, accessIds: ['claude-pro'] }
 const EMPTY = { ...base, accessIds: [] }
+/** A local model that follows the local context length, and one that keeps its own. */
+const LOCAL = { ...base, harness: 'opencode', budget: 'free-only', accessIds: ['claude-pro', 'local-qwen4'], customModels: [{ id: 'my/local-model', family: 'other', kind: 'local', contextTokens: 40000, capabilities: rated(3), trainsOnData: 'unknown' }] }
 /** The longest lists that the catalog can produce. */
 const ALL = { ...base, accessIds: ACCESSES.map((a) => a.id) }
 /** Gateways only: many families, long names and shared quotas. */
@@ -255,6 +257,16 @@ const type = (selector, text) => `(()=>{
 })()`
 const everyProvider = [press('More providers'), `document.querySelector('.more').scrollIntoView({ block: 'center' })`]
 const openGroups = `document.querySelectorAll('aside details').forEach((d) => (d.open = true))`
+const customForm = [click('#chip-stack'), `(()=>{
+  const form = document.querySelector('aside form')
+  form.closest('details').open = true
+  form.scrollIntoView({ block: 'center' })
+})()`]
+const customDetails = [...customForm, `(()=>{
+  const details = document.querySelector('aside form details')
+  details.open = true
+  details.scrollIntoView({ block: 'start' })
+})()`]
 const gate = (role) => press(`Close ${role} gate`)
 const steps = (n) => [press('Pause'), ...Array.from({ length: n }, () => press('Step'))]
 const checkGauges = (rows) => `(()=>{
@@ -303,7 +315,7 @@ const cases = [
   ['1440x900', 'simulation-direct', base, [press('Simulate a task'), `(()=>{const s=document.querySelector('[aria-label="Sample task"]');s.value=[...s.options].at(-1).value;s.dispatchEvent(new Event('change',{bubbles:true}))})()`, press('Simulate'), ...steps(2)]],
   ['1440x900', 'simulation-direct-blocked', { ...base, harness: 'opencode', accessIds: ['opencode-free'] }, [gate('Direct work')]],
   ['1440x900', 'simulation-direct-fallback', { ...base, harness: 't3-code' }, [gate('Direct work'), ...steps(3)]],
-  ...['preset', 'goal', 'harness', 'stack', 'limits'].map((p) => ['1440x900', 'panel-' + p, base, [click('#chip-' + p)]]),
+  ...['preset', 'goal', 'harness', 'stack'].map((p) => ['1440x900', 'panel-' + p, base, [click('#chip-' + p)]]),
   ['1440x900', 'matrix', base, [press('Reviews')]],
   ['1440x900', 'matrix-uv', base, [press('Reviews')], 'uv'],
   ['1440x900', 'matrix-next', base, [press('Reviews'), click('.matrix .alternate')]],
@@ -362,7 +374,6 @@ const cases = [
     [size, 'start-uv', START, [], 'uv'],
     [size, 'workspace', base, []],
     [size, 'workspace-uv', base, [], 'uv'],
-    [size, 'panel-limits', base, [click('#chip-limits')]],
     [size, 'inspector', base, [click('[id="role:coding"]')]],
     [size, 'simulation', { ...base, harness: 't3-code' }, [gate('Complex coding'), ...steps(3)]],
     [size, 'simulation-direct', { ...base, harness: 't3-code' }, [gate('Direct work'), ...steps(3)]],
@@ -385,6 +396,10 @@ for (const size of ['1440x900', '1024x768', '768x1024', '390x844', '360x800', '3
     [size, 'start-whole-catalog', ALL, [press('Start'), ...everyProvider]],
     [size, 'panel-stack-every-provider', base, [click('#chip-stack'), ...everyProvider]],
     [size, 'panel-stack-open', ALL, [click('#chip-stack'), openGroups]],
+    [size, 'panel-stack-custom', base, customForm],
+    [size, 'panel-stack-custom-details', base, customDetails],
+    [size, 'panel-limits', base, [click('#chip-limits')]],
+    [size, 'panel-limits-local', LOCAL, [click('#chip-limits')]],
     [size, 'whole-catalog', ALL, []],
     [size, 'whole-catalog-inspector', ALL, [click('[id="role:coding"]')]],
     [size, 'whole-catalog-export', ALL, [press('Export')]],
