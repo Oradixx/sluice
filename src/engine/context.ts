@@ -62,7 +62,7 @@ export function normalizeSelection(selection: UserSelection): UserSelection {
 export function buildContext(input: UserSelection): EngineContext {
   const selection = normalizeSelection(input)
   const owned = new Set(selection.accessIds)
-  const accesses = [...ACCESSES.filter((a) => owned.has(a.id)), ...selection.customModels.map((c) => customAccess(c, owned))]
+  const accesses = [...ACCESSES.filter((a) => owned.has(a.id)), ...selection.customModels.map((c) => customAccess(c, owned, selection.harness))]
   const models = new Map([...MODELS, ...selection.customModels.map(customModel)].map((m) => [m.id, m]))
   const routes = accesses
     .flatMap((access) =>

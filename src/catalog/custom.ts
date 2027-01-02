@@ -1,4 +1,4 @@
-import type { AccessModelEntry, AccessSpec, CustomModelSpec, ModelSpec } from '../types.ts'
+import type { AccessModelEntry, AccessSpec, CustomModelSpec, HarnessId, ModelSpec } from '../types.ts'
 import { ACCESSES, accessEntry, exportedIds, poolOf } from './accesses.ts'
 import { CATALOG_DATE } from './meta.ts'
 import { MODEL_BY_ID } from './models.ts'
@@ -31,12 +31,17 @@ export function customKey(id: string): string {
 interface Twin {
   access: AccessSpec
   entry: AccessModelEntry
+  /** The ID starts with the name of this access's provider in OpenCode. */
+  named: boolean
 }
 
 const TWINS = new Map<string, Twin[]>()
 for (const access of ACCESSES) {
   for (const entry of access.models) {
-    for (const id of new Set(exportedIds(access, entry))) TWINS.set(id, [...(TWINS.get(id) ?? []), { access, entry }])
+    for (const id of new Set(exportedIds(access, entry))) {
+      const named = id.startsWith(`${access.reach.opencode?.provider}/`)
+      TWINS.set(id, [...(TWINS.get(id) ?? []), { access, entry, named }])
+    }
   }
 }
 
@@ -50,21 +55,28 @@ const familyOf = (c: CustomModelSpec) => {
 }
 
 /**
+ * The catalog offers that can serve this ID. OpenCode sends `zai/glm-5.4` to Z.ai, although a
+ * gateway has a model of the same name: there, only the provider named in the ID counts.
+ */
+function offersOf(c: CustomModelSpec, harness: HarnessId): Twin[] {
+  if (c.kind === 'local') return []
+  const forOpenCode = c.id.includes('/') && (harness === 'opencode' || c.id.includes('#'))
+  return twinsOf(c).filter((t) => t.access.kind !== 'local' && (t.named || !forOpenCode))
+}
+
+/**
  * The catalog quota that this ID uses: the one the user owns, else the only one that serves the ID.
  * When several do and the user owns none, nothing tells which, so the model keeps a quota of its own.
  */
-function quotaOf(c: CustomModelSpec, owned: ReadonlySet<string>): Twin | undefined {
-  if (c.kind === 'local') return undefined
-  const twins = twinsOf(c).filter((t) => t.access.kind !== 'local')
+function quotaOf(c: CustomModelSpec, twins: Twin[], owned: ReadonlySet<string>): Twin | undefined {
   const mine = twins.filter((t) => owned.has(t.access.id))
   if (mine.length > 0) return mine.find((t) => t.access.kind === c.kind) ?? mine[0]
   return new Set(twins.map((t) => poolOf(t.access, t.entry.modelId))).size === 1 ? twins[0] : undefined
 }
 
 /** The reseller behind this ID. Its plans share it, so it can be known even when the quota is not. */
-function gatewayOf(c: CustomModelSpec, quota: Twin | undefined): string | undefined {
-  if (c.kind === 'local') return undefined
-  const gateways = new Set((quota ? [quota] : twinsOf(c)).map((t) => t.access.gateway))
+function gatewayOf(twins: Twin[]): string | undefined {
+  const gateways = new Set(twins.map((t) => t.access.gateway))
   return gateways.size === 1 ? [...gateways][0] : undefined
 }
 
@@ -82,10 +94,11 @@ export function customModel(c: CustomModelSpec): ModelSpec {
   }
 }
 
-export function customAccess(c: CustomModelSpec, owned: ReadonlySet<string>): AccessSpec {
+export function customAccess(c: CustomModelSpec, owned: ReadonlySet<string>, harness: HarnessId): AccessSpec {
   const id = customKey(c.id)
-  const quota = quotaOf(c, owned)
-  const gateway = gatewayOf(c, quota)
+  const offers = offersOf(c, harness)
+  const quota = quotaOf(c, offers, owned)
+  const gateway = gatewayOf(quota ? [quota] : offers)
   const entry = accessEntry(id, customPricing(c), c.kind, c.id)
   return {
     id,
