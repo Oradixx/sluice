@@ -332,7 +332,9 @@ describe('15. a review when the listed reviewers are out', () => {
     expect(run.author!.modelId).toBe('custom:acme/small')
     expect(run).toMatchObject({ status: 'completed', reviewer: null, independentReview: false })
     expect(run.steps.at(-1)).toMatchObject({ kind: 'return', title: 'You review the result' })
-    expect(buildExportArtifacts(p).instructions.content).toMatch(/then ask the user to check\. For work by [^,.]*`acme\/small` via Custom model, ask the user to review instead: its context is too short\./)
+    // With a listed reviewer, nothing changes for that author.
+    expect(simulate(p, '', { primaryUnavailable: true, reviewRequested: true }, 'mechanical').reviewer?.family).toBe('openai')
+    expect(buildExportArtifacts(p).instructions.content).toMatch(/^If no listed reviewer is available, [^.]*; for work by [^,.]*`acme\/small` via Custom model, whose context is too short for that, ask the user to review instead\.$/m)
   })
 
   it('goes to the author model when its context is long enough', () => {

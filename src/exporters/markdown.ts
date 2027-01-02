@@ -109,7 +109,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     }),
     '',
     ...sensitiveReview(plan),
-    `If no listed reviewer is available, have the author model review in a fresh context, then ask the user to check.${shortAuthors(plan)}`,
+    `If no listed reviewer is available, have the author model review in a fresh context, then ask the user to check${shortAuthors(plan)}.`,
     '',
     ...commands(plan),
     '### On quota errors',
@@ -137,12 +137,12 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     return `${intro} Use only ${targets.join(', ')}, for review too. Any other access is not cleared, even for the same model.${sessionRule}`
   }
 
-  /** A model can be good enough for light work and still have a context too short for a review. */
+  /** A model can be good enough for light work and still have a context too short for a review. Same sentence, so same condition. */
   function shortAuthors(p: OrchestrationPlan): string {
     const canReview = new Set(p.reviewCandidates.map((r) => r.id))
     const names = [...new Set(routesInUse(p).filter((r) => !canReview.has(r.id)).map((r) => describeTarget(r, p)))]
     if (names.length === 0) return ''
-    return ` For work by ${names.join(', ')}, ask the user to review instead: ${names.length > 1 ? 'their contexts are' : 'its context is'} too short.`
+    return `; for work by ${names.join(' or ')}, whose context is too short for that, ask the user to review instead`
   }
 
   /** Only when the review table would send cleared work to a reviewer that is not cleared. */
