@@ -11,6 +11,7 @@ import { custom, select } from './helpers.ts'
 const plan = (s: Partial<UserSelection>) => optimize(select(s))
 const exported = (s: Partial<UserSelection>) => buildExportArtifacts(plan(s))
 const primary = (p: OrchestrationPlan, role: string) => p.assignments.find((a) => a.role === role)!.primary
+const warning = (p: OrchestrationPlan, code: string) => p.diagnostics.warnings.find((w) => w.code === code)
 
 describe('6. the routes cleared for sensitive data', () => {
   const STACKS: Partial<UserSelection>[] = [
@@ -69,6 +70,17 @@ describe('7. a custom model with the ID of a catalog route', () => {
     expect(poolOf('opencode-go/glm-5.4', ['claude-pro'])).toBe('custom:opencode-go/glm-5.4')
     expect(poolOf('glm-5.4', ['glm-coding-pro'], { kind: 'local' })).toBe('local')
     expect(poolOf('acme/model-1', ['claude-pro'])).toBe('custom:acme/model-1')
+  })
+})
+
+describe('8. a plan that pays per use from the start', () => {
+  it('says so in every budget, unless the user only has APIs', () => {
+    const s = { harness: 'opencode' as const, budget: 'performance' as const }
+    const p = plan({ ...s, accessIds: ['copilot-pro', 'openrouter'] })
+    expect(primary(p, 'orchestrator').accessId).toBe('openrouter')
+    expect(warning(p, 'PAID_PRIMARY')!.roles).toContain('orchestrator')
+    expect(buildExportArtifacts(p).instructions.content).toMatch(/- Pay-per-use from the start: .*Orchestrator.* Tell the user before the first use\./)
+    expect(warning(plan({ ...s, accessIds: ['openrouter', 'openai-api'] }), 'PAID_PRIMARY')).toBeUndefined()
   })
 })
 

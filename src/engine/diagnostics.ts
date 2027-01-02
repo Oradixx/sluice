@@ -183,7 +183,7 @@ function collectWarnings({ assignments, uncovered, review, protectedLane, pins, 
   const planned = [...own.map((a) => a.primary), ...firstReviewers]
   const alreadyIncluded = [...ctx.accesses.values()].some((a) => a.kind !== 'api')
   const paid = planned.filter((r) => isPaidPerUse(r, ctx))
-  if (selection.budget === 'balanced' && alreadyIncluded && paid.length > 0) {
+  if (alreadyIncluded && paid.length > 0) {
     const roles: RoleId[] = [
       ...own.filter((a) => isPaidPerUse(a.primary, ctx)).map((a) => a.role),
       ...(firstReviewers.some((r) => isPaidPerUse(r, ctx)) ? ['review' as const] : []),
