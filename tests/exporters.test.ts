@@ -236,6 +236,7 @@ describe('JSON', () => {
       otherModels: 'ask-user',
       review: { when: ['on request', 'security', 'data loss', 'backups', 'concurrency', 'public release'], passes: 1, otherwise: 'passing-test' },
       onQuotaError: 'skip-quota-pool-until-reset',
+      onGatewayDown: 'skip-every-route-of-that-gateway',
     })
     expect(data.roles[0].primary).toMatchObject({ instance: 'codex', effortOption: 'reasoningEffort', effort: 'medium' })
   })

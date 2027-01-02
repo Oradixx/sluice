@@ -148,3 +148,18 @@ describe('12. the search of the stack', () => {
     expect(found('google')).toContain('google-ai-pro')
   })
 })
+
+describe('13. the gateway behind a route', () => {
+  it('is in the JSON, with the rule that the Markdown gives', () => {
+    const { json, instructions } = exported({ harness: 'opencode', accessIds: ['opencode-go', 'opencode-free', 'claude-pro'] })
+    expect(instructions.content).toMatch(/depend on OpenCode\. If it is down, skip them all\./)
+    const data = JSON.parse(json.content)
+    expect(data.rules.onGatewayDown).toBe('skip-every-route-of-that-gateway')
+    const routes: { access: string; gateway?: string }[] = [
+      ...data.roles.flatMap((r: { primary: unknown; fallbacks: unknown[] }) => [r.primary, ...r.fallbacks]),
+      ...data.review.flatMap((r: { reviewers: unknown[] }) => r.reviewers), ...data.protectedLane,
+    ]
+    expect(new Set(routes.map((r) => r.access))).toEqual(new Set(['opencode-go', 'opencode-free', 'claude-pro']))
+    for (const r of routes) expect(r.gateway, r.access).toBe(r.access === 'claude-pro' ? undefined : 'opencode')
+  })
+})
