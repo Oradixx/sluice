@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ACCESSES, HARNESSES, accessFilter } from '../src/catalog/index.ts'
+import { ACCESSES, ACCESS_BY_ID, HARNESSES, accessFilter } from '../src/catalog/index.ts'
 import { optimize } from '../src/engine/index.ts'
 import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { simulate } from '../src/simulator/index.ts'
@@ -107,6 +107,24 @@ describe('9. a brief that contains shell syntax', () => {
       const script = command.replace(/^\S+/, "printf '%s\\n'").replace('<model>', 'model').replace('<effort>', 'high').replace('<brief>', file)
       expect(execFileSync('sh', ['-c', script], { encoding: 'utf8' }).split('\n'), command).toContain(brief)
     }
+  })
+})
+
+describe('11. two models that only their price tells apart', () => {
+  it('go to the better proven one, except for mechanical work', () => {
+    for (const id of ['mistral-vibe-pro', 'mistral-vibe-max', 'mistral-api']) {
+      for (const s of [{ goal: 'coding' }, { budget: 'performance' }, { goal: 'coding', budget: 'free-only' }] satisfies Partial<UserSelection>[]) {
+        if (id === 'mistral-api' && 'budget' in s && s.budget === 'free-only') continue
+        const p = plan({ harness: 'opencode', accessIds: [id], ...s })
+        expect(primary(p, 'coding').modelId, `${id} ${JSON.stringify(s)}`).toBe('mistral-5-flash')
+        expect(primary(p, 'mechanical').modelId).toBe('mistral-5-nano')
+      }
+    }
+  })
+
+  it('never add a bill for that', () => {
+    const p = plan({ harness: 'opencode', goal: 'coding', accessIds: ['mistral-api', 'glm-coding-lite', 'command-max-20x'] })
+    expect(ACCESS_BY_ID.get(primary(p, 'orchestrator').accessId)!.kind).toBe('subscription')
   })
 })
 

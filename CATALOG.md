@@ -21,7 +21,7 @@ Sizes of one plan get an entry each only when the provider publishes their price
 2. At least one independent board measured it on code or agent work.
 3. No newer model of the same lab, on the same offers, makes it useless.
 
-Ratings come from independent boards, never from the lab that sells the model. Their confidence is low when few boards measured it, when they disagree, or when the measure is about a close version.
+Ratings come from independent boards, never from the lab that sells the model. Their confidence is low when few boards measured it, when they disagree, or when the measure is about a close version. When two models are as good for a role and only a small difference in price separates them, the one with the better confidence wins. Mechanical work still goes to the cheaper one.
 
 ## How a plan is counted
 
