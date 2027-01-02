@@ -70,7 +70,7 @@ function violations(plan: OrchestrationPlan): string[] {
       const paid = ACCESSES.find((x) => x.id === f.route.accessId)!.kind === 'api'
       check(eligible(f.route, a.role), 'fallback passes the hard filters')
       check(f.degraded === fit(f.route, a.role, s) < floor, 'degraded means below the floor')
-      check(f.askFirst === (paid && (s.budget !== 'performance' || !s.allowPaidFallback)), 'paid fallbacks ask first')
+      check(f.askFirst === paid, 'paid fallbacks ask first')
       check(MODEL_BY_ID.get(f.route.modelId)!.efforts.includes(f.effort), 'fallback effort is supported')
     }
 
@@ -161,7 +161,6 @@ describe('plan invariants', () => {
         accessIds,
         trainingOptOutIds: count % 2 ? accessIds.slice(0, 1) : [],
         goal: GOALS[count % GOALS.length]!.id,
-        requireIndependentReview: count % 7 === 0,
         localContextTokens: count % 11 ? 65536 : 32768,
         ...setting,
       })
@@ -189,8 +188,6 @@ describe('plan invariants', () => {
         goal: random.pick(GOALS).id,
         harness: random.pick(HARNESSES).id,
         budget: random.pick(BUDGET),
-        allowPaidFallback: random.chance(0.5),
-        requireIndependentReview: random.chance(0.5),
       })
       const plan = optimize(s)
       broken.push(...violations(plan).map((v) => `${v}: ${JSON.stringify(s)}`))
@@ -225,7 +222,6 @@ describe('plan invariants', () => {
         goal: random.pick(GOALS).id,
         harness: random.pick(HARNESSES).id,
         budget: random.pick(BUDGET),
-        allowPaidFallback: random.chance(0.5),
       })
       const plan = optimize(s)
       broken.push(...violations(plan).map((v) => `${v}: ${JSON.stringify(s)}`))
@@ -347,19 +343,21 @@ describe('constraints', () => {
   })
 
   it('tells a single-family stack apart from a family removed by policy', () => {
-    const single = select({ accessIds: ['claude-max'], requireIndependentReview: false })
+    const single = select({ accessIds: ['claude-max'] })
     expect(review(single, 'anthropic').status).toBe('same-family')
     expect(codes(single)).toContain('REVIEW_NOT_INDEPENDENT')
-    const blocked = select({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only', requireIndependentReview: false })
+    const blocked = select({ accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' })
     expect(review(blocked, 'qwen').status).toBe('blocked')
     expect(codes(blocked)).toContain('REVIEW_BLOCKED_BY_POLICY')
     expect(codes(blocked)).not.toContain('REVIEW_NOT_INDEPENDENT')
   })
 
-  it('turns missing independent review into a draft only when it is required', () => {
-    const s = select({ accessIds: ['claude-max'] })
-    expect(optimize({ ...s, requireIndependentReview: true }).diagnostics.status).toBe('draft')
-    expect(optimize({ ...s, requireIndependentReview: false }).diagnostics.status).toBe('ready')
+  it('warns about a missing independent review, and never blocks on it', () => {
+    for (const s of [{ accessIds: ['claude-pro'] }, { accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' as const }]) {
+      const { status, warnings } = optimize(select(s)).diagnostics
+      expect(status).toBe('ready')
+      expect(warnings.find((w) => w.code.startsWith('REVIEW_'))).toMatchObject({ severity: 'warning', remedy: expect.stringMatching(/review in a fresh context and check critical work yourself\.$/) })
+    }
   })
 
   it('flags a weak independent reviewer', () => {

@@ -55,11 +55,7 @@ ${draft ? '\n> **This plan is a draft.** Tell the user which requirements are un
 
 1. Replace a missing model only with a fallback listed for the same role, at the effort listed for that fallback. Never introduce another model.
 2. Ask the user before you use a fallback marked \`askFirst\`.
-3. After each substitution, check the review table again: ${
-    plan.selection.requireIndependentReview
-      ? 'the reviewer must come from a different family than the author.'
-      : 'prefer a reviewer from a different family than the author. This plan allows one from the same family, in a fresh context, when there is no other.'
-  }
+3. After each substitution, check the review table again: prefer a reviewer from a different family than the author. Use one from the same family, in a fresh context, only when there is no other, and tell the user to check critical work too.
 4. If a role has no available route left, stop and tell the user.
 
 ## 4. Show the diff and wait for approval
@@ -107,15 +103,12 @@ ${
 `
 }
 
-/** Asks only for the review that this plan can and must deliver. */
-function verifyReview({ review, selection }: OrchestrationPlan): string {
-  if (selection.requireIndependentReview) {
-    return 'Run one review of a trivial change, with a reviewer from another family. If none is available, report that the required independent review does not work yet.'
-  }
+/** Asks only for the review that this plan can deliver. */
+function verifyReview({ review }: OrchestrationPlan): string {
   if (!review.some((r) => r.reviewers.length > 0)) return 'This plan has no reviewer. Tell the user that they must review every change themselves.'
   return review.some((r) => r.independent)
     ? 'Run one review of a trivial change, with the reviewer listed for the family that wrote it. Use a fresh context if both come from the same family.'
-    : 'Run one review of a trivial change, with the listed reviewer in a fresh context. It comes from the same family as the author, which this plan allows.'
+    : 'Run one review of a trivial change, with the listed reviewer in a fresh context. It comes from the same family as the author, so tell the user to check critical work themselves too.'
 }
 
 /** Setup facts for the chosen harness only. */

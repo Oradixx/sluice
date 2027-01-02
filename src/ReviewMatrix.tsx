@@ -29,7 +29,6 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
     const id = reviewBasin(authorFamily)
     const primary = entry.roles.filter((role) => plan.assignments.some((a) => a.role === role && a.primary.family === authorFamily))
     const backup = entry.roles.filter((role) => !primary.includes(role))
-    const ineligible = !entry.independent && plan.selection.requireIndependentReview
     const self = status === 'same-family' && !!reviewers[0] && plan.assignments.some((a) =>
       [a.primary, ...a.fallbacks.map((f) => f.route)].some((route) => route.modelId === reviewers[0].modelId && route.family === authorFamily),
     )
@@ -51,14 +50,13 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
         </button>
         <div className="reviewers">
           {status === 'blocked' && (
-            <p className="alert"><b>Independent review blocked.</b> Your limits exclude the other families in your stack.</p>
-          )}
-          {status === 'same-family' && ineligible && (
-            <p className="alert"><b>Independent review required.</b> Add another model family to review this work.</p>
-          )}
-          {status === 'same-family' && !ineligible && (
             <p className="alert">
-              <b>Same family.</b> {self ? 'The same model reviews its own work.' : 'Only another model in this family can review.'} Use a fresh context.
+              <b>No independent review.</b> Your limits exclude the other families in your stack. {reviewers[0] && 'Use a fresh context. '}Check critical work yourself.
+            </p>
+          )}
+          {status === 'same-family' && (
+            <p className="alert">
+              <b>Same family.</b> {self ? 'The same model reviews its own work.' : 'Only another model in this family can review.'} Use a fresh context, and check critical work yourself.
             </p>
           )}
           {reviewers.map((route, i) => (
@@ -69,12 +67,11 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
               title={routeLabel(route)}
               aria-description={`For ${name} work${entry.independent ? ' · Independent review' : ''}`}
             >
-              <i className="ring" data-family={ineligible ? undefined : route.family} />
+              <i className="ring" data-family={route.family} />
               <span>
-                {!ineligible && <span className="role">{i ? 'Next in line' : entry.independent ? 'Preferred reviewer' : 'Same-family reviewer'}</span>}
+                <span className="role">{i ? 'Next in line' : entry.independent ? 'Preferred reviewer' : 'Same-family reviewer'}</span>
                 <strong>{modelLabel(route)}</strong>
                 <FamilyMark family={route.family} /> {accessLabel(route)} · {effortLabel(route, effortOn(plan, route, 'review'))} effort
-                {ineligible && <span className="alert">Ineligible: same family</span>}
                 {!i && entry.weak && <span className="alert">This reviewer is much weaker than your best one.</span>}
               </span>
             </button>
@@ -82,7 +79,7 @@ export function ReviewMatrix({ plan, light, hidden, inspect, selected }: Props) 
           {!reviewers.length && (
             <button className="node" {...target('dry')}>
               <i className="ring" />
-              <span><strong>No reviewer</strong>Nothing in your stack can review this work.</span>
+              <span><strong>No reviewer</strong>Nothing in your stack can review this work. Check it yourself.</span>
             </button>
           )}
         </div>

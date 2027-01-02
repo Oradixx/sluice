@@ -325,9 +325,9 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
     expect(p.review.find((r) => r.authorFamily === 'openai')!.reviewers.map((r) => r.pool)).toEqual(['google-ai-pro', CLAUDE])
   })
 
-  it('applies to sensitive work in the simulator, even when paid fallbacks need no approval', () => {
+  it('applies to sensitive work in the simulator', () => {
     const p = plan({
-      harness: 'generic', goal: 'budget', budget: 'performance', allowPaidFallback: true,
+      harness: 'generic', goal: 'budget', budget: 'performance',
       accessIds: ['google-ai-pro', 'chatgpt-plus', 'copilot-pro', 'anthropic-api'], trainingOptOutIds: ['google-ai-pro'],
       pinnedRoutes: { research: 'google-ai-pro/gemini-4-neon' },
     })
@@ -359,14 +359,14 @@ describe('separate Claude and Gemini quotas on paid Google plans', () => {
   it.each([
     ['Gemini', 'google-ai-pro', 'google-ai-pro/gemini-4-neon', 'anthropic'],
     ['Claude', CLAUDE, 'google-ai-pro/claude-opus-5-5', 'google'],
-  ])('when the %s quota runs out, the other family writes and a person reviews', (_label, empty, pin, writer) => {
+  ])('when the %s quota runs out, the other family writes, reviews its own work and a person checks it', (_label, empty, pin, writer) => {
     const run = simulate(plan({ pinnedRoutes: { complex: pin } }), SAMPLE_TASKS[0]!.text, { quotaExhausted: true })
     expect(run.classification.role).toBe('complex')
     expect(run.author).toMatchObject({ accessId: 'google-ai-pro', family: writer })
     expect(run.steps.filter((s) => s.route?.pool === empty)).toEqual([])
     // Only one family is left, so nothing independent can review.
-    expect(run).toMatchObject({ status: 'blocked', usedFallback: true, reviewer: null })
-    expect(run.steps.at(-1)).toMatchObject({ kind: 'blocked', role: 'review' })
+    expect(run).toMatchObject({ status: 'completed', usedFallback: true, independentReview: false, reviewer: { id: run.author!.id } })
+    expect(run.steps.find((s) => s.kind === 'review')!.detail).toContain('the same model reviews it in a fresh context. Check the result yourself too.')
   })
 
   it('backs up a role with a quota that can hold its work', () => {
@@ -581,10 +581,6 @@ describe('simulator', () => {
     expect(run).toMatchObject({ status: 'completed', reviewer: null })
     expect(run.steps.map((s) => s.kind)).toEqual(['classify', 'execute', 'return'])
     expect(run.steps.at(-1)!.detail).toContain('a passing test is enough')
-    // A missing reviewer blocks critical work only.
-    const alone = optimize(select({ accessIds: ['claude-max'], requireIndependentReview: true }))
-    expect(simulate(alone, '', {}, 'coding').status).toBe('completed')
-    expect(simulate(alone, '', { reviewRequested: true }, 'coding').status).toBe('blocked')
   })
 
   it('primaryUnavailable activates the fallback and changes the reviewer to match', () => {
@@ -627,12 +623,10 @@ describe('simulator', () => {
     expect(run.steps.map((s) => s.kind)).toEqual(['blocked'])
   })
 
-  it('blocks on a required independent review, and allows same-family review otherwise', () => {
-    const one = select({ accessIds: ['claude-max'] })
-    const required = simulate(optimize({ ...one, requireIndependentReview: true }), task)
-    expect(required).toMatchObject({ status: 'blocked', reviewer: null })
-    const optional = simulate(optimize({ ...one, requireIndependentReview: false }), task)
-    expect(optional).toMatchObject({ status: 'completed', independentReview: false })
+  it('falls back to the same family in a fresh context, and has the user check the result', () => {
+    const run = simulate(optimize(select({ accessIds: ['claude-max'] })), task)
+    expect(run).toMatchObject({ status: 'completed', independentReview: false, reviewer: { family: 'anthropic' } })
+    expect(run.steps.find((s) => s.kind === 'review')!.detail).toMatch(/in a fresh context\. Check the result yourself too\.$/)
   })
 
   it('says when a pay-per-use fallback needs approval', () => {

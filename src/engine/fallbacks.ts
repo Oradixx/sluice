@@ -1,7 +1,7 @@
 import { ACCESS_BY_ID, ROLE_BY_ID, customKey } from '../catalog/index.ts'
 import type { AccessKind, AuthorRoleId, Fallback, Route, UserSelection } from '../types.ts'
 import { type RoleCandidates, overloadOf, poolCapacity } from './assign.ts'
-import { type EngineContext, accessOf, entryOf, gatewayOf } from './context.ts'
+import { type EngineContext, entryOf, gatewayOf, isPaidPerUse } from './context.ts'
 import { effortFor } from './effort.ts'
 import { byUtility, routeFit, utilityOf } from './score.ts'
 
@@ -26,7 +26,7 @@ export function fallbacksFor({ role, eligible, qualified, floor }: RoleCandidate
   const fallback = (route: Route): Fallback => ({
     route,
     effort: effortFor(route, role, ctx),
-    askFirst: mustAskFirst(accessOf(route, ctx).kind, ctx.selection),
+    askFirst: isPaidPerUse(route, ctx),
     degraded: routeFit(route, role, ctx) < floor,
     sameQuota: route.pool === primary.pool,
   })
@@ -97,11 +97,7 @@ function accessKind(route: Route, selection: UserSelection): AccessKind {
   return ACCESS_BY_ID.get(route.accessId)?.kind ?? custom?.kind ?? 'api'
 }
 
-export function mustAskFirst(kind: AccessKind, { budget, allowPaidFallback }: UserSelection): boolean {
-  return kind === 'api' && (budget !== 'performance' || !allowPaidFallback)
-}
-
-/** The same rule for a finished plan: does a switch to this route need the user's approval? */
+/** Does a switch to this route need the user's approval? Always when it is pay-per-use, whatever the budget. */
 export function asksFirst(route: Route, selection: UserSelection): boolean {
-  return mustAskFirst(accessKind(route, selection), selection)
+  return accessKind(route, selection) === 'api'
 }

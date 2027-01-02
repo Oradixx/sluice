@@ -271,9 +271,7 @@ export interface UserSelection {
   /** Route IDs. Review is not pinnable. */
   pinnedRoutes: Partial<Record<AuthorRoleId, string>>
   localContextTokens: LocalContextTokens
-  requireIndependentReview: boolean
   maxConcurrentAgents: number
-  allowPaidFallback: boolean
 }
 
 export interface PresetSpec {

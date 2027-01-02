@@ -395,16 +395,6 @@ function LimitsPanel({ s, update }: ConfigProps) {
           <option value="performance">Performance</option>
         </select>
       </label>
-      {(['requireIndependentReview', 'allowPaidFallback'] as const).map((k, index) => (
-        <label key={k}>
-          <input
-            type="checkbox"
-            checked={s[k]}
-            onChange={() => update({ [k]: !s[k] }, 'Routing policy updated')}
-          />
-          {index ? 'Allow paid API fallback' : 'Require independent review'}
-        </label>
-      ))}
       <label>
         Max concurrent agents
         <select

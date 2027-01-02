@@ -12,9 +12,7 @@ function selection(overrides: Partial<UserSelection>): UserSelection {
     budget: 'balanced',
     pinnedRoutes: {},
     localContextTokens: 65536,
-    requireIndependentReview: true,
     maxConcurrentAgents: 3,
-    allowPaidFallback: false,
     ...overrides,
   }
 }

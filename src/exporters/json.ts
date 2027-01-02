@@ -36,9 +36,7 @@ export function buildJson(plan: OrchestrationPlan): string {
     constraints: {
       goal: selection.goal,
       budget: selection.budget,
-      requireIndependentReview: selection.requireIndependentReview,
       maxConcurrentAgents: selection.maxConcurrentAgents,
-      allowPaidFallback: selection.allowPaidFallback,
     },
     roles: plan.assignments.map((a) => ({
       role: a.role,
@@ -49,7 +47,8 @@ export function buildJson(plan: OrchestrationPlan): string {
     rules: {
       delegation: 'requested-by-user',
       otherModels: 'ask-user',
-      review: { when: ['on request', ...CRITICAL_WORK], passes: 1, otherwise: 'passing-test' },
+      review: { when: ['on request', ...CRITICAL_WORK], passes: 1, otherwise: 'passing-test', sameFamily: 'fresh-context-then-user-check' },
+      paidFallback: selection.budget === 'free-only' ? 'never' : 'ask-user',
       onQuotaError: 'skip-quota-pool-until-reset',
     },
     uncoveredRoles: plan.uncovered.map((u) => u.role),

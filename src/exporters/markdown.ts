@@ -3,6 +3,8 @@ import { accessLabel, asksFirst, effortLabel, effortOn, familyLabel, gatewayOf, 
 import type { Assignment, Effort, OrchestrationPlan, Route } from '../types.ts'
 import { MARKER_END, agentTargets, clearedRoutes, describeEffort, describeTarget, harnessOf, markerStart, routesInUse, ruleOf, targetModel } from './common.ts'
 
+const SAME_FAMILY = ' (same family: use a fresh context, then ask the user to check)'
+
 /**
  * Instructions for the agent, not a report for the user: every line costs context
  * in every session. Rationale, ratings and scores stay out.
@@ -93,17 +95,15 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     '|---|---|---|---|',
     ...plan.review.map(({ authorFamily, reviewers, effort, independent, weak }) => {
       const [first, backup] = reviewers
-      const note = independent ? (weak ? ' (weaker)' : '') : ' (same family: use a fresh context)'
+      const note = independent ? (weak ? ' (weaker)' : '') : SAME_FAMILY
       return first
-        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup) : 'Ask the user to review'} |`
+        ? `| ${familyLabel(authorFamily)} | ${nameTarget(first, 'review')}${note} | ${describeEffort(first, effort, plan)} | ${backup ? backupReviewer(backup) : '–'} |`
         : `| ${familyLabel(authorFamily)} | Ask the user to review | – | – |`
     }),
     '',
-    selection.requireIndependentReview
-      ? 'If no listed reviewer from another family is available, stop and ask the user to review.'
-      : 'If no listed reviewer is available, stop and ask the user to review.',
-    '',
     ...sensitiveReview(plan),
+    'If no listed reviewer is available, have the author model review in a fresh context, then ask the user to check.',
+    '',
     ...commands(plan),
     '### On quota errors',
     '',
@@ -142,9 +142,9 @@ export function buildInstructions(plan: OrchestrationPlan): string {
     const byReviewers = new Map<string, string[]>()
     for (const { family, listed, cleared } of rows) {
       const reviewers = cleared.map(
-        (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? ' (same family: use a fresh context)' : ''}`,
+        (r) => `${r.id === listed[0]?.id ? nameTarget(r, 'review') : backupReviewer(r)} at ${describeEffort(r, effortOn(p, r, 'review'), p)}${r.family === family ? SAME_FAMILY : ''}`,
       )
-      const text = [...reviewers, 'ask the user to review'].join(', then ')
+      const text = reviewers.join(', then ') || 'ask the user to review'
       byReviewers.set(text, [...(byReviewers.get(text) ?? []), familyLabel(family)])
     }
     return [
@@ -208,9 +208,7 @@ export function buildInstructions(plan: OrchestrationPlan): string {
 
   function paidRule(p: OrchestrationPlan): string {
     if (p.selection.budget === 'free-only') return '- Never use a pay-per-use route.'
-    return p.selection.budget === 'performance' && p.selection.allowPaidFallback
-      ? '- Pay-per-use fallbacks are allowed.'
-      : '- Ask the user before any switch to a pay-per-use route.'
+    return '- Ask the user before any switch to a pay-per-use route.'
   }
 
   function sentence(triggers: string[]): string {

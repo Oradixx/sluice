@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SELECTION, PRESETS } from '../src/catalog/index.ts'
-import { normalizeSelection } from '../src/engine/index.ts'
+import { normalizeSelection, optimize, protectedReviewers } from '../src/engine/index.ts'
+import { buildExportArtifacts } from '../src/exporters/index.ts'
 import { STORAGE_KEY, clearSelection, decodeSelection, encodeSelection, initialSelection, loadSelection, parseSelection, saveSelection } from '../src/state/index.ts'
+import type { UserSelection } from '../src/types.ts'
 import { custom, select } from './helpers.ts'
 
 const link = (data: unknown) => `#s=1.${btoa(unescape(encodeURIComponent(JSON.stringify(data))))}`
@@ -122,6 +124,39 @@ describe('the privacy setting of older versions', () => {
     // The user had confirmed Privacy Mode, or had asked for nothing.
     expect(inCursor('no-training', ['cursor'])).toBe('cursor')
     expect(inCursor('standard')).toBe('cursor')
+  })
+})
+
+describe('the other settings of older versions', () => {
+  /** As an older version saved it, or put it in a link. */
+  const old = (settings: Record<string, unknown>) => ({ ...select({ accessIds: ['claude-max', 'openai-api', 'local-qwen4'] }), requireIndependentReview: true, allowPaidFallback: false, ...settings })
+  const open = (settings: Record<string, unknown>) => {
+    const saved = parseSelection(old(settings))!
+    expect(decodeSelection(link(old(settings)))).toEqual(saved)
+    expect(saved).not.toHaveProperty('requireIndependentReview')
+    expect(saved).not.toHaveProperty('allowPaidFallback')
+    return saved
+  }
+  const paidBackups = (s: UserSelection) => optimize(s).assignments.flatMap((a) => a.fallbacks).filter((f) => f.route.accessId === 'openai-api')
+
+  it.each([true, false])('"Allow paid API fallback" (%s) leaves with its permission: every paid backup asks', (allowPaidFallback) => {
+    for (const budget of ['balanced', 'performance']) {
+      const s = open({ budget, allowPaidFallback })
+      expect(s.budget).toBe(budget)
+      expect(paidBackups(s).length).toBeGreaterThan(0)
+      expect(paidBackups(s).every((f) => f.askFirst)).toBe(true)
+      expect(buildExportArtifacts(optimize(s)).instructions.content).not.toContain('Pay-per-use fallbacks are allowed')
+    }
+    expect(paidBackups(open({ budget: 'free-only', allowPaidFallback }))).toEqual([])
+  })
+
+  it.each([true, false])('"Require independent review" (%s) leaves without clearing anything for sensitive data', (requireIndependentReview) => {
+    const accessIds = ['claude-max', 'chatgpt-plus']
+    expect(optimize(open({ accessIds, requireIndependentReview })).protectedLane).toEqual([])
+    const plan = optimize(parseSelection(old({ accessIds, trainingOptOutIds: ['claude-max'], requireIndependentReview }))!)
+    expect(new Set(plan.protectedLane.map((r) => r.accessId))).toEqual(new Set(['claude-max']))
+    // Claude may now review its own sensitive work. ChatGPT still never sees it.
+    expect(protectedReviewers(plan, 'anthropic').map((r) => r.accessId)).toEqual(['claude-max', 'claude-max'])
   })
 })
 

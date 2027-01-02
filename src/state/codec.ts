@@ -48,7 +48,10 @@ const customModel = z.strictObject({
   pricing: z.optional(z.strictObject({ input: price, output: price })),
 })
 
-/** Strict: a link with an unknown field or a free-text value is rejected as a whole. */
+/**
+ * Strict: a link with an unknown field or a free-text value is rejected as a whole. Settings
+ * of older versions stay known, so their links and saved plans still open.
+ */
 const selectionSchema = z.strictObject({
   v: z.literal(1),
   goal: z.enum([...ids(GOALS), 'privacy']),
@@ -60,23 +63,29 @@ const selectionSchema = z.strictObject({
   budget: z.enum(['free-only', 'balanced', 'performance']),
   pinnedRoutes: z.partialRecord(z.enum(AUTHOR_ROLE_IDS), routeId),
   localContextTokens: z.literal([32768, 65536, 131072, 262144]),
-  requireIndependentReview: z.boolean(),
+  requireIndependentReview: z.optional(z.boolean()),
   maxConcurrentAgents: z.int().check(z.gte(1), z.lte(20)),
-  allowPaidFallback: z.boolean(),
+  allowPaidFallback: z.optional(z.boolean()),
 })
 
 /** Validates untrusted data. Returns null instead of a partial selection. */
 export function parseSelection(data: unknown): UserSelection | null {
   const parsed = z.safeParse(selectionSchema, data)
-  return parsed.success ? normalizeSelection(withoutPrivacy(parsed.data)) : null
+  return parsed.success ? normalizeSelection(withoutOldSettings(parsed.data)) : null
 }
 
 /**
- * Older versions had a privacy setting that kept some accesses out of the plan. Drop those
- * accesses with it, or a saved plan would start to use them unannounced. The same goes for
- * a harness that sends the main session through its own servers.
+ * Drops the settings of older versions. None of them may allow a cost, an access or a data
+ * use that the old plan refused:
+ * - Without "Allow paid API fallback", every paid backup asks first.
+ * - Without "Require independent review", a family may review its own work, with a warning.
+ * - The privacy setting kept some accesses out of the plan. They go with it, or the plan would
+ *   start to use them unannounced. So does a harness that sends the main session through its
+ *   own servers.
  */
-function withoutPrivacy({ privacy = 'standard', goal, ...rest }: z.infer<typeof selectionSchema>): UserSelection {
+function withoutOldSettings({
+  privacy = 'standard', goal, requireIndependentReview: _review, allowPaidFallback: _paid, ...rest
+}: z.infer<typeof selectionSchema>): UserSelection {
   // Cast: zod types optional keys as `T | undefined`, which is the same shape here.
   const s = { ...rest, goal: goal === 'privacy' ? 'all-round' : goal } as UserSelection
   if (privacy === 'standard') return s

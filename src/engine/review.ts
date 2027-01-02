@@ -58,7 +58,6 @@ export function protectedReviewers(plan: OrchestrationPlan, authorFamily: Family
   const strong = meetsReviewFloor(plan.reviewCandidates, buildContext(plan.selection))
   const ranked = plan.reviewCandidates.filter((r) => cleared.has(r.id))
   const cross = ranked.filter((r) => r.family !== authorFamily)
-  if (!cross.length && plan.selection.requireIndependentReview) return []
   return pickReviewers(cross.length ? cross : ranked, plan.selection, strong)
 }
 

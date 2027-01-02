@@ -82,7 +82,7 @@ describe('verified catalog facts (2027-01-01)', () => {
 
 describe('exported model IDs and efforts are ones the provider accepts', () => {
   const exported = (harness: HarnessId, accessIds: string[], complex?: string) => {
-    const plan = optimize(select({ harness, accessIds, requireIndependentReview: false, ...(complex ? { pinnedRoutes: { complex } } : {}) }))
+    const plan = optimize(select({ harness, accessIds, ...(complex ? { pinnedRoutes: { complex } } : {}) }))
     return buildExportArtifacts(plan).files.map((f) => f.content).join('\n')
   }
 

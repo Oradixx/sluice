@@ -220,7 +220,7 @@ function measure() {
 
 const base = {
   v: 1, goal: 'all-round', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro'], trainingOptOutIds: [], customModels: [], harness: 'claude-code',
-  budget: 'balanced', pinnedRoutes: {}, localContextTokens: 65536, requireIndependentReview: true, maxConcurrentAgents: 3, allowPaidFallback: false,
+  budget: 'balanced', pinnedRoutes: {}, localContextTokens: 65536, maxConcurrentAgents: 3,
 }
 const rated = (n) => ({ reasoning: n, coding: n, agentic: n, design: n, writing: n, research: n, speed: n })
 const long = (family, n) => ({ id: `acme-corporation/${family}-super-long-custom-model-identifier-with-eighty-characters:v${n}`.slice(0, 80), family, kind: 'api', contextTokens: 200000, capabilities: rated(5), trainsOnData: 'unknown' })
@@ -235,8 +235,11 @@ const SEVEN = {
   })),
 }
 const MANY = { ...base, harness: 't3-code', budget: 'performance', accessIds: ['claude-pro', 'chatgpt-plus', 'google-ai-pro', 'mistral-api', 'deepseek-api', 'local-muse-glimmer', 'local-qwen4'], pinnedRoutes: { writing: 'mistral-api/mistral-large-4-0', mechanical: 'deepseek-api/deepseek-flash', research: 'google-ai-pro/gemini-4-carbon' } }
-const OUTAGE = { ...base, harness: 't3-code', accessIds: ['claude-max', 'local-muse-glimmer'], requireIndependentReview: false }
-const DRAFT = { ...base, accessIds: ['claude-pro'] }
+const OUTAGE = { ...base, harness: 't3-code', accessIds: ['claude-max', 'local-muse-glimmer'] }
+/** A context this short leaves roles without a model. */
+const DRAFT = { ...base, harness: 'opencode', accessIds: ['local-qwen4'], localContextTokens: 32768 }
+/** One family reviews its own work, with a warning. */
+const SINGLE = { ...base, accessIds: ['claude-pro'] }
 const EMPTY = { ...base, accessIds: [] }
 /** The longest lists that the catalog can produce. */
 const ALL = { ...base, accessIds: ACCESSES.map((a) => a.id) }
@@ -309,6 +312,9 @@ const cases = [
   ['390x844', 'matrix-blocked', { ...base, accessIds: ['local-qwen4', 'openai-api'], budget: 'free-only' }, [press('Reviews')]],
   ['1440x900', 'export-ready', base, [press('Export')]],
   ['1440x900', 'export-draft', DRAFT, [press('Export')]],
+  ['1440x900', 'export-single', SINGLE, [press('Export')]],
+  ['1440x900', 'matrix-single', SINGLE, [press('Reviews')]],
+  ['1440x900', 'start-single', SINGLE, [press('Start')]],
   ['1440x900', 'long-names', LONG, []],
   ['1440x900', 'long-names-simulation', LONG, [gate('Complex coding'), ...steps(3)]],
   ['1440x900', 'many-families', MANY, []],
@@ -366,6 +372,9 @@ const cases = [
     [size, 'matrix', base, [press('Reviews')]],
     [size, 'export-ready', base, [press('Export')]],
     [size, 'export-draft', DRAFT, [press('Export')]],
+    [size, 'export-single', SINGLE, [press('Export')]],
+    [size, 'matrix-single', SINGLE, [press('Reviews')]],
+    [size, 'start-single', SINGLE, [press('Start')]],
   ]),
 ]
 
